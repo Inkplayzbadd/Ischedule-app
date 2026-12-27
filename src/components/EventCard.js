@@ -1,0 +1,154 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { colorFor, palette, radius, spacing } from '../theme';
+import { formatMinutes, timeToMinutes } from '../utils/date';
+
+/**
+ * A single event row. Tapping opens the editor; the trash button arms itself
+ * first so a stray tap never deletes anything.
+ */
+export default function EventCard({ event, onEdit, onDelete }) {
+  const [confirming, setConfirming] = useState(false);
+  const timer = useRef(null);
+  const color = colorFor(event.color);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const startMin = timeToMinutes(event.start);
+  const endMin = timeToMinutes(event.end);
+
+  const handleDelete = () => {
+    if (!confirming) {
+      setConfirming(true);
+      timer.current = setTimeout(() => setConfirming(false), 2800);
+      return;
+    }
+    clearTimeout(timer.current);
+    setConfirming(false);
+    onDelete(event);
+  };
+
+  return (
+    <Pressable
+      onPress={() => onEdit(event)}
+      accessibilityRole="button"
+      accessibilityLabel={`${event.title}, ${formatMinutes(startMin)} to ${formatMinutes(endMin)}`}
+      style={({ pressed }) => [
+        styles.card,
+        event._pending && styles.cardPending,
+        pressed && styles.cardPressed,
+      ]}
+    >
+      <View style={[styles.bar, { backgroundColor: color.hex }]} />
+
+      <View style={styles.body}>
+        <Text style={styles.title} numberOfLines={2}>
+          {event.title}
+        </Text>
+
+        <View style={styles.timeRow}>
+          <Ionicons name="time-outline" size={12} color={palette.textDim} />
+          <Text style={styles.time}>
+            {formatMinutes(startMin)} – {formatMinutes(endMin)}
+          </Text>
+        </View>
+
+        {event.notes ? (
+          <Text style={styles.notes} numberOfLines={2}>
+            {event.notes}
+          </Text>
+        ) : null}
+      </View>
+
+      <Pressable
+        onPress={handleDelete}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={`Delete ${event.title}`}
+        style={({ pressed }) => [
+          styles.delete,
+          confirming && styles.deleteActive,
+          pressed && styles.deletePressed,
+        ]}
+      >
+        {confirming ? (
+          <Text style={styles.confirmText}>Sure?</Text>
+        ) : (
+          <Ionicons name="trash-outline" size={16} color={palette.textDim} />
+        )}
+      </Pressable>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 10,
+    backgroundColor: palette.surface,
+    paddingVertical: spacing.md,
+    paddingRight: spacing.md,
+    overflow: 'hidden',
+  },
+  cardPending: {
+    opacity: 0.6,
+  },
+  cardPressed: {
+    backgroundColor: palette.surface2,
+  },
+  bar: {
+    width: 4,
+    alignSelf: 'stretch',
+    marginRight: spacing.md,
+    borderRadius: 2,
+  },
+  body: {
+    flex: 1,
+    minWidth: 0,
+  },
+  title: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: palette.text,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+  },
+  time: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: palette.textDim,
+  },
+  notes: {
+    fontSize: 12,
+    color: palette.textFaint,
+    marginTop: 4,
+  },
+  delete: {
+    minWidth: 34,
+    height: 34,
+    paddingHorizontal: 6,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.glass,
+    marginLeft: spacing.sm,
+  },
+  deleteActive: {
+    backgroundColor: palette.dangerSoft,
+    minWidth: 52,
+  },
+  deletePressed: {
+    opacity: 0.7,
+  },
+  confirmText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: palette.danger,
+  },
+});

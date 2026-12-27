@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Build output
+android/
+ios/
+
+# Secrets
+.env
+.env.local
+*.pem
+
+# Tooling
+.vscode/
+.idea/
+.DS_Store
+npm-debug.log*
+yarn-error.log*

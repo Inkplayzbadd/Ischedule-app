@@ -1,0 +1,2170 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  Linking,
+  PanResponder,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { palette, radius, shadow, spacing } from './src/theme';
+import {
+  addDays,
+  eventsOn,
+  formatDayHeading,
+  formatMinutes,
+  formatWeekRange,
+  fromISODate,
+  MONTHS_SHORT,
+  startOfWeek,
+  timeToMinutes,
+  toISODate,
+  todayISO,
+} from './src/utils/date';
+import { useEvents } from './src/hooks/useEvents';
+import { useTodos } from './src/hooks/useTodos';
+import { describeError } from './src/data/eventsRepository';
+import { categoryKey, describeTodoError } from './src/data/todosRepository';
+import WeekCalendar from './src/components/WeekCalendar';
+import EventCard from './src/components/EventCard';
+import EventEditor from './src/components/EventEditor';
+import { syncNextEventWidget } from './src/widget/syncNextEventWidget';
+import TodoBoard from './src/components/TodoBoard';
+import TodoEditor from './src/components/TodoEditor';
+import ViewToggle from './src/components/ViewToggle';
+import EmptyState from './src/components/EmptyState';
+import IconButton from './src/components/IconButton';
+import LiveUpdateBanner from './src/components/LiveUpdateBanner';
+import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AppShell />
+    </SafeAreaProvider>
+  );
+}
+
+function buildScheduleShareText(weekStart, events) {
+  const lines = [`Schedule — ${formatWeekRange(weekStart)}`, ''];
+
+  for (let i = 0; i < 7; i += 1) {
+    const iso = toISODate(addDays(weekStart, i));
+    const dayEvents = eventsOn(events, iso);
+    if (dayEvents.length === 0) continue;
+
+    lines.push(formatDayHeading(iso));
+    for (const event of dayEvents) {
+      lines.push(
+        `- ${event.title} (${formatMinutes(timeToMinutes(event.start))} – ${formatMinutes(
+          timeToMinutes(event.end),
+        )})`,
+      );
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n').trim();
+}
+
+function buildTodoShareText(todos) {
+  const pending = todos.filter((todo) => !todo.completed);
+  const checked = todos.filter((todo) => todo.completed);
+  const lines = ['Assignments'];
+
+  if (pending.length > 0) {
+    lines.push('', 'Pending');
+    for (const todo of pending) lines.push(`- [ ] ${todo.title} (${todo.category})`);
+  }
+
+  if (checked.length > 0) {
+    lines.push('', 'Checked');
+    for (const todo of checked) lines.push(`- [x] ${todo.title} (${todo.category})`);
+  }
+
+  return lines.join('\n');
+}
+
+function AppShell() {
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const pageInnerWidth = Math.max(0, Math.min(width, 640) - spacing.lg * 2);
+  const pageWidthRef = useRef(pageInnerWidth);
+  pageWidthRef.current = pageInnerWidth;
+  const searchMaxWidth = Math.max(120, pageInnerWidth - 156);
+
+  const [activeView, setActiveView] = useState('schedule');
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
+  const [selectedISO, setSelectedISO] = useState(() => todayISO());
+  const [eventEditorOpen, setEventEditorOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState(null);
+  const [todoEditorOpen, setTodoEditorOpen] = useState(false);
+  const [todoPreset, setTodoPreset] = useState({ category: '', colorKey: undefined });
+  const [toast, setToast] = useState('');
+  const [showLiveUpdate, setShowLiveUpdate] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchMounted, setSearchMounted] = useState(false);
+  const [menuMounted, setMenuMounted] = useState(false);
+  const [menuHeight, setMenuHeight] = useState(0);
+  const searchAnim = useRef(new Animated.Value(0)).current;
+  const menuAnim = useRef(new Animated.Value(0)).current;
+  const menuAnimTargetRef = useRef(0);
+  const [deleteMode, setDeleteMode] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [editingTodo, setEditingTodo] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  const [showAllDayEvents, setShowAllDayEvents] = useState(false);
+
+  const toastTimer = useRef(null);
+  // dragX = carousel row translateX: 0 = Schedule centred, -pageWidth = Assignments centred.
+  const dragX = useRef(new Animated.Value(0)).current;
+  const settingsAnim = useRef(new Animated.Value(0)).current;
+  const dragSwitchedRef = useRef(false);
+  const dragTargetRef = useRef(0);
+  const dragCurrentRef = useRef(0);
+  const dragRafRef = useRef(null);
+  const prevViewRef = useRef('schedule');
+  const pendingEventIdRef = useRef(null);
+  const touchStartRef = useRef(null);
+  const pendingBuildRef = useRef(null);
+  const reloadTimerRef = useRef(null);
+  const eventEditorOpenRef = useRef(false);
+  const todoEditorOpenRef = useRef(false);
+  eventEditorOpenRef.current = eventEditorOpen;
+  todoEditorOpenRef.current = todoEditorOpen;
+
+  const {
+    events,
+    status: eventStatus,
+    notice: eventNotice,
+    refresh: refreshEvents,
+    addEvent,
+    editEvent,
+    removeEvent,
+  } = useEvents();
+
+  const {
+    todos,
+    status: todoStatus,
+    notice: todoNotice,
+    refresh: refreshTodos,
+    addTodo,
+    toggleTodo,
+    editTodo,
+    removeTodo,
+    activate: activateTodos,
+  } = useTodos({ lazy: true });
+
+  const showToast = useCallback((message) => {
+    setToast(message);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 3600);
+  }, []);
+
+  const refreshAll = useCallback(() => {
+    // Explicit refresh always goes to the backend (bypasses the cache),
+    // but never wakes the lazy Assignments fetch from the Schedule page.
+    return Promise.all([
+      refreshEvents({ force: true }),
+      todoStatus === 'idle'
+        ? Promise.resolve()
+        : refreshTodos({ force: true }),
+    ]);
+  }, [refreshEvents, refreshTodos, todoStatus]);
+
+  const switchView = useCallback(
+    (view) => {
+      if (view === 'todos') activateTodos();
+      setActiveView(view);
+      closeMenu();
+      setSearchQuery('');
+      if (view !== 'todos') {
+        setDeleteMode(false);
+        setEditMode(false);
+        settingsAnim.setValue(0);
+        setSettingsOpen(false);
+        setSettingsMounted(false);
+      }
+    },
+    [activeView, activateTodos],
+  );
+
+  const animateMenu = (to) => {
+    menuAnimTargetRef.current = to;
+    Animated.timing(menuAnim, {
+      toValue: to,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start(({ finished }) => {
+      if (finished && to === 0) setMenuMounted(false);
+    });
+  };
+
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    animateMenu(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuAnim]);
+
+  const toggleMenu = useCallback(() => {
+    if (menuOpen) {
+      closeMenu();
+    } else {
+      setMenuOpen(true);
+      setMenuMounted(true);
+      if (menuHeight > 0) animateMenu(1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuOpen, menuHeight, closeMenu, menuAnim]);
+
+  const toggleSearch = useCallback(() => {
+    if (searchOpen) {
+      setSearchQuery('');
+      setSearchOpen(false);
+      Animated.timing(searchAnim, {
+        toValue: 0,
+        duration: 200,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) setSearchMounted(false);
+      });
+    } else {
+      setSearchOpen(true);
+      setSearchMounted(true);
+      Animated.timing(searchAnim, {
+        toValue: 1,
+        duration: 300,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
+    }
+  }, [searchOpen, searchAnim]);
+
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    Animated.timing(settingsAnim, {
+      toValue: 0,
+      duration: 180,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: false,
+    }).start(({ finished }) => {
+      if (finished) setSettingsMounted(false);
+    });
+  }, [settingsAnim]);
+
+  const toggleSettings = useCallback(() => {
+    if (settingsOpen) {
+      closeSettings();
+      return;
+    }
+    setSettingsOpen(true);
+    setSettingsMounted(true);
+    Animated.timing(settingsAnim, {
+      toValue: 1,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [settingsOpen, settingsAnim, closeSettings]);
+
+  const enableEditMode = useCallback(() => {
+    setEditMode(true);
+    setDeleteMode(false);
+    closeSettings();
+  }, [closeSettings]);
+
+  const enableDeleteMode = useCallback(() => {
+    setDeleteMode((prev) => !prev);
+    setEditMode(false);
+    closeSettings();
+  }, [closeSettings]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+
+    const style = document.createElement('style');
+    style.id = 'app-no-select';
+    style.textContent = `
+      body, #root { -webkit-touch-callout: none; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #000; }
+      body * { -webkit-user-select: none; user-select: none; }
+      input, textarea, [contenteditable] {
+        -webkit-user-select: text !important;
+        user-select: text !important;
+      }
+      input:focus, textarea:focus { outline: none !important; }
+    `;
+    document.head.appendChild(style);
+
+    const onContextMenu = (event) => {
+      const target = event.target;
+      const tag = target && target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return; // keep paste menu in your own inputs
+      event.preventDefault();
+    };
+    document.addEventListener('contextmenu', onContextMenu);
+
+    return () => {
+      style.remove();
+      document.removeEventListener('contextmenu', onContextMenu);
+    };
+  }, []);
+
+  /* Temporary "new build is live" banner: shown once per build tag. */
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const seen = await AsyncStorage.getItem(BUILD_STORAGE_KEY);
+        if (seen !== BUILD_TAG) {
+          await AsyncStorage.setItem(BUILD_STORAGE_KEY, BUILD_TAG);
+          if (!cancelled) setShowLiveUpdate(true);
+        }
+      } catch (e) {
+        // Storage unavailable: still announce this session's build once.
+        if (!cancelled) setShowLiveUpdate(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const dismissLiveUpdate = useCallback(() => setShowLiveUpdate(false), []);
+
+  /* Live-apply new builds without reopening (web): poll the published
+     build tag; when it differs from this page's build, show the
+     "Changes applied" pill and reload into the new build. Reload is
+     deferred while an editor is open so unsaved typing is not lost. */
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof fetch === 'undefined' || typeof window === 'undefined') {
+      return undefined;
+    }
+    let cancelled = false;
+
+    const checkForNewBuild = async () => {
+      if (cancelled || pendingBuildRef.current) return;
+      try {
+        const res = await fetch(`build-info.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const serverTag = data && data.tag;
+        if (!serverTag || serverTag === BUILD_TAG) return;
+
+        pendingBuildRef.current = serverTag;
+
+        // Only reload once the new build is actually being served: the
+        // served index must point at a different bundle, and that bundle
+        // must answer. (An export can publish build-info.json a moment
+        // before the bundle itself is written.)
+        let ready = false;
+        try {
+          const html = await (await fetch('/', { cache: 'no-store' })).text();
+          const served = html.match(/\/_expo\/static\/js\/web\/[^"]+\.js/);
+          const scriptEl = document.querySelector(
+            'script[src*="_expo/static/js/web"]',
+          );
+          const currentPath = scriptEl ? new URL(scriptEl.src).pathname : null;
+          if (served && (!currentPath || served[0] !== currentPath)) {
+            const bundleRes = await fetch(served[0], {
+              cache: 'no-store',
+              method: 'HEAD',
+            });
+            ready = bundleRes.ok;
+          }
+        } catch (e) {
+          ready = false;
+        }
+        if (!ready) {
+          pendingBuildRef.current = null;
+          return;
+        }
+
+        // Avoid reload loops if a stale cached page somehow sticks around.
+        try {
+          const key = `ischedule.autoReload.${serverTag}`;
+          const last = Number(sessionStorage.getItem(key) || 0);
+          if (Date.now() - last < 20000) {
+            pendingBuildRef.current = null;
+            return;
+          }
+          sessionStorage.setItem(key, String(Date.now()));
+        } catch (e) {
+          // sessionStorage unavailable: proceed without the loop guard.
+        }
+
+        // Reload into the new build first. The "Changes applied" pill is
+        // shown by the new page itself (its build-tag check on load), so
+        // it only appears after the change is actually applied, and it
+        // stays up for its full 5 seconds there. Reloading is deferred
+        // while an editor is open so unsaved typing is not lost.
+        const tryReload = () => {
+          if (cancelled) return;
+          if (eventEditorOpenRef.current || todoEditorOpenRef.current) {
+            reloadTimerRef.current = setTimeout(tryReload, 1000);
+            return;
+          }
+          const url = new URL(window.location.href);
+          url.searchParams.set('v', serverTag);
+          window.location.href = url.toString();
+        };
+        tryReload();
+      } catch (e) {
+        pendingBuildRef.current = null;
+        // Offline or endpoint missing: keep polling quietly.
+      }
+    };
+
+    const intervalId = setInterval(checkForNewBuild, 3000);
+    const initialTimer = setTimeout(checkForNewBuild, 1500);
+    const checkWhenVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        checkForNewBuild();
+      }
+    };
+    document.addEventListener('visibilitychange', checkWhenVisible);
+    window.addEventListener('focus', checkWhenVisible);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+      clearTimeout(initialTimer);
+      document.removeEventListener('visibilitychange', checkWhenVisible);
+      window.removeEventListener('focus', checkWhenVisible);
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+    };
+  }, []);
+
+  /* Swipe left/right anywhere on the page to slide between views. */
+  const handleViewTouchStart = useCallback((event) => {
+    const touch =
+      event.nativeEvent.touches?.[0] || event.nativeEvent.changedTouches?.[0];
+    if (touch) {
+      touchStartRef.current = {
+        x: touch.pageX ?? touch.locationX ?? 0,
+        y: touch.pageY ?? touch.locationY ?? 0,
+      };
+    }
+  }, []);
+
+  const handleViewTouchEnd = useCallback(
+    (event) => {
+      const start = touchStartRef.current;
+      touchStartRef.current = null;
+      if (!start || dragSwitchedRef.current) return;
+
+      const touch =
+        event.nativeEvent.changedTouches?.[0] || event.nativeEvent.touches?.[0];
+      if (!touch) return;
+
+      const dx = (touch.pageX ?? touch.locationX ?? start.x) - start.x;
+      const dy = (touch.pageY ?? touch.locationY ?? start.y) - start.y;
+      if (Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
+
+      switchView(dx < 0 ? 'todos' : 'schedule');
+    },
+    [switchView],
+  );
+
+  const switchViewRef = useRef(switchView);
+  useEffect(() => {
+    switchViewRef.current = switchView;
+  }, [switchView]);
+
+  const activeViewRef = useRef(activeView);
+  useEffect(() => {
+    activeViewRef.current = activeView;
+  }, [activeView]);
+
+  const restingXFor = useCallback(
+    (view) => (view === 'todos' ? -pageWidthRef.current : 0),
+    [],
+  );
+
+  const stopDragSmoothing = useCallback(() => {
+    if (dragRafRef.current != null && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(dragRafRef.current);
+    }
+    dragRafRef.current = null;
+  }, []);
+
+  const settleCarouselTo = useCallback(
+    (targetX, duration = 300) => {
+      stopDragSmoothing();
+      dragTargetRef.current = targetX;
+      Animated.timing(dragX, {
+        toValue: targetX,
+        duration,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) dragCurrentRef.current = targetX;
+      });
+    },
+    [dragX, stopDragSmoothing],
+  );
+
+  const settleDragToCenter = useCallback(
+    () => settleCarouselTo(restingXFor(activeViewRef.current), 260),
+    [restingXFor, settleCarouselTo],
+  );
+
+  const springDragBack = settleDragToCenter;
+
+  const applyPageDrag = useCallback(
+    (dx) => {
+      const current = activeViewRef.current;
+      // Schedule -> swipe LEFT goes to Assignments (page sits to the right).
+      // Assignments -> swipe RIGHT goes to Schedule (page sits to the left).
+      const towardOther =
+        (current === 'schedule' && dx < 0) || (current === 'todos' && dx > 0);
+      let effectiveDx;
+      if (towardOther) {
+        effectiveDx = dx; // both pages follow the pointer/finger 1:1
+      } else {
+        // Rubber-band resistance the wrong way: smooth curve that
+        // gradually stiffens instead of an abrupt scaled jump.
+        const sign = Math.sign(dx) || 0;
+        const mag = Math.abs(dx);
+        effectiveDx = sign * 70 * (1 - Math.exp(-mag / 70));
+      }
+      effectiveDx = Math.max(-420, Math.min(420, effectiveDx));
+      dragTargetRef.current = restingXFor(current) + effectiveDx;
+
+      if (typeof requestAnimationFrame === 'undefined') {
+        dragCurrentRef.current = dragTargetRef.current;
+        dragX.setValue(dragCurrentRef.current);
+        return;
+      }
+      if (dragRafRef.current != null) return; // smoothing loop already running
+      const step = () => {
+        dragRafRef.current = null;
+        const targetValue = dragTargetRef.current;
+        const diff = targetValue - dragCurrentRef.current;
+        if (Math.abs(diff) < 0.5) {
+          dragCurrentRef.current = targetValue;
+          dragX.setValue(targetValue);
+          return;
+        }
+        // Lerp toward the pointer each frame: filters event jitter
+        // while staying responsive, for a buttery live drag.
+        dragCurrentRef.current += diff * 0.45;
+        dragX.setValue(dragCurrentRef.current);
+        dragRafRef.current = requestAnimationFrame(step);
+      };
+      dragRafRef.current = requestAnimationFrame(step);
+    },
+    [dragX, restingXFor],
+  );
+
+  const finishPageDrag = useCallback(
+    (dx, dy, vx = 0) => {
+      const current = activeViewRef.current;
+      let target = current;
+      const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
+      if (horizontal) {
+        if (dx < -64 || (dx < -36 && vx < -0.6)) target = 'todos';
+        else if (dx > 64 || (dx > 36 && vx > 0.6)) target = 'schedule';
+      }
+      if (target !== current) {
+        stopDragSmoothing();
+        switchViewRef.current(target); // carousel effect glides to the new page
+      } else {
+        settleDragToCenter();
+      }
+    },
+    [settleDragToCenter, stopDragSmoothing],
+  );
+
+  // Switch immediately when a held drag crosses the threshold, then stop
+  // holding the slider: further movement is ignored until the next press.
+  // The carousel effect below completes the slide from the dragged
+  // position, so the incoming page glides in from its side.
+  const switchViaDrag = useCallback(
+    (target) => {
+      if (target === activeViewRef.current) return false;
+      dragSwitchedRef.current = true;
+      stopDragSmoothing();
+      switchViewRef.current(target);
+      return true;
+    },
+    [stopDragSmoothing],
+  );
+
+  /* Carousel slide whenever the view changes: Schedule rests at 0 and
+     Assignments at -pageWidth (sitting to the right of Schedule). So
+     switching to Assignments slides everything left and Assignments
+     enters from the right; switching back enters Schedule from the left.
+     Drag switches start from the current dragged position, keeping the
+     motion continuous, then lock as described above. */
+  useEffect(() => {
+    if (prevViewRef.current === activeView) return;
+    prevViewRef.current = activeView;
+    settleCarouselTo(restingXFor(activeView), 330);
+  }, [activeView, restingXFor, settleCarouselTo]);
+
+  /* Keep the resting offset correct after a resize/rotation. */
+  useEffect(() => {
+    if (dragRafRef.current != null || dragSwitchedRef.current) return;
+    const rest = restingXFor(activeViewRef.current);
+    dragX.stopAnimation();
+    dragX.setValue(rest);
+    dragCurrentRef.current = rest;
+    dragTargetRef.current = rest;
+  }, [pageInnerWidth, dragX, restingXFor]);
+
+  const swipePanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        // Claim the gesture as soon as the hold-and-drag goes sideways, so
+        // click-holding anywhere on the page and sliding works, while
+        // vertical scrolling keeps working as normal.
+        onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+          Math.abs(gestureState.dx) > 14 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
+        onPanResponderGrant: () => {
+          dragSwitchedRef.current = false;
+          stopDragSmoothing();
+          dragX.stopAnimation();
+          const rest = restingXFor(activeViewRef.current);
+          dragX.setValue(rest);
+          dragTargetRef.current = rest;
+          dragCurrentRef.current = rest;
+        },
+        onPanResponderMove: (_event, gestureState) => {
+          if (dragSwitchedRef.current) return;
+          applyPageDrag(gestureState.dx);
+          const current = activeViewRef.current;
+          if (current === 'schedule' && gestureState.dx < -72) {
+            switchViaDrag('todos');
+          } else if (current === 'todos' && gestureState.dx > 72) {
+            switchViaDrag('schedule');
+          }
+        },
+        onPanResponderRelease: (_event, gestureState) => {
+          if (dragSwitchedRef.current) {
+            dragSwitchedRef.current = false;
+            return; // settle animation from the switch is already running
+          }
+          finishPageDrag(gestureState.dx, gestureState.dy, gestureState.vx);
+        },
+        onPanResponderTerminate: () => {
+          dragSwitchedRef.current = false;
+          springDragBack();
+        },
+      }),
+    [applyPageDrag, dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
+  );
+
+  /* Mouse (web): press-hold-drag with the cursor anywhere on the page. */
+  const mouseDragRef = useRef(null);
+  const handlePageMouseDown = useCallback(
+    (event) => {
+      if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+      const nativeEvent = event?.nativeEvent || event;
+      const startX = nativeEvent?.clientX;
+      const startY = nativeEvent?.clientY;
+      if (startX == null || startY == null) return;
+
+      mouseDragRef.current = { startX, startY, claimed: false };
+      dragSwitchedRef.current = false;
+      stopDragSmoothing();
+      dragX.stopAnimation();
+      const restX = restingXFor(activeViewRef.current);
+      dragX.setValue(restX);
+      dragCurrentRef.current = restX;
+      dragTargetRef.current = restX;
+
+      const cleanup = () => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        window.removeEventListener('blur', onBlur);
+      };
+
+      const onMouseMove = (moveEvent) => {
+        const drag = mouseDragRef.current;
+        if (!drag) {
+          cleanup();
+          return;
+        }
+        // Released outside the window: stop holding immediately.
+        if (moveEvent.buttons === 0) {
+          mouseDragRef.current = null;
+          cleanup();
+          if (drag.claimed && !dragSwitchedRef.current) springDragBack();
+          dragSwitchedRef.current = false;
+          return;
+        }
+        if (dragSwitchedRef.current) return;
+
+        const dx = moveEvent.clientX - drag.startX;
+        const dy = moveEvent.clientY - drag.startY;
+        if (
+          !drag.claimed &&
+          Math.abs(dx) > 14 &&
+          Math.abs(dx) > Math.abs(dy) * 1.5
+        ) {
+          drag.claimed = true;
+        }
+        if (!drag.claimed) return;
+
+        applyPageDrag(dx);
+        const current = activeViewRef.current;
+        if (current === 'schedule' && dx < -72) {
+          if (switchViaDrag('todos')) {
+            mouseDragRef.current = null;
+            cleanup();
+          }
+        } else if (current === 'todos' && dx > 72) {
+          if (switchViaDrag('schedule')) {
+            mouseDragRef.current = null;
+            cleanup();
+          }
+        }
+      };
+
+      const onMouseUp = (upEvent) => {
+        const drag = mouseDragRef.current;
+        mouseDragRef.current = null;
+        cleanup();
+        if (dragSwitchedRef.current) {
+          dragSwitchedRef.current = false;
+          return; // settle animation from the switch is already running
+        }
+        if (!drag || !drag.claimed) return;
+        finishPageDrag(
+          upEvent.clientX - drag.startX,
+          upEvent.clientY - drag.startY,
+          0,
+        );
+      };
+
+      const onBlur = () => {
+        const drag = mouseDragRef.current;
+        mouseDragRef.current = null;
+        cleanup();
+        if (drag?.claimed && !dragSwitchedRef.current) springDragBack();
+        dragSwitchedRef.current = false;
+      };
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+      window.addEventListener('blur', onBlur);
+    },
+    [applyPageDrag, dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
+  );
+
+  /* ---------------- week navigation ---------------- */
+
+  const goWeek = useCallback((delta) => {
+    setWeekStart((prev) => addDays(prev, delta * 7));
+    setSelectedISO((prev) => toISODate(addDays(fromISODate(prev), delta * 7)));
+  }, []);
+
+  const goToday = useCallback(() => {
+    setWeekStart(startOfWeek(new Date()));
+    setSelectedISO(todayISO());
+  }, []);
+
+  const selectDay = useCallback((iso) => setSelectedISO(iso), []);
+
+  /* ---------------- event editor ---------------- */
+
+  const openCreateEvent = useCallback(() => {
+    setEditingEvent(null);
+    setEventEditorOpen(true);
+    closeMenu();
+  }, []);
+
+  const openEditEvent = useCallback((event) => {
+    setEditingEvent(event);
+    setEventEditorOpen(true);
+  }, []);
+
+  const closeEventEditor = useCallback(() => {
+    setEventEditorOpen(false);
+    setEditingEvent(null);
+  }, []);
+
+  /* ---------------- home-screen widget + deep links ---------------- */
+
+  // Keep the iOS "next event" widget's timeline in step with events.
+  useEffect(() => {
+    syncNextEventWidget(events);
+  }, [events]);
+
+  // Widget taps arrive as ischedule://event/<id> — stash the id and
+  // open that event's editor as soon as the event list contains it
+  // (handles cold starts where the list is still loading).
+  useEffect(() => {
+    let cancelled = false;
+    const handleUrl = (url) => {
+      if (!url) return;
+      const match = /\/event\/([^/?#]+)/.exec(url);
+      if (match) {
+        try {
+          pendingEventIdRef.current = decodeURIComponent(match[1]);
+        } catch {
+          pendingEventIdRef.current = match[1];
+        }
+      }
+    };
+    Linking.getInitialURL()
+      .then((url) => {
+        if (!cancelled) handleUrl(url);
+      })
+      .catch(() => {});
+    const subscription = Linking.addEventListener('url', ({ url }) => handleUrl(url));
+    return () => {
+      cancelled = true;
+      if (subscription && typeof subscription.remove === 'function') {
+        subscription.remove();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const pendingId = pendingEventIdRef.current;
+    if (!pendingId || !events || events.length === 0) return;
+    pendingEventIdRef.current = null;
+    const target = events.find((event) => String(event.id) === String(pendingId));
+    if (target) {
+      setActiveView('schedule');
+      openEditEvent(target);
+    }
+  }, [events, openEditEvent]);
+
+  const handleSaveEvent = useCallback(
+    async (payload) => {
+      try {
+        if (payload.id) {
+          await editEvent(payload);
+          showToast('Event updated');
+        } else {
+          await addEvent(payload);
+          showToast('Event added');
+        }
+        if (payload.date) {
+          setSelectedISO(payload.date);
+          setWeekStart(startOfWeek(fromISODate(payload.date)));
+        }
+        closeEventEditor();
+      } catch (error) {
+        showToast(describeError(error));
+      }
+    },
+    [addEvent, editEvent, closeEventEditor, showToast],
+  );
+
+  const handleDeleteEvent = useCallback(
+    async (event) => {
+      try {
+        await removeEvent(event.id);
+        closeEventEditor();
+        showToast('Event deleted');
+      } catch (error) {
+        showToast(describeError(error));
+      }
+    },
+    [removeEvent, closeEventEditor, showToast],
+  );
+
+  /* ---------------- todo actions ---------------- */
+
+  const todoCategories = useMemo(() => {
+    const map = new Map();
+    for (const todo of todos) {
+      const key = categoryKey(todo.category);
+      if (!map.has(key)) {
+        map.set(key, { key, category: todo.category, colorKey: todo.color });
+      }
+    }
+    return [...map.values()];
+  }, [todos]);
+
+  const openCreateTodo = useCallback((preset) => {
+    if (typeof preset === 'string') {
+      setTodoPreset({ category: preset, colorKey: undefined });
+    } else if (preset && preset.category) {
+      setTodoPreset({
+        category: preset.category,
+        colorKey: preset.colorKey || preset.color,
+      });
+    } else {
+      setTodoPreset({ category: '', colorKey: undefined });
+    }
+    setTodoEditorOpen(true);
+    closeMenu();
+  }, []);
+
+  const openEditTodo = useCallback((todo) => {
+    setEditingTodo(todo);
+    setEditMode(false);
+    setTodoEditorOpen(true);
+  }, []);
+
+  const closeTodoEditor = useCallback(() => {
+    setTodoEditorOpen(false);
+    setEditingTodo(null);
+  }, []);
+
+  const handleSaveTodo = useCallback(
+    async (payload) => {
+      try {
+        const existing = todoCategories.find(
+          (item) => item.key === categoryKey(payload.category),
+        );
+        const payloadWithColor = {
+          ...payload,
+          color: existing ? existing.colorKey : payload.color,
+        };
+        if (editingTodo) {
+          await editTodo(editingTodo, payloadWithColor);
+          setTodoEditorOpen(false);
+          setEditingTodo(null);
+          showToast('Assignment updated');
+        } else {
+          await addTodo(payloadWithColor);
+          setTodoEditorOpen(false);
+          showToast('Assignment added');
+        }
+      } catch (error) {
+        setTodoEditorOpen(false);
+        setEditingTodo(null);
+        showToast(describeTodoError(error));
+      }
+    },
+    [addTodo, editTodo, editingTodo, todoCategories, showToast],
+  );
+
+  const handleToggleTodo = useCallback(
+    async (todo) => {
+      try {
+        await toggleTodo(todo);
+      } catch (error) {
+        showToast(describeTodoError(error));
+      }
+    },
+    [toggleTodo, showToast],
+  );
+
+  const handleDeleteTodo = useCallback(
+    async (todo) => {
+      try {
+        await removeTodo(todo.id);
+        showToast('Assignment deleted');
+      } catch (error) {
+        showToast(describeTodoError(error));
+      }
+    },
+    [removeTodo, showToast],
+  );
+
+  const openCreateForActiveView = useCallback(() => {
+    if (activeView === 'todos') {
+      openCreateTodo();
+    } else {
+      openCreateEvent();
+    }
+  }, [activeView, openCreateEvent, openCreateTodo]);
+
+  /* ---------------- sharing ---------------- */
+
+  const handleShare = useCallback(async () => {
+    let title = 'Schedule';
+    let text = '';
+
+    if (activeView === 'schedule') {
+      const hasWeekEvents = Array.from({ length: 7 }, (_, i) =>
+        toISODate(addDays(weekStart, i)),
+      ).some((iso) => eventsOn(events, iso).length > 0);
+
+      if (!hasWeekEvents) {
+        showToast('Nothing scheduled this week');
+        return;
+      }
+      text = buildScheduleShareText(weekStart, events);
+    } else {
+      if (todos.length === 0) {
+        showToast('Nothing to share yet');
+        return;
+      }
+      title = 'Assignments';
+      text = buildTodoShareText(todos);
+    }
+
+    try {
+      const nav = globalThis.navigator;
+      if (nav?.share) {
+        await nav.share({ title, text });
+        return;
+      }
+      await Share.share({ title, message: text });
+    } catch (error) {
+      if (error?.name === 'AbortError') return;
+      try {
+        const clipboard = globalThis.navigator?.clipboard;
+        if (clipboard?.writeText) {
+          await clipboard.writeText(text);
+          showToast('Copied to clipboard');
+        } else {
+          showToast('Sharing is unavailable right now');
+        }
+      } catch (clipboardError) {
+        showToast('Sharing is unavailable right now');
+      }
+    }
+  }, [activeView, events, showToast, todos, weekStart]);
+
+  /* ---------------- derived values ---------------- */
+
+  const today = todayISO();
+  const isViewingToday =
+    selectedISO === today &&
+    toISODate(weekStart) <= today &&
+    today <= toISODate(addDays(weekStart, 6));
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  useEffect(() => {
+    setShowAllDayEvents(false);
+  }, [normalizedSearch, selectedISO]);
+
+  const visibleDayEvents = useMemo(
+    () =>
+      eventsOn(events, selectedISO).filter((event) => {
+        if (!normalizedSearch) return true;
+        return `${event.title} ${event.notes || ''}`
+          .toLowerCase()
+          .includes(normalizedSearch);
+      }),
+    [events, normalizedSearch, selectedISO],
+  );
+
+  const filteredTodos = useMemo(
+    () =>
+      todos.filter((todo) => {
+        if (!normalizedSearch) return true;
+        return `${todo.title} ${todo.category}`
+          .toLowerCase()
+          .includes(normalizedSearch);
+      }),
+    [normalizedSearch, todos],
+  );
+
+  const activeNotice = activeView === 'todos' ? todoNotice : eventNotice;
+  const activeLoading =
+    activeView === 'todos' ? todoStatus === 'loading' : eventStatus === 'loading';
+  const activeEmpty = activeView === 'todos' ? todos.length === 0 : events.length === 0;
+
+  const monthLabel = `${MONTHS_SHORT[weekStart.getMonth()]} ${weekStart.getFullYear()}`;
+  const contentWidth = Math.min(width, 640);
+  const fabInset = Math.max(
+    spacing.xl,
+    (width - contentWidth) / 2 + spacing.xl,
+  );
+
+  const carouselAnimatedStyle = {
+    transform: [{ translateX: dragX }],
+  };
+
+  const menuActions = useMemo(
+    () =>
+      (activeView === 'schedule'
+      ? [
+          {
+            icon: 'today-outline',
+            label: 'Go to today',
+            disabled: isViewingToday,
+            onPress: () => {
+              goToday();
+              closeMenu();
+            },
+          },
+          {
+            icon: 'refresh-outline',
+            label: 'Sync schedule',
+            onPress: () => {
+              refreshEvents({ force: true });
+              closeMenu();
+            },
+          },
+          {
+            icon: 'add',
+            label: 'Add event',
+            onPress: openCreateEvent,
+          },
+        ]
+      : [
+          {
+            icon: 'add',
+            label: 'Add assignment',
+            onPress: () => openCreateTodo(),
+          },
+          {
+            icon: deleteMode ? 'checkmark' : 'trash-outline',
+            label: deleteMode ? 'Done deleting' : 'Delete mode',
+            onPress: () => {
+              setDeleteMode((prev) => !prev);
+              closeMenu();
+            },
+          },
+          {
+            icon: 'refresh-outline',
+            label: 'Sync tasks',
+            onPress: () => {
+              refreshTodos({ force: true });
+              closeMenu();
+            },
+          },
+        ]),
+    [activeView, deleteMode, goToday, isViewingToday, openCreateEvent, openCreateTodo, refreshEvents, refreshTodos],
+  );
+
+  return (
+    <View style={styles.root}>
+      <StatusBar style="light" />
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          {
+            width: contentWidth,
+            alignSelf: 'center',
+            paddingTop: insets.top + spacing.md,
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+        onTouchStart={handleViewTouchStart}
+        onTouchEnd={handleViewTouchEnd}
+        refreshControl={
+          <RefreshControl
+            refreshing={activeLoading && activeEmpty}
+            onRefresh={refreshAll}
+            tintColor={palette.accent}
+            colors={[palette.accent]}
+            progressBackgroundColor={palette.surface}
+          />
+        }
+      >
+        {/* ---------- top bar ---------- */}
+        <View style={styles.headerRow}>
+          <View style={styles.headerSideLeft}>
+            <Pressable
+              onPress={toggleMenu}
+              accessibilityRole="button"
+              accessibilityLabel="Menu"
+              accessibilityState={{ selected: menuOpen }}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.hamburgerButton,
+                pressed && styles.hamburgerButtonPressed,
+              ]}
+            >
+              <View style={[styles.hamburgerLine, menuOpen && styles.hamburgerLineActive]} />
+              <View style={[styles.hamburgerLine, menuOpen && styles.hamburgerLineActive]} />
+              <View style={[styles.hamburgerLine, menuOpen && styles.hamburgerLineActive]} />
+            </Pressable>
+          </View>
+
+          <ViewToggle value={activeView} onChange={switchView} />
+
+          <View style={styles.headerSideRight}>
+            <Pressable
+              onPress={toggleSearch}
+              accessibilityRole="button"
+              accessibilityLabel="Search"
+              accessibilityState={{ selected: searchOpen }}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.bareIconButton,
+                pressed && styles.bareIconButtonPressed,
+              ]}
+            >
+              <Ionicons
+                name="search-outline"
+                size={22}
+                color={searchOpen ? palette.accentText : palette.text}
+              />
+            </Pressable>
+            <Pressable
+              onPress={handleShare}
+              accessibilityRole="button"
+              accessibilityLabel="Share"
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.bareIconButton,
+                pressed && styles.bareIconButtonPressed,
+              ]}
+            >
+              <Ionicons name="share-outline" size={21} color={palette.text} />
+            </Pressable>
+          </View>
+
+          {searchMounted ? (
+            <View pointerEvents="box-none" style={styles.searchOverlay}>
+              <Animated.View
+                style={[
+                  styles.searchExpanding,
+                  {
+                    width: searchAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, searchMaxWidth],
+                    }),
+                    opacity: searchAnim,
+                  },
+                ]}
+              >
+                <Ionicons name="search-outline" size={18} color={palette.textFaint} />
+                <TextInput
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder={activeView === 'schedule' ? 'Search events' : 'Search tasks'}
+                  placeholderTextColor={palette.textFaint}
+                  style={styles.searchInput}
+                  returnKeyType="search"
+                  autoFocus={searchOpen}
+                />
+                {searchQuery ? (
+                  <Pressable
+                    onPress={() => setSearchQuery('')}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search"
+                  >
+                    <Ionicons name="close-circle" size={19} color={palette.textFaint} />
+                  </Pressable>
+                ) : null}
+              </Animated.View>
+            </View>
+          ) : null}
+        </View>
+
+        {menuMounted ? (
+          <Animated.View
+            style={[
+              styles.menuExpand,
+              {
+                height: menuAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0, menuHeight],
+                }),
+                opacity: menuAnim.interpolate({
+                  inputRange: [0, 0.5, 1],
+                  outputRange: [0, 1, 1],
+                }),
+              },
+            ]}
+          >
+            <View
+              style={styles.menuCardWrap}
+              onLayout={(event) => {
+                const h = event.nativeEvent.layout.height;
+                if (Math.abs(h - menuHeight) > 0.5) {
+                  setMenuHeight(h);
+                  if (menuOpen && menuAnimTargetRef.current !== 1) {
+                    animateMenu(1);
+                  }
+                }
+              }}
+            >
+            <View style={styles.menuCard}>
+            {menuActions.map((action) => (
+              <Pressable
+                key={action.label}
+                onPress={action.onPress}
+                disabled={action.disabled}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                accessibilityState={{ disabled: Boolean(action.disabled) }}
+                style={({ pressed }) => [
+                  styles.menuRow,
+                  action.disabled && styles.menuRowDisabled,
+                  pressed && styles.menuRowPressed,
+                ]}
+              >
+                <Ionicons
+                  name={action.icon}
+                  size={18}
+                  color={action.disabled ? palette.textFaint : palette.textDim}
+                />
+                <Text style={styles.menuRowText}>{action.label}</Text>
+              </Pressable>
+            ))}
+            </View>
+            </View>
+          </Animated.View>
+        ) : null}
+
+        {activeNotice ? (
+          <Banner tone="warn" icon="cloud-offline-outline" message={activeNotice} />
+        ) : null}
+
+        <Animated.View
+          {...swipePanResponder.panHandlers}
+          {...(Platform.OS === 'web' ? { onMouseDown: handlePageMouseDown } : {})}
+          style={styles.carouselClip}
+        >
+          <Animated.View
+            style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 2 }]}
+          >
+            <View style={[styles.carouselPage, { width: pageInnerWidth }]}>
+            {/* ---------- week calendar ---------- */}
+            <View style={styles.weekCard}>
+              <View style={styles.weekNav}>
+                <IconButton
+                  name="chevron-back"
+                  onPress={() => goWeek(-1)}
+                  label="Previous week"
+                  size={19}
+                  style={styles.weekNavButton}
+                />
+                <View style={styles.weekNavCenter}>
+                  <Text style={styles.monthLabel}>{monthLabel}</Text>
+                  <Text style={styles.rangeLabel}>
+                    {formatWeekRange(weekStart)}
+                  </Text>
+                  <Pressable
+                    onPress={goToday}
+                    disabled={isViewingToday}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Jump to today"
+                    style={({ pressed }) => [
+                      styles.todayLink,
+                      isViewingToday && styles.todayLinkDisabled,
+                      pressed && styles.todayLinkPressed,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.todayLinkText,
+                        isViewingToday && styles.todayLinkTextDisabled,
+                      ]}
+                    >
+                      Today
+                    </Text>
+                  </Pressable>
+                </View>
+                <IconButton
+                  name="chevron-forward"
+                  onPress={() => goWeek(1)}
+                  label="Next week"
+                  size={19}
+                  style={styles.weekNavButton}
+                />
+              </View>
+
+              <WeekCalendar
+                weekStart={weekStart}
+                events={events}
+                selectedISO={selectedISO}
+                todayISO={today}
+                onSelect={selectDay}
+              />
+            </View>
+
+            {/* ---------- selected day ---------- */}
+            <View style={styles.dayHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.dayTitle}>
+                  {formatDayHeading(selectedISO)}
+                </Text>
+                <Text style={styles.dayCount}>
+                  {visibleDayEvents.length === 0
+                    ? normalizedSearch
+                      ? 'No matching events'
+                      : 'No events'
+                    : `${visibleDayEvents.length} event${visibleDayEvents.length > 1 ? 's' : ''}`}
+                </Text>
+              </View>
+
+              <Pressable
+                onPress={openCreateEvent}
+                accessibilityRole="button"
+                accessibilityLabel="Add event"
+                style={({ pressed }) => [
+                  styles.addChip,
+                  pressed && styles.chipPressed,
+                ]}
+              >
+                <Ionicons name="add" size={14} color={palette.onAccent} />
+                <Text style={styles.addChipText}>Add event</Text>
+              </Pressable>
+            </View>
+
+            {eventStatus === 'loading' && events.length === 0 ? (
+              <View style={styles.loadingWrap}>
+                <ActivityIndicator color={palette.accent} size="small" />
+              </View>
+            ) : visibleDayEvents.length === 0 ? (
+              <EmptyState
+                title={
+                  normalizedSearch ? 'No matching events' : 'Nothing scheduled'
+                }
+                message={
+                  normalizedSearch
+                    ? 'Try a different search to see more of this day.'
+                    : 'Tap the plus button below to add an event for this day.'
+                }
+              />
+            ) : (
+              <View style={styles.list}>
+                {(showAllDayEvents
+                  ? visibleDayEvents
+                  : visibleDayEvents.slice(0, 6)
+                ).map((event) => (
+                  <EventCard
+                    key={event.id}
+                    event={event}
+                    onEdit={openEditEvent}
+                    onDelete={handleDeleteEvent}
+                  />
+                ))}
+                {visibleDayEvents.length > 6 && !showAllDayEvents ? (
+                  <Pressable
+                    onPress={() => setShowAllDayEvents(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Show all ${visibleDayEvents.length} events`}
+                    style={({ pressed }) => [
+                      styles.showMoreButton,
+                      pressed && styles.chipPressed,
+                    ]}
+                  >
+                    <Text style={styles.showMoreButtonText}>
+                      Show all {visibleDayEvents.length} events
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            )}
+            </View>
+            <View style={[styles.carouselPage, { width: pageInnerWidth }]}>
+            {/* ---------- to-do board ---------- */}
+            {editMode ? (
+              <View style={[styles.deleteModeBar, styles.editModeBar]}>
+                <Ionicons
+                  name="pencil-outline"
+                  size={16}
+                  color={palette.accentText}
+                />
+                <Text style={styles.deleteModeText}>
+                  Edit mode — tap an assignment to edit it.
+                </Text>
+                <Pressable
+                  onPress={() => setEditMode(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Done editing tasks"
+                  style={({ pressed }) => [
+                    styles.doneButton,
+                    pressed && styles.chipPressed,
+                  ]}
+                >
+                  <Text style={styles.doneButtonText}>Done</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {deleteMode ? (
+              <View style={styles.deleteModeBar}>
+                <Ionicons
+                  name="trash-outline"
+                  size={16}
+                  color={palette.danger}
+                />
+                <Text style={styles.deleteModeText}>
+                  Delete mode — tap a task to remove it.
+                </Text>
+                <Pressable
+                  onPress={() => setDeleteMode(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Done deleting tasks"
+                  style={({ pressed }) => [
+                    styles.doneButton,
+                    pressed && styles.chipPressed,
+                  ]}
+                >
+                  <Text style={styles.doneButtonText}>Done</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {todoStatus === 'loading' && todos.length === 0 ? (
+              <View style={styles.loadingWrap}>
+                <ActivityIndicator color={palette.accent} size="small" />
+              </View>
+            ) : (
+              <TodoBoard
+                todos={filteredTodos}
+                deleteMode={deleteMode}
+                editMode={editMode}
+                searchQuery={searchQuery}
+                onToggle={handleToggleTodo}
+                onEdit={openEditTodo}
+                onDelete={handleDeleteTodo}
+                onAdd={openCreateTodo}
+              />
+            )}
+            </View>
+          </Animated.View>
+        </Animated.View>
+      </ScrollView>
+
+      {/* ---------- floating buttons ---------- */}
+      {activeView === 'todos' ? (
+        <Pressable
+          onPress={() => setDeleteMode((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityLabel={deleteMode ? 'Exit delete mode' : 'Delete tasks'}
+          accessibilityState={{ selected: deleteMode }}
+          style={({ pressed }) => [
+            styles.trashFab,
+            {
+              left: fabInset,
+              bottom: insets.bottom + spacing.xl,
+            },
+            deleteMode && styles.trashFabActive,
+            pressed && styles.fabPressed,
+          ]}
+        >
+          <Ionicons
+            name="trash-outline"
+            size={24}
+            color={deleteMode ? palette.danger : palette.text}
+          />
+        </Pressable>
+      ) : null}
+
+      {activeView === 'todos' && settingsMounted ? (
+        <Pressable
+          style={styles.settingsBackdrop}
+          onPress={closeSettings}
+          accessibilityRole="button"
+          accessibilityLabel="Close assignment settings"
+        />
+      ) : null}
+
+      {activeView === 'todos' && settingsMounted ? (
+        <Animated.View
+          style={[
+            styles.settingsPanel,
+            {
+              right: fabInset + 64,
+              bottom: insets.bottom + spacing.xl + 64,
+              opacity: settingsAnim,
+              transform: [
+                {
+                  translateY: settingsAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [10, 0],
+                  }),
+                },
+                {
+                  scale: settingsAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.92, 1],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <Pressable
+            onPress={enableEditMode}
+            accessibilityRole="button"
+            accessibilityLabel="Edit assignments"
+            accessibilityState={{ selected: editMode }}
+            style={({ pressed }) => [
+              styles.settingsOption,
+              editMode && styles.settingsOptionActive,
+              pressed && styles.fabPressed,
+            ]}
+          >
+            <Ionicons
+              name="pencil-outline"
+              size={18}
+              color={editMode ? palette.onAccent : palette.text}
+            />
+            <Text
+              style={[
+                styles.settingsOptionText,
+                editMode && styles.settingsOptionTextActive,
+              ]}
+            >
+              Edit
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={enableDeleteMode}
+            accessibilityRole="button"
+            accessibilityLabel="Delete assignments"
+            accessibilityState={{ selected: deleteMode }}
+            style={({ pressed }) => [
+              styles.settingsOption,
+              styles.settingsOptionDanger,
+              deleteMode && styles.settingsOptionDangerActive,
+              pressed && styles.fabPressed,
+            ]}
+          >
+            <Ionicons
+              name="trash-outline"
+              size={18}
+              color={deleteMode ? palette.onAccent : palette.danger}
+            />
+            <Text
+              style={[
+                styles.settingsOptionText,
+                styles.settingsOptionTextDanger,
+                deleteMode && styles.settingsOptionTextActive,
+              ]}
+            >
+              Delete
+            </Text>
+          </Pressable>
+        </Animated.View>
+      ) : null}
+
+      {activeView === 'todos' ? (
+        <Pressable
+          onPress={toggleSettings}
+          accessibilityRole="button"
+          accessibilityLabel={
+            settingsOpen ? 'Close assignment settings' : 'Assignment settings'
+          }
+          accessibilityState={{ selected: settingsOpen }}
+          style={({ pressed }) => [
+            styles.settingsFab,
+            { right: fabInset + 64, bottom: insets.bottom + spacing.xl },
+            pressed && styles.fabPressed,
+          ]}
+        >
+          <Animated.View
+            style={{
+              transform: [
+                {
+                  rotate: settingsAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ['0deg', '90deg'],
+                  }),
+                },
+              ],
+            }}
+          >
+            <Ionicons name="settings-outline" size={24} color={palette.text} />
+          </Animated.View>
+        </Pressable>
+      ) : null}
+
+      <Pressable
+        onPress={openCreateForActiveView}
+        accessibilityRole="button"
+        accessibilityLabel={activeView === 'todos' ? 'Add assignment' : 'Add event'}
+        style={({ pressed }) => [
+          styles.fab,
+          { right: fabInset, bottom: insets.bottom + spacing.xl },
+          pressed && styles.fabPressed,
+        ]}
+      >
+        <Ionicons name="add" size={27} color={palette.onAccent} />
+      </Pressable>
+
+      {/* ---------- toast ---------- */}
+      {toast ? (
+        <View
+          style={[
+            styles.toast,
+            { bottom: insets.bottom + spacing.xxl + 58 },
+          ]}
+        >
+          <Text style={styles.toastText}>{toast}</Text>
+        </View>
+      ) : null}
+
+      {showLiveUpdate ? (
+        <LiveUpdateBanner
+          buildLabel={BUILD_LABEL}
+          bottom={insets.bottom + spacing.xl}
+          onDismiss={dismissLiveUpdate}
+        />
+      ) : null}
+
+      <EventEditor
+        visible={eventEditorOpen}
+        initial={editingEvent}
+        defaultDate={selectedISO}
+        onClose={closeEventEditor}
+        onSave={handleSaveEvent}
+        onDelete={handleDeleteEvent}
+      />
+
+      <TodoEditor
+        visible={todoEditorOpen}
+        initialCategory={todoPreset.category}
+        initialColor={todoPreset.colorKey}
+        initialTodo={editingTodo}
+        categories={todoCategories}
+        onClose={closeTodoEditor}
+        onSave={handleSaveTodo}
+      />
+    </View>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function Banner({ message, tone = 'info', icon = 'information-circle-outline' }) {
+  const isWarn = tone === 'warn';
+  return (
+    <View style={[styles.banner, isWarn && styles.bannerWarn]}>
+      <Ionicons
+        name={icon}
+        size={15}
+        color={isWarn ? palette.warning : palette.accentText}
+      />
+      <Text style={[styles.bannerText, isWarn && styles.bannerTextWarn]}>
+        {message}
+      </Text>
+    </View>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: palette.bg,
+    userSelect: 'none',
+  },
+  scroll: {
+    flex: 1,
+    backgroundColor: palette.bg,
+  },
+  content: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xxxl + 84,
+  },
+
+  /* top bar */
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  headerSideLeft: {
+    flex: 1,
+    alignItems: 'flex-start',
+  },
+  headerSideRight: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+  },
+  headerGlassButton: {
+    width: 44,
+    height: 44,
+    flexShrink: 1,
+  },
+  /* Hamburger: just three bare lines, no glass bubble behind them. */
+  hamburgerButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  hamburgerButtonPressed: {
+    opacity: 0.65,
+  },
+  hamburgerLine: {
+    width: 22,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: palette.text,
+  },
+  hamburgerLineActive: {
+    backgroundColor: palette.accentText,
+  },
+  /* Search/share: bare icons, no glass bubble (same as hamburger). */
+  bareIconButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bareIconButtonPressed: {
+    opacity: 0.65,
+  },
+  menuCard: {
+    borderRadius: 10,
+    backgroundColor: palette.glass,
+    padding: spacing.sm,
+    overflow: 'hidden',
+  },
+  menuExpand: {
+    overflow: 'hidden',
+  },
+  menuCardWrap: {
+    paddingTop: spacing.md,
+  },
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    borderRadius: 10,
+  },
+  menuRowPressed: {
+    backgroundColor: palette.glassStrong,
+  },
+  menuRowDisabled: {
+    opacity: 0.42,
+  },
+  menuRowText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: palette.text,
+  },
+  searchOverlay: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    paddingRight: 100,
+  },
+  searchExpanding: {
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: spacing.md,
+    borderRadius: 20,
+    backgroundColor: palette.surface2,
+    overflow: 'hidden',
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 15,
+    color: palette.text,
+    userSelect: 'auto',
+    outlineStyle: 'none',
+  },
+
+  /* banners */
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: spacing.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: palette.surface2,
+    overflow: 'hidden',
+  },
+  bannerWarn: {
+    backgroundColor: palette.surface2,
+  },
+  bannerText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+    color: palette.textDim,
+  },
+  bannerTextWarn: {
+    color: palette.warning,
+  },
+
+  /* week card */
+  weekCard: {
+    marginTop: spacing.lg,
+    padding: spacing.md,
+    borderRadius: 10,
+    backgroundColor: palette.surface,
+  },
+  weekNav: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: spacing.md,
+  },
+  weekNavButton: {
+    width: 40,
+    height: 40,
+    flexShrink: 0,
+  },
+  weekNavCenter: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    paddingTop: 1,
+  },
+  monthLabel: {
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: palette.text,
+    textAlign: 'center',
+  },
+  rangeLabel: {
+    fontSize: 12,
+    color: palette.textDim,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  todayLink: {
+    marginTop: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: palette.glass,
+  },
+  todayLinkDisabled: {
+    opacity: 0.45,
+  },
+  todayLinkPressed: {
+    backgroundColor: palette.glass,
+  },
+  todayLinkText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: palette.accentText,
+  },
+  todayLinkTextDisabled: {
+    color: palette.textFaint,
+  },
+
+  /* day section */
+  dayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: spacing.xl,
+    marginBottom: spacing.md,
+  },
+  dayTitle: {
+    fontSize: 19,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: palette.text,
+  },
+  dayCount: {
+    fontSize: 12,
+    color: palette.textDim,
+    marginTop: 2,
+  },
+  addChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: palette.accent,
+    overflow: 'hidden',
+  },
+  addChipText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.onAccent,
+  },
+  chipPressed: {
+    opacity: 0.82,
+    transform: [{ scale: 0.98 }],
+  },
+
+  /* todo delete mode */
+  deleteModeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: palette.dangerSoft,
+    overflow: 'hidden',
+  },
+  deleteModeText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.text,
+  },
+  doneButton: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: palette.accent,
+    overflow: 'hidden',
+  },
+  doneButtonText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: palette.onAccent,
+  },
+
+  /* lists */
+  list: {
+    gap: spacing.sm,
+  },
+  showMoreButton: {
+    alignSelf: 'center',
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    backgroundColor: palette.surface2,
+  },
+  showMoreButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.accentText,
+  },
+  loadingWrap: {
+    paddingVertical: spacing.xxxl,
+    alignItems: 'center',
+  },
+
+  carouselClip: {
+    width: '100%',
+    overflow: 'hidden',
+    cursor: 'grab',
+  },
+  carouselRow: {
+    flexDirection: 'row',
+  },
+  carouselPage: {},
+  /* floating buttons */
+  fab: {
+    position: 'absolute',
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: palette.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    ...shadow.fab,
+  },
+  fabPressed: {
+    transform: [{ scale: 0.94 }],
+    opacity: 0.92,
+  },
+  trashFab: {
+    position: 'absolute',
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.glass,
+    overflow: 'hidden',
+    ...shadow.card,
+  },
+  trashFabActive: {
+    backgroundColor: palette.dangerSoft,
+  },
+  settingsBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  settingsFab: {
+    position: 'absolute',
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.glass,
+    overflow: 'hidden',
+    ...shadow.card,
+  },
+  settingsPanel: {
+    position: 'absolute',
+    alignItems: 'flex-end',
+    gap: spacing.sm,
+  },
+  settingsOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: radius.pill,
+    backgroundColor: palette.surface2,
+    overflow: 'hidden',
+  },
+  settingsOptionActive: {
+    backgroundColor: palette.accent,
+  },
+  settingsOptionDanger: {
+    backgroundColor: palette.dangerSoft,
+  },
+  settingsOptionDangerActive: {
+    backgroundColor: palette.danger,
+  },
+  settingsOptionText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: palette.text,
+  },
+  settingsOptionTextActive: {
+    color: palette.onAccent,
+  },
+  settingsOptionTextDanger: {
+    color: palette.danger,
+  },
+  editModeBar: {
+    backgroundColor: 'rgba(37, 99, 235, 0.16)',
+  },
+
+  /* toast */
+  toast: {
+    position: 'absolute',
+    alignSelf: 'center',
+    maxWidth: 340,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 12,
+    borderRadius: radius.pill,
+    backgroundColor: palette.surface2,
+    overflow: 'hidden',
+    ...shadow.card,
+  },
+  toastText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.text,
+    textAlign: 'center',
+  },
+});

@@ -1,0 +1,32 @@
+# Supabase CLI configuration for iSchedule.
+#
+#   supabase link  --project-ref <your-project-ref>
+#   supabase db push
+#
+# Or skip the CLI entirely and run migrations/0001_create_events.sql in the
+# Supabase dashboard SQL editor.
+
+project_id = "ischedule"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.seed]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
