@@ -66,5 +66,5 @@ export default function useSwipeDismiss(onClose, visible) {
     [panY],
   );
 
-  return { panY, panHandlers };
+  return { panY, panHandlers, enter };
 }
