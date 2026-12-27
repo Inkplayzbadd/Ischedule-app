@@ -1,0 +1,257 @@
+import React, { useEffect, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
+
+/**
+ * Quick-add panel that expands from the bottom blue + button: a row of
+ * colour-coded category chips (selected one filled), then an input row
+ * with an Add button. Adding keeps the panel open with a cleared input
+ * so several assignments can be entered in a row; the X or a tap outside
+ * dismisses it. New categories/colours still go through the full editor
+ * via a box's own + button.
+ */
+export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd }) {
+  const insets = useSafeAreaInsets();
+  const [title, setTitle] = useState('');
+  const [selectedKey, setSelectedKey] = useState(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    setTitle('');
+    setSelectedKey(categories.length > 0 ? categories[0].key : null);
+    // Only reset when the panel opens, not when categories change under it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  const selected = categories.find((item) => item.key === selectedKey) || null;
+  const canAdd = Boolean(title.trim());
+
+  const handleAdd = async () => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    const color = selected?.colorKey || DEFAULT_TODO_COLOR;
+    const ok = await onAdd({
+      title: trimmed,
+      category: selected ? selected.category : 'To-do LIST',
+      color,
+      completed: false,
+    });
+    if (ok !== false) {
+      setTitle('');
+    }
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.sheetWrap}
+        >
+          <Pressable
+            style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
+            onPress={() => {}}
+          >
+            <View style={styles.closeRow}>
+              <Pressable
+                onPress={onClose}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close quick add"
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  pressed && styles.closeButtonPressed,
+                ]}
+              >
+                <Ionicons name="close" size={22} color={palette.text} />
+              </Pressable>
+            </View>
+
+            {categories.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsRow}
+                style={styles.chipsScroller}
+              >
+                {categories.map((item) => {
+                  const hex = colorFor(item.colorKey || DEFAULT_TODO_COLOR).hex;
+                  const isSelected = selectedKey === item.key;
+                  return (
+                    <Pressable
+                      key={item.key}
+                      onPress={() => setSelectedKey(item.key)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Add to ${item.category}`}
+                      accessibilityState={{ selected: isSelected }}
+                      style={({ pressed }) => [
+                        styles.chip,
+                        { borderColor: hex },
+                        isSelected && { backgroundColor: hex },
+                        pressed && styles.chipPressed,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          { color: isSelected ? '#FFFFFF' : hex },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {item.category}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            <View style={styles.inputRow}>
+              <TextInput
+                value={title}
+                onChangeText={setTitle}
+                placeholder="New assignment"
+                placeholderTextColor={palette.textFaint}
+                style={styles.input}
+                returnKeyType="done"
+                onSubmitEditing={handleAdd}
+                maxLength={120}
+                autoFocus
+              />
+              <Pressable
+                onPress={handleAdd}
+                accessibilityRole="button"
+                accessibilityLabel="Add assignment"
+                accessibilityState={{ disabled: !canAdd }}
+                style={({ pressed }) => [
+                  styles.addButton,
+                  !canAdd && styles.addButtonDisabled,
+                  pressed && styles.addButtonPressed,
+                ]}
+              >
+                <Text style={styles.addButtonText}>Add</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheetWrap: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    width: '100%',
+    maxWidth: 640,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    backgroundColor: palette.sheetGlass,
+    paddingTop: spacing.xs,
+    paddingHorizontal: spacing.lg,
+  },
+  closeRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: spacing.xs,
+  },
+  closeButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeButtonPressed: {
+    backgroundColor: palette.glass,
+  },
+  chipsScroller: {
+    flexGrow: 0,
+    marginBottom: spacing.md,
+  },
+  chipsRow: {
+    gap: spacing.sm,
+    paddingRight: spacing.lg,
+  },
+  chip: {
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  chipPressed: {
+    opacity: 0.8,
+  },
+  chipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  input: {
+    flex: 1,
+    minWidth: 0,
+    height: 48,
+    borderRadius: radius.lg,
+    backgroundColor: '#000000',
+    paddingHorizontal: spacing.md,
+    fontSize: 15,
+    color: palette.text,
+    userSelect: 'auto',
+  },
+  addButton: {
+    height: 48,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: palette.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  addButtonDisabled: {
+    opacity: 0.45,
+  },
+  addButtonPressed: {
+    backgroundColor: palette.accentDeep,
+  },
+  addButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: palette.onAccent,
+  },
+});

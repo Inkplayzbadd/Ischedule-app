@@ -45,6 +45,7 @@ import EventEditor from './src/components/EventEditor';
 import { syncNextEventWidget } from './src/widget/syncNextEventWidget';
 import TodoBoard from './src/components/TodoBoard';
 import TodoEditor from './src/components/TodoEditor';
+import TodoQuickAdd from './src/components/TodoQuickAdd';
 import ViewToggle from './src/components/ViewToggle';
 import EmptyState from './src/components/EmptyState';
 import IconButton from './src/components/IconButton';
@@ -113,6 +114,7 @@ function AppShell() {
   const [eventEditorOpen, setEventEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
   const [todoEditorOpen, setTodoEditorOpen] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [todoPreset, setTodoPreset] = useState({ category: '', colorKey: undefined });
   const [toast, setToast] = useState('');
   const [showLiveUpdate, setShowLiveUpdate] = useState(false);
@@ -130,14 +132,11 @@ function AppShell() {
   const [scopedEditKey, setScopedEditKey] = useState(null);
   const [scopedDeleteKey, setScopedDeleteKey] = useState(null);
   const [editingTodo, setEditingTodo] = useState(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsMounted, setSettingsMounted] = useState(false);
   const [showAllDayEvents, setShowAllDayEvents] = useState(false);
 
   const toastTimer = useRef(null);
   // dragX = carousel row translateX: 0 = Schedule centred, -pageWidth = Assignments centred.
   const dragX = useRef(new Animated.Value(0)).current;
-  const settingsAnim = useRef(new Animated.Value(0)).current;
   const dragSwitchedRef = useRef(false);
   const dragTargetRef = useRef(0);
   const dragCurrentRef = useRef(0);
@@ -149,8 +148,10 @@ function AppShell() {
   const reloadTimerRef = useRef(null);
   const eventEditorOpenRef = useRef(false);
   const todoEditorOpenRef = useRef(false);
+  const quickAddOpenRef = useRef(false);
   eventEditorOpenRef.current = eventEditorOpen;
   todoEditorOpenRef.current = todoEditorOpen;
+  quickAddOpenRef.current = quickAddOpen;
 
   const {
     events,
@@ -202,9 +203,6 @@ function AppShell() {
         setEditMode(false);
         setScopedEditKey(null);
         setScopedDeleteKey(null);
-        settingsAnim.setValue(0);
-        setSettingsOpen(false);
-        setSettingsMounted(false);
       }
     },
     [activeView, activateTodos],
@@ -263,48 +261,19 @@ function AppShell() {
     }
   }, [searchOpen, searchAnim]);
 
-  const closeSettings = useCallback(() => {
-    setSettingsOpen(false);
-    Animated.timing(settingsAnim, {
-      toValue: 0,
-      duration: 180,
-      easing: Easing.in(Easing.cubic),
-      useNativeDriver: false,
-    }).start(({ finished }) => {
-      if (finished) setSettingsMounted(false);
-    });
-  }, [settingsAnim]);
-
-  const toggleSettings = useCallback(() => {
-    if (settingsOpen) {
-      closeSettings();
-      return;
-    }
-    setSettingsOpen(true);
-    setSettingsMounted(true);
-    Animated.timing(settingsAnim, {
-      toValue: 1,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
-  }, [settingsOpen, settingsAnim, closeSettings]);
-
   const enableEditMode = useCallback(() => {
     setEditMode(true);
     setDeleteMode(false);
     setScopedEditKey(null);
     setScopedDeleteKey(null);
-    closeSettings();
-  }, [closeSettings]);
+  }, []);
 
   const enableDeleteMode = useCallback(() => {
     setDeleteMode((prev) => !prev);
     setEditMode(false);
     setScopedEditKey(null);
     setScopedDeleteKey(null);
-    closeSettings();
-  }, [closeSettings]);
+  }, []);
 
   // Per-category settings (gear beside a box's +): edit/delete modes
   // scoped to just that category's rows.
@@ -451,7 +420,7 @@ function AppShell() {
         // while an editor is open so unsaved typing is not lost.
         const tryReload = () => {
           if (cancelled) return;
-          if (eventEditorOpenRef.current || todoEditorOpenRef.current) {
+          if (eventEditorOpenRef.current || todoEditorOpenRef.current || quickAddOpenRef.current) {
             reloadTimerRef.current = setTimeout(tryReload, 1000);
             return;
           }
@@ -988,6 +957,19 @@ function AppShell() {
     [addTodo, editTodo, editingTodo, todoCategories, showToast],
   );
 
+  const handleQuickAddTodo = useCallback(
+    async (payload) => {
+      try {
+        await addTodo(payload);
+        return true;
+      } catch (error) {
+        showToast(describeTodoError(error));
+        return false;
+      }
+    },
+    [addTodo, showToast],
+  );
+
   const handleToggleTodo = useCallback(
     async (todo) => {
       try {
@@ -1013,11 +995,12 @@ function AppShell() {
 
   const openCreateForActiveView = useCallback(() => {
     if (activeView === 'todos') {
-      openCreateTodo();
+      closeMenu();
+      setQuickAddOpen(true);
     } else {
       openCreateEvent();
     }
-  }, [activeView, openCreateEvent, openCreateTodo]);
+  }, [activeView, openCreateEvent, closeMenu]);
 
   /* ---------------- sharing ---------------- */
 
@@ -1599,126 +1582,6 @@ function AppShell() {
         </Pressable>
       ) : null}
 
-      {activeView === 'todos' && settingsMounted ? (
-        <Pressable
-          style={styles.settingsBackdrop}
-          onPress={closeSettings}
-          accessibilityRole="button"
-          accessibilityLabel="Close assignment settings"
-        />
-      ) : null}
-
-      {activeView === 'todos' && settingsMounted ? (
-        <Animated.View
-          style={[
-            styles.settingsPanel,
-            {
-              right: fabInset + 64,
-              bottom: insets.bottom + spacing.xl + 64,
-              opacity: settingsAnim,
-              transform: [
-                {
-                  translateY: settingsAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [10, 0],
-                  }),
-                },
-                {
-                  scale: settingsAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.92, 1],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
-          <Pressable
-            onPress={enableEditMode}
-            accessibilityRole="button"
-            accessibilityLabel="Edit assignments"
-            accessibilityState={{ selected: editMode }}
-            style={({ pressed }) => [
-              styles.settingsOption,
-              editMode && styles.settingsOptionActive,
-              pressed && styles.fabPressed,
-            ]}
-          >
-            <Ionicons
-              name="pencil-outline"
-              size={18}
-              color={editMode ? palette.onAccent : palette.text}
-            />
-            <Text
-              style={[
-                styles.settingsOptionText,
-                editMode && styles.settingsOptionTextActive,
-              ]}
-            >
-              Edit
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={enableDeleteMode}
-            accessibilityRole="button"
-            accessibilityLabel="Delete assignments"
-            accessibilityState={{ selected: deleteMode }}
-            style={({ pressed }) => [
-              styles.settingsOption,
-              styles.settingsOptionDanger,
-              deleteMode && styles.settingsOptionDangerActive,
-              pressed && styles.fabPressed,
-            ]}
-          >
-            <Ionicons
-              name="trash-outline"
-              size={18}
-              color={deleteMode ? palette.onAccent : palette.danger}
-            />
-            <Text
-              style={[
-                styles.settingsOptionText,
-                styles.settingsOptionTextDanger,
-                deleteMode && styles.settingsOptionTextActive,
-              ]}
-            >
-              Delete
-            </Text>
-          </Pressable>
-        </Animated.View>
-      ) : null}
-
-      {activeView === 'todos' ? (
-        <Pressable
-          onPress={toggleSettings}
-          accessibilityRole="button"
-          accessibilityLabel={
-            settingsOpen ? 'Close assignment settings' : 'Assignment settings'
-          }
-          accessibilityState={{ selected: settingsOpen }}
-          style={({ pressed }) => [
-            styles.settingsFab,
-            { right: fabInset + 64, bottom: insets.bottom + spacing.xl },
-            pressed && styles.fabPressed,
-          ]}
-        >
-          <Animated.View
-            style={{
-              transform: [
-                {
-                  rotate: settingsAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: ['0deg', '90deg'],
-                  }),
-                },
-              ],
-            }}
-          >
-            <Ionicons name="settings-outline" size={24} color={palette.text} />
-          </Animated.View>
-        </Pressable>
-      ) : null}
-
       <Pressable
         onPress={openCreateForActiveView}
         accessibilityRole="button"
@@ -1769,6 +1632,13 @@ function AppShell() {
         categories={todoCategories}
         onClose={closeTodoEditor}
         onSave={handleSaveTodo}
+      />
+
+      <TodoQuickAdd
+        visible={quickAddOpen}
+        categories={todoCategories}
+        onClose={() => setQuickAddOpen(false)}
+        onAdd={handleQuickAddTodo}
       />
     </View>
   );
@@ -2137,59 +2007,6 @@ const styles = StyleSheet.create({
   },
   trashFabActive: {
     backgroundColor: palette.dangerSoft,
-  },
-  settingsBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
-  settingsFab: {
-    position: 'absolute',
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.glass,
-    overflow: 'hidden',
-    ...shadow.card,
-  },
-  settingsPanel: {
-    position: 'absolute',
-    alignItems: 'flex-end',
-    gap: spacing.sm,
-  },
-  settingsOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    height: 44,
-    paddingHorizontal: 16,
-    borderRadius: radius.pill,
-    backgroundColor: palette.surface2,
-    overflow: 'hidden',
-  },
-  settingsOptionActive: {
-    backgroundColor: palette.accent,
-  },
-  settingsOptionDanger: {
-    backgroundColor: palette.dangerSoft,
-  },
-  settingsOptionDangerActive: {
-    backgroundColor: palette.danger,
-  },
-  settingsOptionText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: palette.text,
-  },
-  settingsOptionTextActive: {
-    color: palette.onAccent,
-  },
-  settingsOptionTextDanger: {
-    color: palette.danger,
   },
   editModeBar: {
     backgroundColor: 'rgba(37, 99, 235, 0.16)',
