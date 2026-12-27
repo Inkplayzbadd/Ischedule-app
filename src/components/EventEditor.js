@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -22,6 +23,7 @@ import ColorPicker from './ColorPicker';
 import QuickTimeToggle from './QuickTimeToggle';
 import MonthCalendar from './MonthCalendar';
 import TimeField from './TimeField';
+import useSwipeDismiss from '../hooks/useSwipeDismiss';
 
 const QUICK_TIMES = [
   { label: 'Morning', start: 9 * 60, end: 10 * 60 },
@@ -43,6 +45,7 @@ export default function EventEditor({
   onDelete,
 }) {
   const isEditing = Boolean(initial && initial.id);
+  const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
 
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(todayISO());
@@ -114,8 +117,13 @@ export default function EventEditor({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
         >
+          <Animated.View
+            style={[styles.sheetAnimated, { transform: [{ translateY: panY }] }]}
+          >
           <Pressable style={styles.sheet} onPress={() => {}}>
-            <View style={styles.handle} />
+            <View {...panHandlers} style={styles.handleWrap}>
+              <View style={styles.handle} />
+            </View>
 
             <View style={styles.header}>
               <View style={{ flex: 1 }}>
@@ -270,6 +278,7 @@ export default function EventEditor({
               </Pressable>
             </View>
           </Pressable>
+          </Animated.View>
         </KeyboardAvoidingView>
       </Pressable>
     </Modal>
@@ -295,6 +304,14 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.xl,
     backgroundColor: palette.sheetGlass,
     paddingTop: spacing.sm,
+  },
+  sheetAnimated: {
+    width: '100%',
+    maxWidth: 640,
+  },
+  handleWrap: {
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
   },
   handle: {
     alignSelf: 'center',

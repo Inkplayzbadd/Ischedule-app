@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -12,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
 
 /**
@@ -26,6 +28,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
   const [selectedKey, setSelectedKey] = useState(null);
+  const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
 
   useEffect(() => {
     if (!visible) return;
@@ -66,10 +69,16 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
         >
+          <Animated.View
+            style={[styles.sheetAnimated, { transform: [{ translateY: panY }] }]}
+          >
           <Pressable
             style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
             onPress={() => {}}
           >
+            <View {...panHandlers} style={styles.handleWrap}>
+              <View style={styles.handle} />
+            </View>
             <View style={styles.closeRow}>
               <Pressable
                 onPress={onClose}
@@ -151,6 +160,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
               </Pressable>
             </View>
           </Pressable>
+          </Animated.View>
         </KeyboardAvoidingView>
       </Pressable>
     </Modal>
@@ -176,6 +186,20 @@ const styles = StyleSheet.create({
     backgroundColor: palette.sheetGlass,
     paddingTop: spacing.xs,
     paddingHorizontal: spacing.lg,
+  },
+  sheetAnimated: {
+    width: '100%',
+    maxWidth: 640,
+  },
+  handleWrap: {
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  handle: {
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: palette.borderStrong,
   },
   closeRow: {
     flexDirection: 'row',
