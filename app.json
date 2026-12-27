@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "Schedule",
+    "slug": "ischedule",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#000000",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ischedule.app"
+    },
+    "android": {
+      "package": "com.ischedule.app",
+      "edgeToEdgeEnabled": false
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "extra": {
+      "supabaseUrl": "",
+      "supabaseAnonKey": ""
+    },
+    "scheme": "ischedule",
+    "plugins": [
+      [
+        "expo-widgets",
+        {
+          "widgets": [
+            {
+              "name": "NextEventWidget",
+              "displayName": "Next Event",
+              "description": "Your next upcoming event. Tap to open it in Schedule.",
+              "supportedFamilies": [
+                "systemSmall",
+                "systemMedium"
+              ],
+              "contentMarginsDisabled": false
+            }
+          ]
+        }
+      ]
+    ]
+  }
+}
