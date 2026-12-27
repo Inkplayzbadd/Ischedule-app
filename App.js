@@ -127,6 +127,8 @@ function AppShell() {
   const menuAnimTargetRef = useRef(0);
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
+  const [scopedEditKey, setScopedEditKey] = useState(null);
+  const [scopedDeleteKey, setScopedDeleteKey] = useState(null);
   const [editingTodo, setEditingTodo] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
@@ -198,6 +200,8 @@ function AppShell() {
       if (view !== 'todos') {
         setDeleteMode(false);
         setEditMode(false);
+        setScopedEditKey(null);
+        setScopedDeleteKey(null);
         settingsAnim.setValue(0);
         setSettingsOpen(false);
         setSettingsMounted(false);
@@ -289,14 +293,43 @@ function AppShell() {
   const enableEditMode = useCallback(() => {
     setEditMode(true);
     setDeleteMode(false);
+    setScopedEditKey(null);
+    setScopedDeleteKey(null);
     closeSettings();
   }, [closeSettings]);
 
   const enableDeleteMode = useCallback(() => {
     setDeleteMode((prev) => !prev);
     setEditMode(false);
+    setScopedEditKey(null);
+    setScopedDeleteKey(null);
     closeSettings();
   }, [closeSettings]);
+
+  // Per-category settings (gear beside a box's +): edit/delete modes
+  // scoped to just that category's rows.
+  const enterScopedEdit = useCallback((categoryKeyValue) => {
+    setScopedEditKey(categoryKeyValue);
+    setScopedDeleteKey(null);
+    setEditMode(false);
+    setDeleteMode(false);
+  }, []);
+
+  const enterScopedDelete = useCallback((categoryKeyValue) => {
+    setScopedDeleteKey(categoryKeyValue);
+    setScopedEditKey(null);
+    setEditMode(false);
+    setDeleteMode(false);
+  }, []);
+
+  const handleTrashFab = useCallback(() => {
+    if (scopedDeleteKey || scopedEditKey) {
+      setScopedDeleteKey(null);
+      setScopedEditKey(null);
+      return;
+    }
+    setDeleteMode((prev) => !prev);
+  }, [scopedDeleteKey, scopedEditKey]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -917,6 +950,7 @@ function AppShell() {
   const openEditTodo = useCallback((todo) => {
     setEditingTodo(todo);
     setEditMode(false);
+    setScopedEditKey(null);
     setTodoEditorOpen(true);
   }, []);
 
@@ -1459,7 +1493,7 @@ function AppShell() {
             </View>
             <View style={[styles.carouselPage, { width: pageInnerWidth }]}>
             {/* ---------- to-do board ---------- */}
-            {editMode ? (
+            {editMode || scopedEditKey ? (
               <View style={[styles.deleteModeBar, styles.editModeBar]}>
                 <Ionicons
                   name="pencil-outline"
@@ -1470,7 +1504,10 @@ function AppShell() {
                   Edit mode — tap an assignment to edit it.
                 </Text>
                 <Pressable
-                  onPress={() => setEditMode(false)}
+                  onPress={() => {
+                    setEditMode(false);
+                    setScopedEditKey(null);
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel="Done editing tasks"
                   style={({ pressed }) => [
@@ -1483,7 +1520,7 @@ function AppShell() {
               </View>
             ) : null}
 
-            {deleteMode ? (
+            {deleteMode || scopedDeleteKey ? (
               <View style={styles.deleteModeBar}>
                 <Ionicons
                   name="trash-outline"
@@ -1494,7 +1531,10 @@ function AppShell() {
                   Delete mode — tap a task to remove it.
                 </Text>
                 <Pressable
-                  onPress={() => setDeleteMode(false)}
+                  onPress={() => {
+                    setDeleteMode(false);
+                    setScopedDeleteKey(null);
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel="Done deleting tasks"
                   style={({ pressed }) => [
@@ -1519,6 +1559,10 @@ function AppShell() {
                 searchQuery={searchQuery}
                 onToggle={handleToggleTodo}
                 onEdit={openEditTodo}
+                onEnterEditMode={enterScopedEdit}
+                onEnterDeleteMode={enterScopedDelete}
+                editCategoryKey={scopedEditKey}
+                deleteCategoryKey={scopedDeleteKey}
                 onDelete={handleDeleteTodo}
                 onAdd={openCreateTodo}
               />
@@ -1531,7 +1575,7 @@ function AppShell() {
       {/* ---------- floating buttons ---------- */}
       {activeView === 'todos' ? (
         <Pressable
-          onPress={() => setDeleteMode((prev) => !prev)}
+          onPress={handleTrashFab}
           accessibilityRole="button"
           accessibilityLabel={deleteMode ? 'Exit delete mode' : 'Delete tasks'}
           accessibilityState={{ selected: deleteMode }}

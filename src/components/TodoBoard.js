@@ -40,7 +40,7 @@ function distributeGroups(groups) {
   return columns;
 }
 
-function GroupColumns({ groups, deleteMode, editMode, onToggle, onEdit, onDelete, onAdd }) {
+function GroupColumns({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onAdd }) {
   const columns = useMemo(() => distributeGroups(groups), [groups]);
 
   return (
@@ -51,10 +51,12 @@ function GroupColumns({ groups, deleteMode, editMode, onToggle, onEdit, onDelete
             <TodoCard
               key={group.key}
               group={group}
-              deleteMode={deleteMode}
-              editMode={editMode}
+              deleteMode={deleteMode || deleteCategoryKey === group.key}
+              editMode={editMode || editCategoryKey === group.key}
               onToggle={onToggle}
               onEdit={onEdit}
+              onEnterEditMode={onEnterEditMode}
+              onEnterDeleteMode={onEnterDeleteMode}
               onDelete={onDelete}
               onAdd={onAdd}
             />
@@ -76,6 +78,10 @@ export default function TodoBoard({
   searchQuery = '',
   onToggle,
   onEdit,
+  onEnterEditMode,
+  onEnterDeleteMode,
+  editCategoryKey = null,
+  deleteCategoryKey = null,
   onDelete,
   onAdd,
 }) {
@@ -141,6 +147,10 @@ export default function TodoBoard({
           editMode={editMode}
           onToggle={onToggle}
           onEdit={onEdit}
+          onEnterEditMode={onEnterEditMode}
+          onEnterDeleteMode={onEnterDeleteMode}
+          editCategoryKey={editCategoryKey}
+          deleteCategoryKey={deleteCategoryKey}
           onDelete={onDelete}
           onAdd={onAdd}
         />
@@ -155,6 +165,10 @@ export default function TodoBoard({
             editMode={editMode}
             onToggle={onToggle}
             onEdit={onEdit}
+            onEnterEditMode={onEnterEditMode}
+            onEnterDeleteMode={onEnterDeleteMode}
+            editCategoryKey={editCategoryKey}
+            deleteCategoryKey={deleteCategoryKey}
             onDelete={onDelete}
             onAdd={onAdd}
           />
@@ -186,7 +200,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: palette.surface,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.md,
   },
   emptyHeader: {
@@ -194,7 +208,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 24,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
   },
   emptyHeaderLeft: {
     flex: 1,
