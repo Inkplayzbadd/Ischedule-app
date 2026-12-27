@@ -3,26 +3,26 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, softHex } from '../theme';
 import {
-  addDays,
+  buildMonthMatrix,
+  fromISODate,
   toISODate,
   weekdayIndex,
   WEEKDAY_SHORT,
 } from '../utils/date';
 
 const ROW_H = 48;
-const EXPANDED_ROWS = 5; // extra week rows revealed below the current week
 
 /**
- * The schedule calendar: one continuous 42-day grid anchored at
- * `weekStart`. Collapsed it shows just the current week row; the
- * arrow below the calendar springs it open downwards to reveal the
- * following weeks (same cells continuing down), and flips up to
- * collapse it back. Cells are styled like the month calendar in the
- * event editor, with a blue rectangular line under the number on
- * any day that has events. Tapping a day selects it.
+ * The schedule calendar: a single month grid for the selected day's
+ * month — never overlapping into the next month (days outside the
+ * month are blank). Collapsed it shows just the week row containing
+ * the selected day; the arrow below the calendar springs it open to
+ * the whole month (rows above and below reveal in place) and flips
+ * up to collapse it back. Cells are styled like the month calendar
+ * in the event editor, with a blue rectangular line under the
+ * number on any day that has events. Tapping a day selects it.
  */
 export default function WeekCalendar({
-  weekStart,
   events,
   selectedISO,
   todayISO,
@@ -30,26 +30,53 @@ export default function WeekCalendar({
   expanded,
   onToggleExpanded,
 }) {
-  const heightAnim = useRef(new Animated.Value(0)).current;
+  const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
   useEffect(() => {
-    Animated.spring(heightAnim, {
-      toValue: expanded ? ROW_H * EXPANDED_ROWS : 0,
+    Animated.spring(progress, {
+      toValue: expanded ? 1 : 0,
       speed: 20,
       bounciness: 7,
       useNativeDriver: false,
     }).start();
-  }, [expanded, heightAnim]);
+  }, [expanded, progress]);
 
-  const days = useMemo(
-    () => Array.from({ length: 7 * (EXPANDED_ROWS + 1) }, (_, i) => addDays(weekStart, i)),
-    [weekStart],
+  const selectedDate = fromISODate(selectedISO);
+  const cells = useMemo(
+    () =>
+      buildMonthMatrix(
+        selectedDate.getFullYear(),
+        selectedDate.getMonth(),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedISO],
   );
+  const totalRows = cells.length / 7;
+  const selectedIndex = cells.findIndex(
+    (day) => day && toISODate(day) === selectedISO,
+  );
+  const selectedRow = selectedIndex >= 0 ? Math.floor(selectedIndex / 7) : 0;
+
+  const todayDate = fromISODate(todayISO);
+  const todayInMonth =
+    todayDate.getFullYear() === selectedDate.getFullYear() &&
+    todayDate.getMonth() === selectedDate.getMonth()
+      ? weekdayIndex(todayDate)
+      : -1;
 
   const datesWithEvents = useMemo(
     () => new Set((events || []).map((event) => event.date)),
     [events],
   );
+
+  const gridHeight = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [ROW_H, totalRows * ROW_H],
+  });
+  const gridTranslateY = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-selectedRow * ROW_H, 0],
+  });
 
   const renderCell = (day) => {
     const iso = toISODate(day);
@@ -88,32 +115,43 @@ export default function WeekCalendar({
     );
   };
 
-  const renderRow = (rowIndex) => (
-    <View key={rowIndex} style={styles.row}>
-      {days.slice(rowIndex * 7, rowIndex * 7 + 7).map(renderCell)}
-    </View>
-  );
+  const rows = [];
+  for (let r = 0; r < totalRows; r += 1) {
+    rows.push(
+      <View key={r} style={styles.row}>
+        {cells.slice(r * 7, r * 7 + 7).map((day, col) =>
+          day ? (
+            renderCell(day)
+          ) : (
+            <View key={`blank-${r}-${col}`} style={styles.cellBlank} />
+          ),
+        )}
+      </View>,
+    );
+  }
 
   return (
     <View>
       <View style={styles.row}>
-        {days.slice(0, 7).map((day) => {
-          const isToday = toISODate(day) === todayISO;
-          return (
-            <Text
-              key={toISODate(day)}
-              style={[styles.weekday, isToday && styles.weekdayToday]}
-            >
-              {WEEKDAY_SHORT[weekdayIndex(day)].charAt(0)}
-            </Text>
-          );
-        })}
+        {WEEKDAY_SHORT.map((dayName, col) => (
+          <Text
+            key={dayName}
+            style={[
+              styles.weekday,
+              col === todayInMonth && styles.weekdayToday,
+            ]}
+          >
+            {dayName.charAt(0)}
+          </Text>
+        ))}
       </View>
 
-      {renderRow(0)}
-
-      <Animated.View style={[styles.expanded, { height: heightAnim }]}>
-        {Array.from({ length: EXPANDED_ROWS }, (_, i) => renderRow(i + 1))}
+      <Animated.View style={[styles.gridWindow, { height: gridHeight }]}>
+        <Animated.View
+          style={{ transform: [{ translateY: gridTranslateY }] }}
+        >
+          {rows}
+        </Animated.View>
       </Animated.View>
 
       <Pressable
@@ -141,7 +179,7 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
   },
-  expanded: {
+  gridWindow: {
     overflow: 'hidden',
   },
   arrow: {
@@ -160,6 +198,10 @@ const styles = StyleSheet.create({
   },
   columnPressed: {
     opacity: 0.8,
+  },
+  cellBlank: {
+    flex: 1,
+    height: ROW_H,
   },
   weekday: {
     flex: 1,

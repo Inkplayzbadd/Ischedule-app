@@ -24,6 +24,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
+  addMonths,
   eventsOn,
   formatDayHeading,
   formatMinutes,
@@ -950,15 +951,16 @@ function AppShell() {
 
   const selectDay = useCallback((iso) => setSelectedISO(iso), []);
 
-  // Expanding the schedule calendar reveals the weeks below the
-  // current one in the same grid. Collapsing re-anchors the visible
-  // week on the selected day.
-  const toggleCalendar = useCallback(() => {
-    if (calendarOpen) {
-      setWeekStart(startOfWeek(fromISODate(selectedISO)));
-    }
-    setCalendarOpen((v) => !v);
-  }, [calendarOpen, selectedISO]);
+  // While the calendar is expanded the header arrows step months;
+  // collapsed they step weeks (goWeek).
+  const goCalendarMonth = useCallback(
+    (delta) => {
+      const next = addMonths(fromISODate(selectedISO), delta);
+      setSelectedISO(toISODate(next));
+      setWeekStart(startOfWeek(next));
+    },
+    [selectedISO],
+  );
 
   /* ---------------- event editor ---------------- */
 
@@ -1393,7 +1395,8 @@ function AppShell() {
     activeView === 'todos' ? todoStatus === 'loading' : eventStatus === 'loading';
   const activeEmpty = activeView === 'todos' ? todos.length === 0 : events.length === 0;
 
-  const monthLabel = `${MONTHS_SHORT[weekStart.getMonth()]} ${weekStart.getFullYear()}`;
+  const selectedDate = fromISODate(selectedISO);
+  const monthLabel = `${MONTHS_SHORT[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
   const contentWidth = Math.min(width, 640);
   const contentLeftInset = (width - contentWidth) / 2 + spacing.lg;
   const fabInset = Math.max(
@@ -1559,8 +1562,8 @@ function AppShell() {
               <View style={styles.weekNav}>
                 <IconButton
                   name="chevron-back"
-                  onPress={() => goWeek(-1)}
-                  label="Previous week"
+                  onPress={() => (calendarOpen ? goCalendarMonth(-1) : goWeek(-1))}
+                  label={calendarOpen ? 'Previous month' : 'Previous week'}
                   size={19}
                   style={styles.weekNavButton}
                 />
@@ -1569,21 +1572,20 @@ function AppShell() {
                 </View>
                 <IconButton
                   name="chevron-forward"
-                  onPress={() => goWeek(1)}
-                  label="Next week"
+                  onPress={() => (calendarOpen ? goCalendarMonth(1) : goWeek(1))}
+                  label={calendarOpen ? 'Next month' : 'Next week'}
                   size={19}
                   style={styles.weekNavButton}
                 />
               </View>
 
               <WeekCalendar
-                weekStart={weekStart}
                 events={events}
                 selectedISO={selectedISO}
                 todayISO={today}
                 onSelect={selectDay}
                 expanded={calendarOpen}
-                onToggleExpanded={toggleCalendar}
+                onToggleExpanded={() => setCalendarOpen((v) => !v)}
               />
             </Animated.View>
 
