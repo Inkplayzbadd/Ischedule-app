@@ -323,13 +323,15 @@ const styles = StyleSheet.create({
     paddingRight: spacing.sm,
   },
   dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    flexShrink: 0,
   },
   category: {
     flexShrink: 1,
     fontSize: 13,
+    lineHeight: 16,
     fontWeight: '700',
     letterSpacing: 0.7,
     textTransform: 'uppercase',
