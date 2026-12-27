@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, softHex } from '../theme';
@@ -15,10 +15,13 @@ const ROW_H = 48;
 /**
  * The schedule calendar: a single month grid for the selected day's
  * month — never overlapping into the next month (days outside the
- * month are blank). Collapsed it shows just the week row containing
- * the selected day; the arrow below the calendar springs it open to
- * the whole month (rows above and below reveal in place) and flips
- * up to collapse it back. Cells are styled like the month calendar
+ * month are blank). Collapsed it shows just one week row: normally
+ * the selected day's row, but collapsing while still on this month
+ * (not stepped to next month) rests it on the month's first week
+ * (the 1st's row) instead of the last week. The arrow below the
+ * calendar springs it open to the whole month (rows above and
+ * below reveal in place) and flips up to collapse it back. Cells
+ * are styled like the month calendar
  * in the event editor, with a blue rectangular line under the
  * number on any day that has events. Tapping a day selects it.
  */
@@ -64,6 +67,35 @@ export default function WeekCalendar({
       ? weekdayIndex(todayDate)
       : -1;
 
+  const selectedIsTodayMonth =
+    selectedDate.getFullYear() === todayDate.getFullYear() &&
+    selectedDate.getMonth() === todayDate.getMonth();
+
+  // Where the collapsed strip rests. Normally the selected day's week
+  // row; collapsing while still on this month (not stepped to next
+  // month) rests on the month's first week row instead of the last
+  // week. Any selection change while collapsed (week arrows, tapping
+  // a day in the strip) hands the rest position back to the selected
+  // day's row.
+  const [restRow, setRestRow] = useState(null);
+  const prevExpandedRef = useRef(expanded);
+  useEffect(() => {
+    const wasExpanded = prevExpandedRef.current;
+    prevExpandedRef.current = expanded;
+    if (wasExpanded && !expanded) {
+      setRestRow(selectedIsTodayMonth ? 0 : null);
+    }
+  }, [expanded, selectedIsTodayMonth]);
+  const prevSelectedRef = useRef(selectedISO);
+  useEffect(() => {
+    if (prevSelectedRef.current !== selectedISO) {
+      prevSelectedRef.current = selectedISO;
+      if (!expanded) {
+        setRestRow(null);
+      }
+    }
+  }, [selectedISO, expanded]);
+
   const datesWithEvents = useMemo(
     () => new Set((events || []).map((event) => event.date)),
     [events],
@@ -73,9 +105,10 @@ export default function WeekCalendar({
     inputRange: [0, 1],
     outputRange: [ROW_H, totalRows * ROW_H],
   });
+  const collapsedRow = restRow ?? selectedRow;
   const gridTranslateY = progress.interpolate({
     inputRange: [0, 1],
-    outputRange: [-selectedRow * ROW_H, 0],
+    outputRange: [-collapsedRow * ROW_H, 0],
   });
 
   const renderCell = (day) => {
