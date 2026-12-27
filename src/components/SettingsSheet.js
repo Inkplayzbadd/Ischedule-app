@@ -1,16 +1,17 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
-  Modal,
+  Easing,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing } from '../theme';
-import useSwipeDismiss from '../hooks/useSwipeDismiss';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -18,138 +19,223 @@ const OPTIONS = [
 ];
 
 /**
- * Main settings sheet, opened from the hamburger menu's Settings row.
+ * Main settings, presented full-screen with a shared-element morph: the
+ * surface grows out of the gear row that was pressed (`origin` rect in
+ * window coordinates) until it covers the whole screen, and collapses
+ * back into that spot on close. Dragging the header down also dismisses.
  * Lets the user choose which screen opens first: Schedule or Assignments.
- * Selecting a row saves the choice for the next launch (the current
- * screen does not change). Dismisses via the close button, tapping
- * outside, or swiping the grab handle down.
  */
-export default function SettingsSheet({ visible, startView, onSelect, onClose }) {
+export default function SettingsSheet({ visible, origin, startView, onSelect, onClose }) {
   const insets = useSafeAreaInsets();
-  const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const progress = useRef(new Animated.Value(0)).current;
+  const dragY = useRef(new Animated.Value(0)).current;
+  const closingRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const [rendered, setRendered] = useState(false);
+
+  useEffect(() => {
+    if (!visible) return;
+    closingRef.current = false;
+    setRendered(true);
+    progress.setValue(0);
+    dragY.setValue(0);
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: 340,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [visible, progress]);
+
+  const handleClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    dragY.setValue(0);
+    Animated.timing(progress, {
+      toValue: 0,
+      duration: 260,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: false,
+    }).start(({ finished }) => {
+      if (finished) {
+        setRendered(false);
+        onCloseRef.current();
+      }
+    });
+  }, [progress]);
+
+  const dragHandlers = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dy) > 3,
+        onPanResponderMove: (_event, gesture) => {
+          dragY.setValue(Math.max(0, gesture.dy));
+        },
+        onPanResponderRelease: (_event, gesture) => {
+          if (gesture.dy > 90 || gesture.vy > 0.5) {
+            Animated.timing(dragY, {
+              toValue: windowHeight,
+              duration: 160,
+              easing: (t) => t * t,
+              useNativeDriver: false,
+            }).start(() => handleClose());
+          } else {
+            Animated.spring(dragY, {
+              toValue: 0,
+              speed: 24,
+              bounciness: 4,
+              useNativeDriver: false,
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(dragY, {
+            toValue: 0,
+            speed: 24,
+            bounciness: 4,
+            useNativeDriver: false,
+          }).start();
+        },
+      }),
+    [dragY, handleClose, windowHeight],
+  );
+
+  if (!rendered) return null;
+
+  const source = origin || {
+    x: windowWidth / 2,
+    y: windowHeight / 2,
+    width: 0,
+    height: 0,
+  };
+  const morph = (from, to) =>
+    progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      statusBarTranslucent
-      onRequestClose={onClose}
+    <Animated.View
+      style={[
+        styles.morph,
+        {
+          left: morph(source.x, 0),
+          top: morph(source.y, 0),
+          width: morph(source.width, windowWidth),
+          height: morph(source.height, windowHeight),
+          borderRadius: morph(10, 0),
+          backgroundColor: progress.interpolate({
+            inputRange: [0, 1],
+            outputRange: [palette.surface2, palette.bg],
+          }),
+          transform: [{ translateY: dragY }],
+        },
+      ]}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Animated.View
-          style={[styles.sheetAnimated, { transform: [{ translateY: panY }] }]}
-        >
+      <Animated.View
+        style={[
+          styles.content,
+          {
+            paddingTop: insets.top + spacing.lg,
+            paddingBottom: insets.bottom + spacing.xl,
+            opacity: progress.interpolate({
+              inputRange: [0.25, 1],
+              outputRange: [0, 1],
+            }),
+            transform: [
+              {
+                translateY: progress.interpolate({
+                  inputRange: [0.35, 1],
+                  outputRange: [12, 0],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <View {...dragHandlers} style={styles.header}>
+          <Text style={styles.heading}>Settings</Text>
           <Pressable
-            style={[styles.sheet, { paddingBottom: spacing.xl + insets.bottom }]}
-            onPress={() => {}}
+            onPress={handleClose}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Close settings"
+            style={({ pressed }) => [
+              styles.closeButton,
+              pressed && styles.closeButtonPressed,
+            ]}
           >
-            <View {...panHandlers} style={styles.handleWrap}>
-              <View style={styles.handle} />
-            </View>
+            <Ionicons name="close" size={20} color={palette.textDim} />
+          </Pressable>
+        </View>
 
-            <View style={styles.header}>
-              <Text style={styles.heading}>Settings</Text>
+        <Text style={styles.subheading}>Choose what opens first.</Text>
+
+        <Text style={styles.label}>First screen</Text>
+        <View style={styles.optionsCard}>
+          {OPTIONS.map((option) => {
+            const selected = startView === option.key;
+            return (
               <Pressable
-                onPress={onClose}
-                hitSlop={10}
+                key={option.key}
+                onPress={() => onSelect(option.key)}
                 accessibilityRole="button"
-                accessibilityLabel="Close settings"
+                accessibilityLabel={`Open on ${option.label}`}
+                accessibilityState={{ selected }}
                 style={({ pressed }) => [
-                  styles.closeButton,
-                  pressed && styles.closeButtonPressed,
+                  styles.optionRow,
+                  pressed && styles.optionRowPressed,
                 ]}
               >
-                <Ionicons name="close" size={20} color={palette.textDim} />
+                <Ionicons
+                  name={option.icon}
+                  size={20}
+                  color={selected ? palette.text : palette.textDim}
+                />
+                <Text
+                  style={[
+                    styles.optionText,
+                    selected ? styles.optionTextSelected : null,
+                  ]}
+                >
+                  {option.label}
+                </Text>
+                <View style={styles.optionCheck}>
+                  {selected ? (
+                    <Ionicons name="checkmark" size={19} color={palette.accentText} />
+                  ) : null}
+                </View>
               </Pressable>
-            </View>
-
-            <Text style={styles.subheading}>Choose what opens first.</Text>
-
-            <Text style={styles.label}>First screen</Text>
-            <View style={styles.optionsCard}>
-              {OPTIONS.map((option) => {
-                const selected = startView === option.key;
-                return (
-                  <Pressable
-                    key={option.key}
-                    onPress={() => onSelect(option.key)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open on ${option.label}`}
-                    accessibilityState={{ selected }}
-                    style={({ pressed }) => [
-                      styles.optionRow,
-                      pressed && styles.optionRowPressed,
-                    ]}
-                  >
-                    <Ionicons
-                      name={option.icon}
-                      size={20}
-                      color={selected ? palette.text : palette.textDim}
-                    />
-                    <Text
-                      style={[
-                        styles.optionText,
-                        selected ? styles.optionTextSelected : null,
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                    <View style={styles.optionCheck}>
-                      {selected ? (
-                        <Ionicons name="checkmark" size={19} color={palette.accentText} />
-                      ) : null}
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </Pressable>
-        </Animated.View>
-      </Pressable>
-    </Modal>
+            );
+          })}
+        </View>
+      </Animated.View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  morph: {
+    position: 'absolute',
+    overflow: 'hidden',
+    zIndex: 50,
+    elevation: 50,
+  },
+  content: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  sheetAnimated: {
-    width: '100%',
-    maxWidth: 640,
-  },
-  sheet: {
-    width: '100%',
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    backgroundColor: palette.sheetGlass,
-    paddingTop: spacing.sm,
     paddingHorizontal: spacing.xl,
-  },
-  handleWrap: {
-    alignItems: 'center',
-    paddingVertical: spacing.xs,
-  },
-  handle: {
-    width: 42,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: palette.borderStrong,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: spacing.xs,
+    paddingVertical: spacing.sm,
   },
   heading: {
-    fontSize: 20,
+    fontSize: 28,
     fontWeight: '700',
-    letterSpacing: -0.3,
+    letterSpacing: -0.5,
     color: palette.text,
   },
   closeButton: {

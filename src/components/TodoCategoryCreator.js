@@ -28,7 +28,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const [name, setName] = useState('');
   const [color, setColor] = useState(DEFAULT_TODO_COLOR);
   const [error, setError] = useState('');
-  const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
+  const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
 
   useEffect(() => {
     if (!visible) return;
@@ -65,7 +65,33 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
           style={styles.sheetWrap}
         >
           <Animated.View
-            style={[styles.sheetAnimated, { transform: [{ translateY: panY }] }]}
+            style={[
+              styles.sheetAnimated,
+              {
+                transform: [
+                  {
+                    translateY: Animated.add(
+                      panY,
+                      enter.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [24, 0],
+                      }),
+                    ),
+                  },
+                  {
+                    scale: enter.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.94, 1],
+                    }),
+                  },
+                ],
+                opacity: enter.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.5, 1],
+                }),
+                transformOrigin: '100% 100%',
+              },
+            ]}
           >
           <Pressable
             style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}

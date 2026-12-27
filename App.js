@@ -122,6 +122,7 @@ function AppShell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [startView, setStartView] = useState('schedule');
   const [startupViewLoaded, setStartupViewLoaded] = useState(false);
+  const [settingsOrigin, setSettingsOrigin] = useState(null);
   const [savedCategories, setSavedCategories] = useState([]);
   const [savedCategoriesLoaded, setSavedCategoriesLoaded] = useState(false);
   const [todoPreset, setTodoPreset] = useState({ category: '', colorKey: undefined });
@@ -159,6 +160,7 @@ function AppShell() {
   const todoEditorOpenRef = useRef(false);
   const quickAddOpenRef = useRef(false);
   const newCategoryOpenRef = useRef(false);
+  const settingsRowRef = useRef(null);
   eventEditorOpenRef.current = eventEditorOpen;
   todoEditorOpenRef.current = todoEditorOpen;
   quickAddOpenRef.current = quickAddOpen;
@@ -1601,9 +1603,22 @@ function AppShell() {
           >
             <View style={styles.menuCard}>
               <Pressable
+                ref={settingsRowRef}
                 onPress={() => {
-                  closeMenu();
-                  setSettingsOpen(true);
+                  const openSettings = () => {
+                    closeMenu();
+                    setSettingsOpen(true);
+                  };
+                  if (settingsRowRef.current?.measureInWindow) {
+                    settingsRowRef.current.measureInWindow(
+                      (x, y, width, height) => {
+                        setSettingsOrigin({ x, y, width, height });
+                        openSettings();
+                      },
+                    );
+                  } else {
+                    openSettings();
+                  }
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Settings"
@@ -1717,6 +1732,7 @@ function AppShell() {
 
       <SettingsSheet
         visible={settingsOpen}
+        origin={settingsOrigin}
         startView={startView}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}

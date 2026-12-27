@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Animated, PanResponder } from 'react-native';
+import { Animated, Easing, PanResponder } from 'react-native';
 
 /**
  * Swipe-down-to-dismiss for bottom sheets. Attach `panHandlers` to the
@@ -10,12 +10,23 @@ import { Animated, PanResponder } from 'react-native';
  */
 export default function useSwipeDismiss(onClose, visible) {
   const panY = useRef(new Animated.Value(0)).current;
+  // Shared-element style entrance: sheets grow out of their button with a
+  // slight scale-up + rise + fade whenever they open.
+  const enter = useRef(new Animated.Value(0)).current;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (visible) panY.setValue(0);
-  }, [visible, panY]);
+    if (!visible) return;
+    panY.setValue(0);
+    enter.setValue(0);
+    Animated.timing(enter, {
+      toValue: 1,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [visible, panY, enter]);
 
   const panHandlers = useMemo(
     () =>

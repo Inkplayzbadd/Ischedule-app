@@ -35,7 +35,7 @@ export default function TodoEditor({
   const [color, setColor] = useState(DEFAULT_TODO_COLOR);
   const [error, setError] = useState('');
   const isEditing = Boolean(initialTodo);
-  const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
+  const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
 
   useEffect(() => {
     if (!visible) return;
@@ -94,7 +94,33 @@ export default function TodoEditor({
           style={styles.sheetWrap}
         >
           <Animated.View
-            style={[styles.sheetAnimated, { transform: [{ translateY: panY }] }]}
+            style={[
+              styles.sheetAnimated,
+              {
+                transform: [
+                  {
+                    translateY: Animated.add(
+                      panY,
+                      enter.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [24, 0],
+                      }),
+                    ),
+                  },
+                  {
+                    scale: enter.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.94, 1],
+                    }),
+                  },
+                ],
+                opacity: enter.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.5, 1],
+                }),
+                transformOrigin: '50% 100%',
+              },
+            ]}
           >
           <Pressable style={styles.sheet} onPress={() => {}}>
             <View {...panHandlers} style={styles.handleWrap}>
