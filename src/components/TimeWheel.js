@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { palette, radius, spacing } from '../theme';
@@ -35,6 +35,12 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
   const rafRef = useRef(null);
   const lastNotifiedRef = useRef(selectedIndex);
   const lastTickRef = useRef(0);
+  const wheelRef = useRef(null);
+  const wheelTargetRef = useRef(selectedIndex * ITEM_H);
+  const wheelSamplesRef = useRef([]);
+  const wheelSnapTimerRef = useRef(null);
+  const wheelActiveRef = useRef(false);
+  const lastWheelAtRef = useRef(0);
   const onSelectRef = useRef(onSelectIndex);
   onSelectRef.current = onSelectIndex;
 
@@ -72,6 +78,7 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
 
   const tweenTo = (target, duration = 320) => {
     cancelAnimation();
+    wheelTargetRef.current = Math.max(0, Math.min(maxOffset, target));
     const from = offsetRef.current;
     const to = Math.max(0, Math.min(maxOffset, target));
     const distance = Math.abs(to - from);
@@ -102,7 +109,7 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
   // Follow outside changes (presets, the other wheels, seeding) -
   // but never fight a drag or an in-flight momentum tween.
   useEffect(() => {
-    if (draggingRef.current || animatingRef.current) return undefined;
+    if (draggingRef.current || animatingRef.current || wheelActiveRef.current) return undefined;
     const target = selectedIndex * ITEM_H;
     if (Math.abs(target - offsetRef.current) > 0.5) {
       tweenToRef.current(target, 260);
@@ -117,6 +124,63 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
     },
     [],
   );
+
+  // Mouse wheel (web): scrolling over a wheel spins it with momentum
+  // and a snap, instead of scrolling the editor page underneath -
+  // so times can be set by scrolling, not only press-and-drag.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return undefined;
+    const node = wheelRef.current;
+    if (!node || typeof node.addEventListener !== 'function') return undefined;
+    const onWheel = (event) => {
+      event.preventDefault();
+      cancelAnimation();
+      draggingRef.current = false;
+      wheelActiveRef.current = true;
+      const now = Date.now();
+      if (now - lastWheelAtRef.current > 350) {
+        wheelTargetRef.current = offsetRef.current;
+      }
+      lastWheelAtRef.current = now;
+      const scale = event.deltaMode === 1 ? 33 : 1;
+      const delta = (event.deltaY || 0) * scale;
+      if (!delta) return;
+      wheelTargetRef.current = Math.max(
+        0,
+        Math.min(maxOffset, wheelTargetRef.current + delta),
+      );
+      updateOffset(wheelTargetRef.current);
+      wheelSamplesRef.current.push({ d: delta, t: now });
+      wheelSamplesRef.current = wheelSamplesRef.current.filter(
+        (sample) => now - sample.t < 200,
+      );
+      if (wheelSnapTimerRef.current) clearTimeout(wheelSnapTimerRef.current);
+      wheelSnapTimerRef.current = setTimeout(() => {
+        const samples = wheelSamplesRef.current;
+        let velocity = 0; // px per ms in the offset direction
+        if (samples.length > 1) {
+          const first = samples[0];
+          const last = samples[samples.length - 1];
+          if (last.t > first.t) {
+            velocity =
+              samples.reduce((sum, sample) => sum + sample.d, 0) /
+              (last.t - first.t);
+          }
+        }
+        const projected = wheelTargetRef.current + velocity * 160;
+        const snapIndex = clampIndex(Math.round(projected / ITEM_H), count);
+        wheelActiveRef.current = false;
+        tweenTo(snapIndex * ITEM_H, 240);
+        wheelSamplesRef.current = [];
+      }, 110);
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      node.removeEventListener('wheel', onWheel);
+      if (wheelSnapTimerRef.current) clearTimeout(wheelSnapTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count, maxOffset]);
 
   const startYRef = useRef(0);
   const startOffsetRef = useRef(0);
@@ -155,6 +219,7 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
         onPanResponderGrant: (_event, gesture) => {
           cancelAnimation();
           draggingRef.current = true;
+          wheelTargetRef.current = offsetRef.current;
           startYRef.current = gesture.y0;
           startOffsetRef.current = offsetRef.current;
           samplesRef.current = [{ y: gesture.moveY, t: Date.now() }];
@@ -165,6 +230,7 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
           const dy = gesture.moveY - startYRef.current;
           const next = startOffsetRef.current - dy;
           updateOffset(Math.max(0, Math.min(maxOffset, next)));
+          wheelTargetRef.current = offsetRef.current;
         },
         onPanResponderRelease: () => {
           draggingRef.current = false;
@@ -195,6 +261,7 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
     <View style={[styles.column, style]}>
       <View style={[styles.centerBand, { top: CENTER_SLOT * ITEM_H }]} />
       <View
+        ref={wheelRef}
         {...panResponder.panHandlers}
         style={styles.wheel}
         accessibilityRole="adjustable"

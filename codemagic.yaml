@@ -18,6 +18,10 @@ workflows:
         script: |
           npx expo prebuild --platform ios
 
+      - name: Set iOS deployment target in Podfile
+        script: |
+          sed -i '' "s/platform :ios, '13.4'/platform :ios, '15.0'/" ios/Podfile
+
       - name: Install pods
         script: |
           cd ios && pod install
