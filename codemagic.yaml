@@ -21,8 +21,14 @@ workflows:
       - name: Build unsigned archive and export IPA
         script: |
           set -euo pipefail
-          WORKSPACE=$(find ios -maxdepth 1 -name '*.xcworkspace' | head -n 1)
-          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          APP_NAME=$(node -p "require('./app.json').expo.name")
+          WORKSPACE="ios/$APP_NAME.xcworkspace"
+          SCHEME="$APP_NAME"
+          if [ ! -d "$WORKSPACE" ]; then
+            echo "Expected workspace $WORKSPACE not found; falling back to first *.xcworkspace under ios/"
+            WORKSPACE=$(find ios -maxdepth 1 -name '*.xcworkspace' | head -n 1)
+            SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          fi
           echo "Workspace: $WORKSPACE"
           echo "Scheme: $SCHEME"
           mkdir -p build
