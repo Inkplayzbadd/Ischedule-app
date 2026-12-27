@@ -42,6 +42,8 @@ import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked } from './src/utils/pageDragLock';
 import WeekCalendar from './src/components/WeekCalendar';
+import MonthCalendar from './src/components/MonthCalendar';
+import AccordionRow from './src/components/AccordionRow';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
 import { syncNextEventWidget } from './src/widget/syncNextEventWidget';
@@ -127,6 +129,7 @@ function AppShell() {
   const [activeView, setActiveView] = useState('schedule');
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
   const [selectedISO, setSelectedISO] = useState(() => todayISO());
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [eventEditorOpen, setEventEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
   const [todoEditorOpen, setTodoEditorOpen] = useState(false);
@@ -949,6 +952,43 @@ function AppShell() {
 
   const selectDay = useCallback((iso) => setSelectedISO(iso), []);
 
+  // Picking a day in the schedule's expanding month calendar: taps and
+  // drags both report through onChange, so the picked day is the one
+  // farthest from where the selection stood when the gesture began
+  // (captured on the first change of a burst). The week strip jumps to
+  // the picked week once the gesture settles, so it does not slide
+  // around mid-drag.
+  const pickAnchorRef = useRef(null);
+  const pickTimerRef = useRef(null);
+  const pickRef = useRef(null);
+  const handleScheduleCalendarPick = useCallback(
+    (dates) => {
+      if (!dates || dates.length === 0) return;
+      if (!pickAnchorRef.current) pickAnchorRef.current = selectedISO;
+      const anchorTime = fromISODate(pickAnchorRef.current).getTime();
+      let pick = dates[0];
+      let bestDist = -1;
+      for (const d of dates) {
+        const dist = Math.abs(fromISODate(d).getTime() - anchorTime);
+        if (dist > bestDist) {
+          bestDist = dist;
+          pick = d;
+        }
+      }
+      pickRef.current = pick;
+      setSelectedISO(pick);
+      if (pickTimerRef.current) clearTimeout(pickTimerRef.current);
+      pickTimerRef.current = setTimeout(() => {
+        pickAnchorRef.current = null;
+        if (pickRef.current) {
+          setWeekStart(startOfWeek(fromISODate(pickRef.current)));
+          pickRef.current = null;
+        }
+      }, 250);
+    },
+    [selectedISO],
+  );
+
   /* ---------------- event editor ---------------- */
 
   const openCreateEvent = useCallback(() => {
@@ -1555,9 +1595,6 @@ function AppShell() {
                 />
                 <View style={styles.weekNavCenter}>
                   <Text style={styles.monthLabel}>{monthLabel}</Text>
-                  <Text style={styles.rangeLabel}>
-                    {formatWeekRange(weekStart)}
-                  </Text>
                 </View>
                 <IconButton
                   name="chevron-forward"
@@ -1575,6 +1612,19 @@ function AppShell() {
                 todayISO={today}
                 onSelect={selectDay}
               />
+
+              <View style={styles.calendarAccordion}>
+                <AccordionRow
+                  title="Calendar"
+                  open={calendarOpen}
+                  onToggle={() => setCalendarOpen((v) => !v)}
+                >
+                  <MonthCalendar
+                    values={[selectedISO]}
+                    onChange={handleScheduleCalendarPick}
+                  />
+                </AccordionRow>
+              </View>
             </Animated.View>
 
             {/* ---------- selected day ---------- */}
@@ -2113,7 +2163,7 @@ const styles = StyleSheet.create({
   },
   weekNav: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     marginBottom: spacing.md,
   },
   weekNavButton: {
@@ -2134,11 +2184,8 @@ const styles = StyleSheet.create({
     color: palette.text,
     textAlign: 'center',
   },
-  rangeLabel: {
-    fontSize: 12,
-    color: palette.textDim,
-    marginTop: 2,
-    textAlign: 'center',
+  calendarAccordion: {
+    marginTop: spacing.sm,
   },
 
   /* day section */
