@@ -45,7 +45,8 @@ import WeekCalendar from './src/components/WeekCalendar';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
 import { syncNextEventWidget } from './src/widget/syncNextEventWidget';
-import TodoBoard from './src/components/TodoBoard';
+import TodoBoard, { groupTodos } from './src/components/TodoBoard';
+import AssignmentsOverview from './src/components/AssignmentsOverview';
 import TodoEditor from './src/components/TodoEditor';
 import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
@@ -84,6 +85,17 @@ function buildScheduleShareText(weekStart, events) {
   }
 
   return lines.join('\n').trim();
+}
+
+function buildAssignmentsOverviewShareText(groups) {
+  const lines = ['Assignments'];
+  for (const group of groups) {
+    lines.push('', String(group.category || '').toUpperCase());
+    for (const todo of group.items) {
+      lines.push(`- [ ] ${todo.title}`);
+    }
+  }
+  return lines.join('\n');
 }
 
 function buildTodoShareText(todos) {
@@ -151,6 +163,13 @@ function AppShell() {
   // dragX = carousel row translateX: 0 = Schedule centred, -pageWidth = Assignments centred.
   const dragX = useRef(new Animated.Value(0)).current;
   const dragSwitchedRef = useRef(false);
+  // Set once a rightward swipe inside Schedule has jumped to the next
+  // week; locks the rest of that gesture so it cannot also page-swipe.
+  const weekSwipedRef = useRef(false);
+  const goWeekRef = useRef(null);
+  // Week-change slide animation for the week card.
+  const weekSlide = useRef(new Animated.Value(0)).current;
+  const prevWeekStartRef = useRef(weekStart);
   const dragTargetRef = useRef(0);
   const dragCurrentRef = useRef(0);
   const dragRafRef = useRef(null);
@@ -736,6 +755,7 @@ function AppShell() {
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
         onPanResponderGrant: () => {
           dragSwitchedRef.current = false;
+          weekSwipedRef.current = false;
           stopDragSmoothing();
           dragX.stopAnimation();
           const rest = restingXFor(activeViewRef.current);
@@ -745,9 +765,19 @@ function AppShell() {
         },
         onPanResponderMove: (_event, gestureState) => {
           if (isPageDragLocked()) return;
-          if (dragSwitchedRef.current) return;
-          applyPageDrag(gestureState.dx);
+          if (dragSwitchedRef.current || weekSwipedRef.current) return;
           const current = activeViewRef.current;
+          // Inside Schedule, swiping RIGHT locks the gesture to the
+          // schedule itself and jumps to the next 7 days instead of
+          // page-switching.
+          if (current === 'schedule' && gestureState.dx > 72) {
+            weekSwipedRef.current = true;
+            stopDragSmoothing();
+            settleDragToCenter();
+            goWeekRef.current?.(1);
+            return;
+          }
+          applyPageDrag(gestureState.dx);
           if (current === 'schedule' && gestureState.dx < -72) {
             switchViaDrag('todos');
           } else if (current === 'todos' && gestureState.dx > 72) {
@@ -759,10 +789,16 @@ function AppShell() {
             dragSwitchedRef.current = false;
             return; // settle animation from the switch is already running
           }
+          if (weekSwipedRef.current) {
+            weekSwipedRef.current = false;
+            settleDragToCenter();
+            return; // week already changed mid-gesture
+          }
           finishPageDrag(gestureState.dx, gestureState.dy, gestureState.vx);
         },
         onPanResponderTerminate: () => {
           dragSwitchedRef.current = false;
+          weekSwipedRef.current = false;
           springDragBack();
         },
       }),
@@ -827,8 +863,18 @@ function AppShell() {
         }
         if (!drag.claimed) return;
 
-        applyPageDrag(dx);
         const current = activeViewRef.current;
+        if (current === 'schedule' && dx > 72 && !weekSwipedRef.current) {
+          weekSwipedRef.current = true;
+          stopDragSmoothing();
+          springDragBack();
+          goWeekRef.current?.(1);
+          mouseDragRef.current = null;
+          cleanup();
+          return;
+        }
+        if (weekSwipedRef.current) return;
+        applyPageDrag(dx);
         if (current === 'schedule' && dx < -72) {
           if (switchViaDrag('todos')) {
             mouseDragRef.current = null;
@@ -846,6 +892,10 @@ function AppShell() {
         const drag = mouseDragRef.current;
         mouseDragRef.current = null;
         cleanup();
+        if (weekSwipedRef.current) {
+          weekSwipedRef.current = false;
+          return;
+        }
         if (dragSwitchedRef.current) {
           dragSwitchedRef.current = false;
           return; // settle animation from the switch is already running
@@ -879,6 +929,22 @@ function AppShell() {
     setWeekStart((prev) => addDays(prev, delta * 7));
     setSelectedISO((prev) => toISODate(addDays(fromISODate(prev), delta * 7)));
   }, []);
+  goWeekRef.current = goWeek;
+
+  // Slide/fade the week card whenever the displayed week changes.
+  useEffect(() => {
+    const previous = prevWeekStartRef.current;
+    prevWeekStartRef.current = weekStart;
+    if (previous.getTime() === weekStart.getTime()) return;
+    const direction = weekStart.getTime() > previous.getTime() ? 1 : -1;
+    weekSlide.setValue(direction * 28);
+    Animated.timing(weekSlide, {
+      toValue: 0,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [weekStart, weekSlide]);
 
   const goToday = useCallback(() => {
     setWeekStart(startOfWeek(new Date()));
@@ -1180,6 +1246,33 @@ function AppShell() {
 
   /* ---------------- sharing ---------------- */
 
+  const shareTextNative = useCallback(
+    async (title, text) => {
+      try {
+        const nav = globalThis.navigator;
+        if (nav?.share) {
+          await nav.share({ title, text });
+          return;
+        }
+        await Share.share({ title, message: text });
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+        try {
+          const clipboard = globalThis.navigator?.clipboard;
+          if (clipboard?.writeText) {
+            await clipboard.writeText(text);
+            showToast('Copied to clipboard');
+          } else {
+            showToast('Sharing is unavailable right now');
+          }
+        } catch (clipboardError) {
+          showToast('Sharing is unavailable right now');
+        }
+      }
+    },
+    [showToast],
+  );
+
   const handleShare = useCallback(async () => {
     let title = 'Schedule';
     let text = '';
@@ -1203,28 +1296,59 @@ function AppShell() {
       text = buildTodoShareText(todos);
     }
 
-    try {
-      const nav = globalThis.navigator;
-      if (nav?.share) {
-        await nav.share({ title, text });
-        return;
-      }
-      await Share.share({ title, message: text });
-    } catch (error) {
-      if (error?.name === 'AbortError') return;
-      try {
-        const clipboard = globalThis.navigator?.clipboard;
-        if (clipboard?.writeText) {
-          await clipboard.writeText(text);
-          showToast('Copied to clipboard');
-        } else {
-          showToast('Sharing is unavailable right now');
-        }
-      } catch (clipboardError) {
-        showToast('Sharing is unavailable right now');
+    await shareTextNative(title, text);
+  }, [activeView, events, showToast, todos, weekStart, shareTextNative]);
+
+  // Compiled assignments overview (share button): categories in board
+  // order with only their open (unchecked) items.
+  const overviewGroups = useMemo(() => {
+    const grouped = groupTodos(todos, todoOrder);
+    const byKey = new Map(grouped.map((group) => [group.key, group]));
+    const ordered = [];
+    for (const saved of savedCategories) {
+      const group = byKey.get(saved.key);
+      if (group) {
+        ordered.push(group);
+        byKey.delete(saved.key);
       }
     }
-  }, [activeView, events, showToast, todos, weekStart]);
+    for (const group of grouped) {
+      if (byKey.has(group.key)) {
+        ordered.push(group);
+        byKey.delete(group.key);
+      }
+    }
+    return ordered
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((todo) => !todo.completed),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [todos, todoOrder, savedCategories]);
+
+  const shareBtnRef = useRef(null);
+  const [shareOrigin, setShareOrigin] = useState(null);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+
+  const openAssignmentsOverview = useCallback(() => {
+    // Assignments may not have loaded yet if Schedule opened first.
+    activateTodos();
+    shareBtnRef.current?.measureInWindow?.((x, y, w, h) => {
+      setShareOrigin({ x, y, width: w, height: h });
+    });
+    setOverviewOpen(true);
+  }, [activateTodos]);
+
+  const handleShareAssignments = useCallback(async () => {
+    if (overviewGroups.length === 0) {
+      showToast('Nothing to share yet');
+      return;
+    }
+    await shareTextNative(
+      'Assignments',
+      buildAssignmentsOverviewShareText(overviewGroups),
+    );
+  }, [overviewGroups, shareTextNative, showToast]);
 
   /* ---------------- derived values ---------------- */
 
@@ -1351,9 +1475,10 @@ function AppShell() {
               />
             </Pressable>
             <Pressable
-              onPress={handleShare}
+              ref={shareBtnRef}
+              onPress={openAssignmentsOverview}
               accessibilityRole="button"
-              accessibilityLabel="Share"
+              accessibilityLabel="Assignments overview"
               hitSlop={8}
               style={({ pressed }) => [
                 styles.bareIconButton,
@@ -1417,7 +1542,18 @@ function AppShell() {
           >
             <View style={[styles.carouselPage, { width: pageInnerWidth }]}>
             {/* ---------- week calendar ---------- */}
-            <View style={styles.weekCard}>
+            <Animated.View
+              style={[
+                styles.weekCard,
+                {
+                  transform: [{ translateX: weekSlide }],
+                  opacity: weekSlide.interpolate({
+                    inputRange: [-28, 0, 28],
+                    outputRange: [0.35, 1, 0.35],
+                  }),
+                },
+              ]}
+            >
               <View style={styles.weekNav}>
                 <IconButton
                   name="chevron-back"
@@ -1469,7 +1605,7 @@ function AppShell() {
                 todayISO={today}
                 onSelect={selectDay}
               />
-            </View>
+            </Animated.View>
 
             {/* ---------- selected day ---------- */}
             <View style={styles.dayHeader}>
@@ -1809,6 +1945,14 @@ function AppShell() {
         startView={startView}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <AssignmentsOverview
+        visible={overviewOpen}
+        origin={shareOrigin}
+        groups={overviewGroups}
+        onClose={() => setOverviewOpen(false)}
+        onShare={handleShareAssignments}
       />
     </View>
   );
