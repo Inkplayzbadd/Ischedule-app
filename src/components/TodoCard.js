@@ -21,6 +21,11 @@ export default function TodoCard({
 }) {
   const color = colorFor(group.colorKey);
 
+  // Square tile: the card is at least as tall as it is wide (measured from
+  // its own layout). Content taller than that (many items, open settings
+  // menu) still grows the box instead of overflowing.
+  const [cardWidth, setCardWidth] = useState(0);
+
   // Header settings menu (gear beside the +): expands downward to reveal
   // Edit (pencil) and Delete (red trash) pills scoped to this category.
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -65,7 +70,13 @@ export default function TodoCard({
   };
 
   return (
-    <View style={styles.card}>
+    <View
+      style={[styles.card, cardWidth > 0 && { minHeight: cardWidth }]}
+      onLayout={(event) => {
+        const w = event.nativeEvent.layout.width;
+        if (Math.abs(w - cardWidth) > 0.5) setCardWidth(w);
+      }}
+    >
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={[styles.dot, { backgroundColor: color.hex }]} />
@@ -342,7 +353,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     height: 40,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm,
     borderRadius: radius.pill,
     overflow: 'hidden',
   },
