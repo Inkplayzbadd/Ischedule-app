@@ -11,7 +11,7 @@ import TodoCard from './TodoCard';
  * ones are pushed to the bottom of the same group - checking an item
  * never moves it into a separate container.
  */
-export function groupTodos(todos) {
+export function groupTodos(todos, todoOrder = null) {
   const groups = new Map();
 
   for (const todo of todos) {
@@ -27,13 +27,37 @@ export function groupTodos(todos) {
     groups.get(key).items.push(todo);
   }
 
-  return [...groups.values()].map((group) => ({
-    ...group,
-    items: [
-      ...group.items.filter((todo) => !todo.completed),
-      ...group.items.filter((todo) => todo.completed),
-    ],
-  }));
+  return [...groups.values()].map((group) => {
+    // Manual drag order first (ids saved for this category, in saved
+    // order), then anything not saved yet in its natural order. The
+    // unchecked/checked partition below keeps unchecked on top and
+    // checked at the bottom, preserving manual order within each part.
+    let ordered = group.items;
+    const savedIds = todoOrder ? todoOrder[group.key] : null;
+    if (Array.isArray(savedIds) && savedIds.length > 0) {
+      const byId = new Map(group.items.map((todo) => [String(todo.id), todo]));
+      const seen = new Set();
+      const placed = [];
+      for (const savedId of savedIds) {
+        const todo = byId.get(String(savedId));
+        if (todo && !seen.has(String(todo.id))) {
+          seen.add(String(todo.id));
+          placed.push(todo);
+        }
+      }
+      for (const todo of group.items) {
+        if (!seen.has(String(todo.id))) placed.push(todo);
+      }
+      ordered = placed;
+    }
+    return {
+      ...group,
+      items: [
+        ...ordered.filter((todo) => !todo.completed),
+        ...ordered.filter((todo) => todo.completed),
+      ],
+    };
+  });
 }
 
 /** Chunks groups into rows of two in creation order: a newly created
@@ -47,7 +71,7 @@ function chunkRows(groups) {
   return rows;
 }
 
-function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onAdd }) {
+function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onAdd, onReorderTodos }) {
   const rows = useMemo(() => chunkRows(groups), [groups]);
 
   return (
@@ -67,6 +91,7 @@ function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCatego
                 onDelete={onDelete}
                 onDeleteCategory={onDeleteCategory}
                 onAdd={onAdd}
+                onReorderTodos={onReorderTodos}
               />
             </View>
           ))}
@@ -96,11 +121,16 @@ export default function TodoBoard({
   editCategoryKey = null,
   deleteCategoryKey = null,
   emptyGroups = [],
+  todoOrder = null,
+  onReorderTodos,
   onDelete,
   onDeleteCategory,
   onAdd,
 }) {
-  const allGroups = useMemo(() => groupTodos(todos), [todos]);
+  const allGroups = useMemo(
+    () => groupTodos(todos, todoOrder),
+    [todos, todoOrder],
+  );
 
   // Empty-box settings menu (gear beside the + on top): same expanding
   // Edit/Delete pills as the category cards, driving the global modes.
@@ -339,6 +369,7 @@ export default function TodoBoard({
       onDelete={onDelete}
       onDeleteCategory={onDeleteCategory}
       onAdd={onAdd}
+      onReorderTodos={onReorderTodos}
     />
   );
 }

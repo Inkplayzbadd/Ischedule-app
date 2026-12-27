@@ -39,7 +39,7 @@ import { useEvents } from './src/hooks/useEvents';
 import { useTodos } from './src/hooks/useTodos';
 import { describeError } from './src/data/eventsRepository';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
-import { readAppSettings, readEmptyCategories, writeAppSettings, writeEmptyCategories } from './src/data/localStore';
+import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import WeekCalendar from './src/components/WeekCalendar';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
@@ -125,6 +125,8 @@ function AppShell() {
   const [settingsOrigin, setSettingsOrigin] = useState(null);
   const [savedCategories, setSavedCategories] = useState([]);
   const [savedCategoriesLoaded, setSavedCategoriesLoaded] = useState(false);
+  const [todoOrder, setTodoOrder] = useState({});
+  const [todoOrderLoaded, setTodoOrderLoaded] = useState(false);
   const [todoPreset, setTodoPreset] = useState({ category: '', colorKey: undefined });
   const [toast, setToast] = useState('');
   const [showLiveUpdate, setShowLiveUpdate] = useState(false);
@@ -235,6 +237,27 @@ function AppShell() {
     if (!savedCategoriesLoaded) return;
     writeEmptyCategories(savedCategories);
   }, [savedCategories, savedCategoriesLoaded]);
+
+  // Manual per-category task order (dragged via the row hamburger
+  // handles): loaded once, persisted on change.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const saved = await readTodoOrder();
+      if (!cancelled) {
+        setTodoOrder(saved);
+        setTodoOrderLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!todoOrderLoaded) return;
+    writeTodoOrder(todoOrder);
+  }, [todoOrder, todoOrderLoaded]);
 
   useEffect(() => {
     if (!savedCategoriesLoaded) return;
@@ -1076,6 +1099,13 @@ function AppShell() {
     [addTodo, showToast],
   );
 
+  const handleReorderTodos = useCallback((categoryKeyValue, orderedIds) => {
+    setTodoOrder((prev) => ({
+      ...prev,
+      [categoryKeyValue]: orderedIds.map((id) => String(id)),
+    }));
+  }, []);
+
   const handleToggleTodo = useCallback(
     async (todo) => {
       try {
@@ -1551,6 +1581,8 @@ function AppShell() {
                 editCategoryKey={scopedEditKey}
                 deleteCategoryKey={scopedDeleteKey}
                 emptyGroups={savedCategories}
+                todoOrder={todoOrder}
+                onReorderTodos={handleReorderTodos}
                 onDelete={handleDeleteTodo}
                 onDeleteCategory={handleDeleteEmptyCategory}
                 onAdd={openCreateTodo}
