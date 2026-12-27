@@ -10,6 +10,7 @@ import {
   MONTHS_SHORT,
   toISODate,
   todayISO,
+  weekdayIndex,
   WEEKDAY_SHORT,
 } from '../utils/date';
 
@@ -58,33 +59,28 @@ export default function MonthCalendar({ values = [], onChange }) {
   onChangeRef.current = onChange;
   const cellsRef = useRef(cells);
   cellsRef.current = cells;
+  const cursorRef = useRef(cursor);
+  cursorRef.current = cursor;
+  // Virtual week-strip origin captured at drag start, so sliding
+  // past the last day (or before the first) keeps mapping to real
+  // dates in the neighbouring month instead of clamping to the
+  // edge of the displayed grid.
+  const dragOriginRef = useRef(null); // { first: Date, blanks: number }
 
-  const isoAtIndex = (index) => {
-    const gridCells = cellsRef.current;
-    const clamped = Math.max(0, Math.min(gridCells.length - 1, index));
-    if (gridCells[clamped]) return toISODate(gridCells[clamped]);
-    // Blank slot: nearest real day in the grid.
-    let best = null;
-    let bestDist = Infinity;
-    gridCells.forEach((day, i) => {
-      if (!day) return;
-      const dist = Math.abs(i - clamped);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = day;
-      }
-    });
-    return best ? toISODate(best) : null;
-  };
-
-  const cellAtPoint = (x, y) => {
+  // Map a window point to a date on the continuous week strip that
+  // starts at the drag month's first day: cells past the month end
+  // (including its trailing blanks and rows below the grid) resolve
+  // to real dates in the next month, and vice versa.
+  const virtualIsoAt = (x, y) => {
     const page = pageRef.current;
-    if (!page || page.width <= 0) return null;
+    const origin = dragOriginRef.current;
+    if (!page || page.width <= 0 || !origin) return null;
     const cellW = page.width / 7;
     const col = Math.max(0, Math.min(6, Math.floor((x - page.x) / cellW)));
-    const rows = cellsRef.current.length / 7;
-    const row = Math.max(0, Math.min(rows - 1, Math.floor((y - page.y) / CELL_H)));
-    return isoAtIndex(row * 7 + col);
+    const row = Math.floor((y - page.y) / CELL_H);
+    const offsetDays = row * 7 + col - origin.blanks;
+    const clamped = Math.max(-62, Math.min(124, offsetDays));
+    return toISODate(addDays(origin.first, clamped));
   };
 
   const rangeBetween = (aIso, bIso) => {
@@ -104,10 +100,21 @@ export default function MonthCalendar({ values = [], onChange }) {
 
   const applyDragTo = (x, y) => {
     if (!anchorRef.current) return;
-    const iso = cellAtPoint(x, y);
+    const iso = virtualIsoAt(x, y);
     if (!iso) return;
     const range = rangeBetween(anchorRef.current, iso);
     if (range) onChangeRef.current(range);
+    // Follow the finger across month boundaries: flip the displayed
+    // month to wherever the current cell lives (e.g. past Dec 31
+    // into January) while the drag keeps its virtual coordinates.
+    const date = fromISODate(iso);
+    const shown = cursorRef.current;
+    if (
+      date.getFullYear() !== shown.getFullYear() ||
+      date.getMonth() !== shown.getMonth()
+    ) {
+      setCursor(new Date(date.getFullYear(), date.getMonth(), 1));
+    }
   };
 
   const panResponder = useMemo(
@@ -135,7 +142,17 @@ export default function MonthCalendar({ values = [], onChange }) {
             pageRef.current = { x: px, y: py, width: w };
             const pending = pendingRef.current;
             if (!pending) return;
-            anchorRef.current = cellAtPoint(pending.x0, pending.y0);
+            const shownMonth = cursorRef.current;
+            const firstOfMonth = new Date(
+              shownMonth.getFullYear(),
+              shownMonth.getMonth(),
+              1,
+            );
+            dragOriginRef.current = {
+              first: firstOfMonth,
+              blanks: weekdayIndex(firstOfMonth),
+            };
+            anchorRef.current = virtualIsoAt(pending.x0, pending.y0);
             applyDragTo(pending.lastX, pending.lastY);
           });
         },
