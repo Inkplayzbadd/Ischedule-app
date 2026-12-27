@@ -54,7 +54,7 @@ export async function writeLocalTodos(todos) {
   }
 }
 
-/** Empty category boxes (created ahead of their first assignment). */
+/** Saved category boxes. Persisted even when a category has no assignments. */
 export async function readEmptyCategories() {
   try {
     const raw = await AsyncStorage.getItem(EMPTY_CATEGORY_KEY);

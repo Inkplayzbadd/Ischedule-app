@@ -118,8 +118,8 @@ function AppShell() {
   const [todoEditorOpen, setTodoEditorOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
-  const [emptyCategories, setEmptyCategories] = useState([]);
-  const [emptyCategoriesLoaded, setEmptyCategoriesLoaded] = useState(false);
+  const [savedCategories, setSavedCategories] = useState([]);
+  const [savedCategoriesLoaded, setSavedCategoriesLoaded] = useState(false);
   const [todoPreset, setTodoPreset] = useState({ category: '', colorKey: undefined });
   const [toast, setToast] = useState('');
   const [showLiveUpdate, setShowLiveUpdate] = useState(false);
@@ -182,16 +182,17 @@ function AppShell() {
     activate: activateTodos,
   } = useTodos({ lazy: true });
 
-  // Empty category boxes created ahead of their first assignment: loaded
-  // once, persisted on change, and retired as soon as a real assignment
-  // with that category exists (the real box takes its place).
+  // Saved categories persist permanently — boxes stay even with no
+  // assignments under them. Loaded once, persisted on change, and every
+  // category seen on a real assignment joins the registry so its box
+  // remains (in place) after its last assignment is deleted.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const saved = await readEmptyCategories();
       if (!cancelled) {
-        setEmptyCategories(saved);
-        setEmptyCategoriesLoaded(true);
+        setSavedCategories(saved);
+        setSavedCategoriesLoaded(true);
       }
     })();
     return () => {
@@ -200,17 +201,25 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (!emptyCategoriesLoaded) return;
-    writeEmptyCategories(emptyCategories);
-  }, [emptyCategories, emptyCategoriesLoaded]);
+    if (!savedCategoriesLoaded) return;
+    writeEmptyCategories(savedCategories);
+  }, [savedCategories, savedCategoriesLoaded]);
 
   useEffect(() => {
-    const realKeys = new Set(todos.map((todo) => categoryKey(todo.category)));
-    setEmptyCategories((prev) => {
-      const next = prev.filter((item) => !realKeys.has(item.key));
-      return next.length === prev.length ? prev : next;
+    if (!savedCategoriesLoaded) return;
+    setSavedCategories((prev) => {
+      const seen = new Set(prev.map((item) => item.key));
+      const additions = [];
+      for (const todo of todos) {
+        const key = categoryKey(todo.category);
+        if (!seen.has(key)) {
+          seen.add(key);
+          additions.push({ key, category: todo.category, colorKey: todo.color });
+        }
+      }
+      return additions.length > 0 ? [...prev, ...additions] : prev;
     });
-  }, [todos]);
+  }, [todos, savedCategoriesLoaded]);
 
   const showToast = useCallback((message) => {
     setToast(message);
@@ -926,13 +935,13 @@ function AppShell() {
         map.set(key, { key, category: todo.category, colorKey: todo.color });
       }
     }
-    for (const item of emptyCategories) {
+    for (const item of savedCategories) {
       if (!map.has(item.key)) {
         map.set(item.key, { key: item.key, category: item.category, colorKey: item.colorKey });
       }
     }
     return [...map.values()];
-  }, [todos, emptyCategories]);
+  }, [todos, savedCategories]);
 
   const openCreateTodo = useCallback((preset) => {
     if (typeof preset === 'string') {
@@ -998,7 +1007,7 @@ function AppShell() {
         return 'That category already exists.';
       }
       const key = categoryKey(category);
-      setEmptyCategories((prev) => [
+      setSavedCategories((prev) => [
         ...prev,
         { key, category, colorKey: colorKey || DEFAULT_TODO_COLOR },
       ]);
@@ -1009,7 +1018,7 @@ function AppShell() {
 
   const handleDeleteEmptyCategory = useCallback(
     (group) => {
-      setEmptyCategories((prev) => prev.filter((item) => item.key !== group.key));
+      setSavedCategories((prev) => prev.filter((item) => item.key !== group.key));
       setScopedDeleteKey(null);
       setDeleteMode(false);
       showToast('Category deleted');
@@ -1608,7 +1617,7 @@ function AppShell() {
                 onGlobalDeleteMode={enableDeleteMode}
                 editCategoryKey={scopedEditKey}
                 deleteCategoryKey={scopedDeleteKey}
-                emptyGroups={emptyCategories}
+                emptyGroups={savedCategories}
                 onDelete={handleDeleteTodo}
                 onDeleteCategory={handleDeleteEmptyCategory}
                 onAdd={openCreateTodo}
@@ -1634,9 +1643,13 @@ function AppShell() {
             pressed && styles.fabPressed,
           ]}
         >
-          <View style={styles.categoryIconRow}>
-            <View style={styles.categoryIconSquare} />
-            <View style={styles.categoryIconLine} />
+          <View style={styles.categoryIcon}>
+            {[0, 1, 2].map((row) => (
+              <View key={row} style={styles.categoryIconLineRow}>
+                <View style={styles.categoryIconDot} />
+                <View style={styles.categoryIconBar} />
+              </View>
+            ))}
           </View>
         </Pressable>
       ) : null}
@@ -2070,24 +2083,25 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...shadow.card,
   },
-  categoryIconRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  categoryIcon: {
     gap: 4,
   },
-  categoryIconSquare: {
-    width: 11,
-    height: 11,
-    borderRadius: 3.5,
-    borderWidth: 2.5,
-    borderColor: palette.text,
+  categoryIconLineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
-  categoryIconLine: {
-    width: 24,
-    height: 11,
-    borderRadius: 5.5,
-    borderWidth: 2.5,
-    borderColor: palette.text,
+  categoryIconDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: palette.text,
+  },
+  categoryIconBar: {
+    width: 23,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: palette.text,
   },
   editModeBar: {
     backgroundColor: 'rgba(37, 99, 235, 0.16)',

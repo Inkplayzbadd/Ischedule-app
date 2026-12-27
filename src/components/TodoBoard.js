@@ -141,18 +141,34 @@ export default function TodoBoard({
     if (onGlobalDeleteMode) onGlobalDeleteMode();
   };
 
-  // Empty category boxes (created ahead of their first assignment) sit
-  // after the real pending boxes, so each new one lands beside the last.
-  const realKeys = new Set(
-    [...pendingGroups, ...checkedGroups].map((group) => group.key),
-  );
+  // Saved categories never disappear: pending boxes render in saved
+  // order, and a saved category with no pending assignments still gets
+  // its (empty) box in its usual slot. Categories with only checked
+  // assignments render in the Checked section instead, not twice.
+  const pendingByKey = new Map(pendingGroups.map((group) => [group.key, group]));
+  const checkedKeys = new Set(checkedGroups.map((group) => group.key));
   const query = searchQuery.trim().toLowerCase();
-  const visibleEmptyGroups = emptyGroups.filter(
-    (group) =>
-      !realKeys.has(group.key) &&
-      (!query || group.category.toLowerCase().includes(query)),
-  );
-  const pendingWithEmpty = [...pendingGroups, ...visibleEmptyGroups];
+  const pendingWithEmpty = [];
+  const seenKeys = new Set();
+  for (const saved of emptyGroups) {
+    if (seenKeys.has(saved.key)) continue;
+    seenKeys.add(saved.key);
+    if (checkedKeys.has(saved.key)) continue;
+    const real = pendingByKey.get(saved.key);
+    if (real) {
+      pendingWithEmpty.push(real);
+    } else if (!query || saved.category.toLowerCase().includes(query)) {
+      pendingWithEmpty.push({
+        key: saved.key,
+        category: saved.category,
+        colorKey: saved.colorKey,
+        items: [],
+      });
+    }
+  }
+  for (const group of pendingGroups) {
+    if (!seenKeys.has(group.key)) pendingWithEmpty.push(group);
+  }
 
   const hasAny =
     pendingWithEmpty.length > 0 || checkedGroups.length > 0;
