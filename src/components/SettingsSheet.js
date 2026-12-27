@@ -170,8 +170,6 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           </Pressable>
         </View>
 
-        <Text style={styles.subheading}>Choose what opens first.</Text>
-
         <Text style={styles.label}>First screen</Text>
         <View style={styles.optionsCard}>
           {OPTIONS.map((option) => {
@@ -249,11 +247,6 @@ const styles = StyleSheet.create({
   },
   closeButtonPressed: {
     backgroundColor: palette.glassStrong,
-  },
-  subheading: {
-    fontSize: 13,
-    color: palette.textDim,
-    marginTop: 2,
   },
   label: {
     fontSize: 11,

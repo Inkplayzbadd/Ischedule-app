@@ -16,7 +16,6 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { DEFAULT_EVENT_COLOR, palette, radius, spacing } from '../theme';
 import {
-  formatDayHeading,
   formatMinutes,
   formatTimeRange,
   timeToMinutes,
@@ -194,13 +193,8 @@ export default function EventEditor({
     setEndMin(preset.end);
   };
 
+
   const sortedDates = [...dates].sort();
-  const dateSummary =
-    sortedDates.length <= 1
-      ? formatDayHeading(sortedDates[0] || todayISO())
-      : `${formatDayHeading(sortedDates[0])} – ${formatDayHeading(
-          sortedDates[sortedDates.length - 1],
-        )} · ${sortedDates.length} days`;
 
   const handleSave = async () => {
     if (!title.trim()) {
@@ -220,7 +214,13 @@ export default function EventEditor({
     }
     // One event per selected date, all at the same time. When editing,
     // the event's own date keeps its id (an update); any extra dates
-    // become fresh copies.
+    // become fresh copies. All copies of a multi-date save share one
+    // groupId so deleting any copy deletes the whole group.
+    const groupId =
+      initial?.groupId ||
+      (sortedDates.length > 1
+        ? `g-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        : undefined);
     for (const d of sortedDates) {
       await onSave({
         id: isEditing && initial && d === initial.date ? initial.id : undefined,
@@ -230,6 +230,7 @@ export default function EventEditor({
         endMin: effectiveEnd,
         color,
         notes: notes.trim(),
+        groupId,
       });
     }
   };
@@ -290,14 +291,7 @@ export default function EventEditor({
             </View>
 
             <View style={styles.header}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.heading}>
-                  {isEditing ? 'Edit event' : 'New event'}
-                </Text>
-                <Text style={styles.subheading}>
-                  {dateSummary}
-                </Text>
-              </View>
+              <View style={{ flex: 1 }} />
               <Pressable
                 onPress={onClose}
                 hitSlop={10}
@@ -319,13 +313,7 @@ export default function EventEditor({
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              <Text style={styles.label}>Date</Text>
               <MonthCalendar values={dates} onChange={setDates} />
-              <Text style={styles.fieldHint}>
-                Tap dates to pick more than one, or slide across dates to select a span.
-              </Text>
-
-              <Text style={styles.label}>Time</Text>
               <View style={styles.timeAccordion}>
                 <AccordionRow
                   title="Starts"
@@ -389,12 +377,6 @@ export default function EventEditor({
                   />
                 </Pressable>
               </View>
-              <Text style={styles.summaryHint}>
-                {editingPresetIndex !== null
-                  ? `Editing the ${editingPreset?.label || ''} preset — drag the sliders, tap a preset above to switch, then tap ✓ to use it.`
-                  : 'Tap the pencil to change the preset times.'}
-              </Text>
-
               <Text style={styles.label}>Color</Text>
               <ColorPicker value={color} onChange={setColor} />
 
@@ -410,7 +392,7 @@ export default function EventEditor({
                 maxLength={80}
               />
 
-              <Text style={styles.label}>Description <Text style={styles.optional}>(optional)</Text></Text>
+              <Text style={styles.label}>Description</Text>
               <TextInput
                 value={notes}
                 onChangeText={setNotes}
@@ -539,17 +521,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     marginBottom: spacing.md,
   },
-  heading: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: palette.text,
-    letterSpacing: -0.3,
-  },
-  subheading: {
-    fontSize: 13,
-    color: palette.text,
-    marginTop: 2,
-  },
   iconButton: {
     width: 36,
     height: 36,
@@ -580,12 +551,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
-  optional: {
-    fontWeight: '500',
-    textTransform: 'none',
-    letterSpacing: 0,
-    color: palette.text,
-  },
   input: {
     borderRadius: radius.md,
     backgroundColor: palette.surface2,
@@ -604,12 +569,6 @@ const styles = StyleSheet.create({
   timeAccordion: {
     gap: spacing.md,
   },
-  fieldHint: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: palette.textFaint,
-    marginTop: spacing.sm,
-  },
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -622,12 +581,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.2,
     color: palette.text,
-  },
-  summaryHint: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: palette.textFaint,
-    marginTop: 6,
   },
   pencilButton: {
     width: 40,
@@ -643,7 +596,7 @@ const styles = StyleSheet.create({
   errorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     marginTop: spacing.lg,
     padding: spacing.md,
     borderRadius: radius.md,
@@ -661,7 +614,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     marginTop: spacing.xl,
-    paddingVertical: 13,
+    paddingVertical: 12,
     borderRadius: radius.md,
     backgroundColor: palette.dangerSoft,
   },
@@ -685,7 +638,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 14,
+    paddingVertical: 16,
     borderRadius: radius.md,
     backgroundColor: palette.glass,
     overflow: 'hidden',
@@ -704,7 +657,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 14,
+    paddingVertical: 16,
     borderRadius: radius.md,
     backgroundColor: palette.accent,
     overflow: 'hidden',

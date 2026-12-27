@@ -3,6 +3,8 @@ workflows:
     name: iOS — EAS development build
 
     environment:
+      groups:
+        - expo
       vars:
         EXPO_TOKEN: $EXPO_TOKEN
 

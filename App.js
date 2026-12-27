@@ -24,6 +24,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
+  addMonths,
   eventsOn,
   formatDayHeading,
   formatMinutes,
@@ -127,6 +128,7 @@ function AppShell() {
   const [activeView, setActiveView] = useState('schedule');
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
   const [selectedISO, setSelectedISO] = useState(() => todayISO());
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [eventEditorOpen, setEventEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
   const [todoEditorOpen, setTodoEditorOpen] = useState(false);
@@ -196,6 +198,7 @@ function AppShell() {
     addEvent,
     editEvent,
     removeEvent,
+    removeEventGroup,
   } = useEvents();
 
   const {
@@ -946,12 +949,18 @@ function AppShell() {
     }).start();
   }, [weekStart, weekSlide]);
 
-  const goToday = useCallback(() => {
-    setWeekStart(startOfWeek(new Date()));
-    setSelectedISO(todayISO());
-  }, []);
-
   const selectDay = useCallback((iso) => setSelectedISO(iso), []);
+
+  // While the calendar is expanded the header arrows step months;
+  // collapsed they step weeks (goWeek).
+  const goCalendarMonth = useCallback(
+    (delta) => {
+      const next = addMonths(fromISODate(selectedISO), delta);
+      setSelectedISO(toISODate(next));
+      setWeekStart(startOfWeek(next));
+    },
+    [selectedISO],
+  );
 
   /* ---------------- event editor ---------------- */
 
@@ -1044,14 +1053,14 @@ function AppShell() {
   const handleDeleteEvent = useCallback(
     async (event) => {
       try {
-        await removeEvent(event.id);
+        await removeEventGroup(event);
         closeEventEditor();
         showToast('Event deleted');
       } catch (error) {
         showToast(describeError(error));
       }
     },
-    [removeEvent, closeEventEditor, showToast],
+    [removeEventGroup, closeEventEditor, showToast],
   );
 
   /* ---------------- todo actions ---------------- */
@@ -1353,11 +1362,6 @@ function AppShell() {
   /* ---------------- derived values ---------------- */
 
   const today = todayISO();
-  const isViewingToday =
-    selectedISO === today &&
-    toISODate(weekStart) <= today &&
-    today <= toISODate(addDays(weekStart, 6));
-
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
   useEffect(() => {
@@ -1391,7 +1395,8 @@ function AppShell() {
     activeView === 'todos' ? todoStatus === 'loading' : eventStatus === 'loading';
   const activeEmpty = activeView === 'todos' ? todos.length === 0 : events.length === 0;
 
-  const monthLabel = `${MONTHS_SHORT[weekStart.getMonth()]} ${weekStart.getFullYear()}`;
+  const selectedDate = fromISODate(selectedISO);
+  const monthLabel = `${MONTHS_SHORT[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
   const contentWidth = Math.min(width, 640);
   const contentLeftInset = (width - contentWidth) / 2 + spacing.lg;
   const fabInset = Math.max(
@@ -1557,53 +1562,30 @@ function AppShell() {
               <View style={styles.weekNav}>
                 <IconButton
                   name="chevron-back"
-                  onPress={() => goWeek(-1)}
-                  label="Previous week"
+                  onPress={() => (calendarOpen ? goCalendarMonth(-1) : goWeek(-1))}
+                  label={calendarOpen ? 'Previous month' : 'Previous week'}
                   size={19}
                   style={styles.weekNavButton}
                 />
                 <View style={styles.weekNavCenter}>
                   <Text style={styles.monthLabel}>{monthLabel}</Text>
-                  <Text style={styles.rangeLabel}>
-                    {formatWeekRange(weekStart)}
-                  </Text>
-                  <Pressable
-                    onPress={goToday}
-                    disabled={isViewingToday}
-                    hitSlop={6}
-                    accessibilityRole="button"
-                    accessibilityLabel="Jump to today"
-                    style={({ pressed }) => [
-                      styles.todayLink,
-                      isViewingToday && styles.todayLinkDisabled,
-                      pressed && styles.todayLinkPressed,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.todayLinkText,
-                        isViewingToday && styles.todayLinkTextDisabled,
-                      ]}
-                    >
-                      Today
-                    </Text>
-                  </Pressable>
                 </View>
                 <IconButton
                   name="chevron-forward"
-                  onPress={() => goWeek(1)}
-                  label="Next week"
+                  onPress={() => (calendarOpen ? goCalendarMonth(1) : goWeek(1))}
+                  label={calendarOpen ? 'Next month' : 'Next week'}
                   size={19}
                   style={styles.weekNavButton}
                 />
               </View>
 
               <WeekCalendar
-                weekStart={weekStart}
                 events={events}
                 selectedISO={selectedISO}
                 todayISO={today}
                 onSelect={selectDay}
+                expanded={calendarOpen}
+                onToggleExpanded={() => setCalendarOpen((v) => !v)}
               />
             </Animated.View>
 
@@ -1644,11 +1626,6 @@ function AppShell() {
               <EmptyState
                 title={
                   normalizedSearch ? 'No matching events' : 'Nothing scheduled'
-                }
-                message={
-                  normalizedSearch
-                    ? 'Try a different search to see more of this day.'
-                    : 'Tap the plus button below to add an event for this day.'
                 }
               />
             ) : (
@@ -1691,9 +1668,6 @@ function AppShell() {
                   size={16}
                   color={palette.accentText}
                 />
-                <Text style={styles.deleteModeText}>
-                  Edit mode — tap an assignment to edit it.
-                </Text>
                 <Pressable
                   onPress={() => {
                     setEditMode(false);
@@ -1718,9 +1692,6 @@ function AppShell() {
                   size={16}
                   color={palette.danger}
                 />
-                <Text style={styles.deleteModeText}>
-                  Delete mode — tap a task to remove it.
-                </Text>
                 <Pressable
                   onPress={() => {
                     setDeleteMode(false);
@@ -2022,7 +1993,7 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 4,
   },
   hamburgerButtonPressed: {
     opacity: 0.65,
@@ -2104,7 +2075,7 @@ const styles = StyleSheet.create({
     height: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     paddingHorizontal: spacing.md,
     borderRadius: 20,
     backgroundColor: palette.surface2,
@@ -2126,7 +2097,7 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: spacing.lg,
     paddingHorizontal: spacing.md,
-    paddingVertical: 11,
+    paddingVertical: 12,
     borderRadius: 10,
     backgroundColor: palette.surface2,
     overflow: 'hidden',
@@ -2154,7 +2125,7 @@ const styles = StyleSheet.create({
   },
   weekNav: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     marginBottom: spacing.md,
   },
   weekNavButton: {
@@ -2175,33 +2146,7 @@ const styles = StyleSheet.create({
     color: palette.text,
     textAlign: 'center',
   },
-  rangeLabel: {
-    fontSize: 12,
-    color: palette.textDim,
-    marginTop: 2,
-    textAlign: 'center',
-  },
-  todayLink: {
-    marginTop: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: palette.glass,
-  },
-  todayLinkDisabled: {
-    opacity: 0.45,
-  },
-  todayLinkPressed: {
-    backgroundColor: palette.glass,
-  },
-  todayLinkText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: palette.accentText,
-  },
-  todayLinkTextDisabled: {
-    color: palette.textFaint,
-  },
+
 
   /* day section */
   dayHeader: {
@@ -2224,8 +2169,8 @@ const styles = StyleSheet.create({
   addChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
+    gap: 8,
+    paddingHorizontal: 16,
     height: 36,
     borderRadius: radius.pill,
     backgroundColor: palette.accent,
@@ -2249,7 +2194,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     marginBottom: spacing.md,
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderRadius: 10,
     backgroundColor: palette.dangerSoft,
     overflow: 'hidden',
@@ -2261,8 +2206,8 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   doneButton: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: radius.pill,
     backgroundColor: palette.accent,
     overflow: 'hidden',
@@ -2337,7 +2282,7 @@ const styles = StyleSheet.create({
   categoryIconLineRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   categoryIconDot: {
     width: 8,

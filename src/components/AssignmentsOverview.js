@@ -284,7 +284,7 @@ const styles = StyleSheet.create({
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
     marginBottom: spacing.xs,
   },
   dot: {
@@ -305,9 +305,9 @@ const styles = StyleSheet.create({
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     minHeight: 34,
-    paddingVertical: 5,
+    paddingVertical: 4,
   },
   bullet: {
     width: 9,

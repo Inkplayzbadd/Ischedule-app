@@ -39,7 +39,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   message: {
-    marginTop: 6,
+    marginTop: 8,
     fontSize: 13,
     lineHeight: 19,
     color: palette.textDim,

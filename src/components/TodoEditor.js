@@ -128,12 +128,7 @@ export default function TodoEditor({
             </View>
 
             <View style={styles.header}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.heading}>{isEditing ? 'Edit assignment' : 'New assignment'}</Text>
-                <Text style={styles.subheading}>
-                  {isEditing ? 'Update it, then save your changes.' : 'Group it, colour it, then check it off when it’s done.'}
-                </Text>
-              </View>
+              <View style={{ flex: 1 }} />
               <Pressable
                 onPress={onClose}
                 hitSlop={10}
@@ -161,8 +156,6 @@ export default function TodoEditor({
                   setTitle(text);
                   if (error) setError('');
                 }}
-                placeholder="Buy milk, finish slides, call the dentist…"
-                placeholderTextColor={palette.textFaint}
                 style={[styles.input, error ? styles.inputError : null]}
                 returnKeyType="done"
                 onSubmitEditing={handleSave}
@@ -304,17 +297,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     marginBottom: spacing.md,
   },
-  heading: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: palette.text,
-    letterSpacing: -0.3,
-  },
-  subheading: {
-    fontSize: 13,
-    color: palette.textDim,
-    marginTop: 2,
-  },
   iconButton: {
     width: 36,
     height: 36,
@@ -363,7 +345,7 @@ const styles = StyleSheet.create({
   },
   categoryChip: {
     maxWidth: '100%',
-    paddingHorizontal: 13,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: radius.pill,
     backgroundColor: palette.glass,
@@ -385,7 +367,7 @@ const styles = StyleSheet.create({
   errorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     marginTop: spacing.lg,
     padding: spacing.md,
     borderRadius: radius.md,
@@ -409,7 +391,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 14,
+    paddingVertical: 16,
     borderRadius: radius.md,
     backgroundColor: palette.glass,
     overflow: 'hidden',
@@ -428,7 +410,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 14,
+    paddingVertical: 16,
     borderRadius: radius.md,
     backgroundColor: palette.accent,
     overflow: 'hidden',

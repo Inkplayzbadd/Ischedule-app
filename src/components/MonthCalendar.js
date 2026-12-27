@@ -21,6 +21,8 @@ const CELL_H = 48;
  * belongs to. Tap dates to add/remove them (multi-date events), or
  * press and slide across dates to select the whole span in between -
  * the highlight stretches to cover the dragged range like a squash.
+ * Grabbing the end of an existing span and sliding back inward
+ * unselects it cell by cell; sliding outward extends the span.
  *
  * Props: `values` is an array of ISO date strings (sorted);
  * `onChange(nextValues)` receives the new sorted array. At least one
@@ -37,7 +39,12 @@ export default function MonthCalendar({ values = [], onChange }) {
   // Follow the selected dates when they change from the outside (e.g.
   // the editor opening on a different month).
   const firstKey = firstSelected;
+  const dragActiveRef = useRef(false);
   useEffect(() => {
+    // While sliding a range, the displayed month is governed by the
+    // month lock in applyDragTo; this effect must not flip it back
+    // just because the range's first date crossed a month boundary.
+    if (dragActiveRef.current) return;
     const d = fromISODate(firstKey);
     setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
   }, [firstKey]);
@@ -51,12 +58,15 @@ export default function MonthCalendar({ values = [], onChange }) {
   const gridRef = useRef(null);
   const pageRef = useRef(null); // { x, y, width } of the grid in window coords
   const anchorRef = useRef(null); // ISO date where the current drag began
+  const dragSelRef = useRef(null); // { fixed, others, pendingFixed, base, runStart, runEnd }
   const pendingRef = useRef(null); // { x0, y0, lastX, lastY } awaiting measurement
   const suppressTapRef = useRef(false);
   const suppressTimerRef = useRef(null);
   const [dragActive, setDragActive] = useState(false);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
   const cellsRef = useRef(cells);
   cellsRef.current = cells;
   const cursorRef = useRef(cursor);
@@ -71,7 +81,7 @@ export default function MonthCalendar({ values = [], onChange }) {
   // starts at the drag month's first day: cells past the month end
   // (including its trailing blanks and rows below the grid) resolve
   // to real dates in the next month, and vice versa.
-  const virtualIsoAt = (x, y) => {
+  const virtualCellAt = (x, y) => {
     const page = pageRef.current;
     const origin = dragOriginRef.current;
     if (!page || page.width <= 0 || !origin) return null;
@@ -80,8 +90,10 @@ export default function MonthCalendar({ values = [], onChange }) {
     const row = Math.floor((y - page.y) / CELL_H);
     const offsetDays = row * 7 + col - origin.blanks;
     const clamped = Math.max(-62, Math.min(124, offsetDays));
-    return toISODate(addDays(origin.first, clamped));
+    return { iso: toISODate(addDays(origin.first, clamped)), col, row };
   };
+
+  const virtualIsoAt = (x, y) => virtualCellAt(x, y)?.iso ?? null;
 
   const rangeBetween = (aIso, bIso) => {
     if (!aIso || !bIso) return null;
@@ -98,22 +110,81 @@ export default function MonthCalendar({ values = [], onChange }) {
     return out;
   };
 
+  // The contiguous selected span containing `iso` in a sorted value
+  // list, as { start, end } ISO bounds, or null when `iso` is not
+  // selected.
+  const findRun = (sortedValues, iso) => {
+    const set = new Set(sortedValues);
+    if (!set.has(iso)) return null;
+    let start = iso;
+    let guard = 0;
+    while (set.has(toISODate(addDays(fromISODate(start), -1))) && guard < 366) {
+      start = toISODate(addDays(fromISODate(start), -1));
+      guard += 1;
+    }
+    let end = iso;
+    guard = 0;
+    while (set.has(toISODate(addDays(fromISODate(end), 1))) && guard < 366) {
+      end = toISODate(addDays(fromISODate(end), 1));
+      guard += 1;
+    }
+    return { start, end };
+  };
+
   const applyDragTo = (x, y) => {
     if (!anchorRef.current) return;
-    const iso = virtualIsoAt(x, y);
-    if (!iso) return;
-    const range = rangeBetween(anchorRef.current, iso);
-    if (range) onChangeRef.current(range);
-    // Follow the finger across month boundaries: flip the displayed
-    // month to wherever the current cell lives (e.g. past Dec 31
-    // into January) while the drag keeps its virtual coordinates.
-    const date = fromISODate(iso);
+    const cell = virtualCellAt(x, y);
+    if (!cell) return;
+    const { iso, col, row } = cell;
+    const sel = dragSelRef.current;
+    let next = null;
+    if (sel?.pendingFixed) {
+      // Grabbed the middle of a span: the far end is fixed by the
+      // first slide direction (slide left shrinks from the left).
+      if (iso === anchorRef.current) {
+        next = sel.base;
+      } else {
+        sel.fixed = iso < anchorRef.current ? sel.runEnd : sel.runStart;
+        sel.pendingFixed = false;
+      }
+    }
+    if (!next) {
+      const fixed = sel?.fixed || anchorRef.current;
+      const range = rangeBetween(fixed, iso);
+      if (!range) return;
+      const merged = new Set(sel?.others || []);
+      range.forEach((d) => merged.add(d));
+      next = [...merged].sort();
+    }
+    onChangeRef.current(next);
+
+    // Month display follows the finger, with a lock: flipping
+    // forward into the next month happens as soon as the finger
+    // crosses into it (e.g. past Dec 31 into January), but flipping
+    // back only happens once the finger reaches the cells
+    // immediately left of the 1st — the 1st's own week row, the top
+    // row left of the 1st, or above the grid. Sliding up into
+    // earlier December dates while in January therefore keeps the
+    // January page instead of bouncing back to December.
     const shown = cursorRef.current;
+    const firstShown = new Date(shown.getFullYear(), shown.getMonth(), 1);
+    const fingerDate = fromISODate(iso);
     if (
-      date.getFullYear() !== shown.getFullYear() ||
-      date.getMonth() !== shown.getMonth()
+      fingerDate.getFullYear() === shown.getFullYear() &&
+      fingerDate.getMonth() === shown.getMonth()
     ) {
-      setCursor(new Date(date.getFullYear(), date.getMonth(), 1));
+      return;
+    }
+    if (fingerDate >= addMonths(firstShown, 1)) {
+      setCursor(new Date(fingerDate.getFullYear(), fingerDate.getMonth(), 1));
+      return;
+    }
+    const blanks = weekdayIndex(firstShown);
+    const weekOfFirstStart = addDays(firstShown, -blanks);
+    const leftOfFirst =
+      fingerDate >= weekOfFirstStart || row < 0 || (row === 0 && col < blanks);
+    if (leftOfFirst) {
+      setCursor(new Date(fingerDate.getFullYear(), fingerDate.getMonth(), 1));
     }
   };
 
@@ -138,6 +209,7 @@ export default function MonthCalendar({ values = [], onChange }) {
             lastY: gesture.moveY,
           };
           setDragActive(true);
+          dragActiveRef.current = true;
           gridRef.current?.measure((_fx, _fy, w, _h, px, py) => {
             pageRef.current = { x: px, y: py, width: w };
             const pending = pendingRef.current;
@@ -153,6 +225,39 @@ export default function MonthCalendar({ values = [], onChange }) {
               blanks: weekdayIndex(firstOfMonth),
             };
             anchorRef.current = virtualIsoAt(pending.x0, pending.y0);
+            // Drag-to-unselect setup: grabbing the end of an existing
+            // span anchors the drag on the span's far end, so sliding
+            // back inward unselects cell by cell (and sliding outward
+            // extends the span instead of replacing it). Grabbing the
+            // middle of a span decides its fixed end from the first
+            // slide direction. Any other grab replaces the selection
+            // with the dragged span, as before.
+            const base = [...valuesRef.current].sort();
+            const anchorIso = anchorRef.current;
+            const run = anchorIso ? findRun(base, anchorIso) : null;
+            if (run && run.start !== run.end) {
+              const others = base.filter((d) => d < run.start || d > run.end);
+              dragSelRef.current =
+                anchorIso === run.end
+                  ? { fixed: run.start, others, pendingFixed: false, base }
+                  : anchorIso === run.start
+                    ? { fixed: run.end, others, pendingFixed: false, base }
+                    : {
+                        fixed: null,
+                        others,
+                        pendingFixed: true,
+                        base,
+                        runStart: run.start,
+                        runEnd: run.end,
+                      };
+            } else {
+              dragSelRef.current = {
+                fixed: anchorIso,
+                others: [],
+                pendingFixed: false,
+                base,
+              };
+            }
             applyDragTo(pending.lastX, pending.lastY);
           });
         },
@@ -165,8 +270,10 @@ export default function MonthCalendar({ values = [], onChange }) {
         },
         onPanResponderRelease: () => {
           anchorRef.current = null;
+          dragSelRef.current = null;
           pendingRef.current = null;
           setDragActive(false);
+          dragActiveRef.current = false;
           // The press that started this drag may still fire a tap on
           // release; swallow exactly that one tap.
           suppressTapRef.current = true;
@@ -178,8 +285,10 @@ export default function MonthCalendar({ values = [], onChange }) {
         },
         onPanResponderTerminate: () => {
           anchorRef.current = null;
+          dragSelRef.current = null;
           pendingRef.current = null;
           setDragActive(false);
+          dragActiveRef.current = false;
         },
       }),
     // Handlers read everything through refs, so the responder is
@@ -235,7 +344,12 @@ export default function MonthCalendar({ values = [], onChange }) {
 
       <View ref={gridRef} {...panResponder.panHandlers} style={styles.grid}>
         {cells.map((day, index) => {
-          if (!day) return <View key={`blank-${index}`} style={styles.cellBlank} />;
+          // Cells are keyed by grid index and are always Pressables
+          // (blanks included) so the node under the finger survives
+          // the re-render when the displayed month flips mid-drag;
+          // unmounting it would terminate the PanResponder and stop
+          // the slide from registering any further movement.
+          if (!day) return <Pressable key={index} style={styles.cellBlank} />;
 
           const iso = toISODate(day);
           const isSelected = selectedSet.has(iso);
@@ -251,7 +365,7 @@ export default function MonthCalendar({ values = [], onChange }) {
 
           return (
             <Pressable
-              key={iso}
+              key={index}
               onPress={() => toggleDate(iso)}
               accessibilityRole="button"
               accessibilityLabel={`${day.getDate()} ${MONTHS[cursor.getMonth()]}`}
@@ -322,7 +436,7 @@ const styles = StyleSheet.create({
   },
   weekRow: {
     flexDirection: 'row',
-    marginBottom: 10,
+    marginBottom: 12,
   },
   weekday: {
     flex: 1,

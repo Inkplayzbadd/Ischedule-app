@@ -70,6 +70,7 @@ function rowToEvent(row) {
     end: normalizeTime(row.end_time ?? row.end),
     color: row.color || DEFAULT_EVENT_COLOR,
     notes: row.notes || '',
+    groupId: row.group_id || undefined,
     createdAt: row.created_at || null,
   };
 }
@@ -100,6 +101,9 @@ export function sanitizeEvent(input) {
     end: minutesToTime(end),
     color,
     notes: String(input.notes || '').trim(),
+    // Copies of one multi-date event share a groupId so deleting any
+    // copy can delete them all. Omitted for ordinary single events.
+    ...(input.groupId ? { groupId: String(input.groupId) } : {}),
   };
 }
 
@@ -182,6 +186,13 @@ async function cacheRemove(id) {
   removeMemoryEvent(id);
 }
 
+async function cacheRemoveMany(ids) {
+  const set = new Set(ids.map(String));
+  const all = await readLocalEvents();
+  await writeLocalEvents(all.filter((e) => !set.has(String(e.id))));
+  ids.forEach(removeMemoryEvent);
+}
+
 export async function createEvent(input) {
   const clean = sanitizeEvent(input);
 
@@ -192,7 +203,10 @@ export async function createEvent(input) {
       .select()
       .single();
     if (error) throw error;
-    const created = rowToEvent(data);
+    const created = {
+      ...rowToEvent(data),
+      ...(clean.groupId ? { groupId: clean.groupId } : {}),
+    };
     await cacheUpsert(created);
     return created;
   }
@@ -221,7 +235,10 @@ export async function updateEvent(input) {
       .select()
       .single();
     if (error) throw error;
-    const updated = rowToEvent(data);
+    const updated = {
+      ...rowToEvent(data),
+      ...(clean.groupId ? { groupId: clean.groupId } : {}),
+    };
     await cacheUpsert(updated);
     return updated;
   }
@@ -249,6 +266,23 @@ export async function deleteEvent(id) {
   const all = await readLocalEvents();
   await writeLocalEvents(all.filter((e) => e.id !== id));
   removeMemoryEvent(id);
+}
+
+/** Delete several events at once (all copies of a grouped event). */
+export async function deleteEvents(ids) {
+  const unique = [...new Set((ids || []).map(String))];
+  if (!unique.length) return;
+
+  if (isSupabaseConfigured) {
+    const { error } = await supabase.from(TABLE).delete().in('id', unique);
+    if (error) throw error;
+    await cacheRemoveMany(unique);
+    return;
+  }
+
+  const all = await readLocalEvents();
+  await writeLocalEvents(all.filter((e) => !unique.includes(String(e.id))));
+  unique.forEach(removeMemoryEvent);
 }
 
 /* ------------------------------------------------------------------ *

@@ -1,186 +1,293 @@
-import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colorFor, palette, radius, softHex } from '../theme';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { palette, softHex } from '../theme';
 import {
   addDays,
+  buildMonthMatrix,
+  fromISODate,
   toISODate,
-  timeToMinutes,
   weekdayIndex,
   WEEKDAY_SHORT,
 } from '../utils/date';
 
-const MAX_CHIPS = 3;
+const ROW_H = 48;
 
 /**
- * The weekly overview: seven columns, one per day, each showing a colour bar
- * per event. Tapping a day selects it and drives the list underneath.
+ * The schedule calendar: a single month grid for the selected day's
+ * month. Week rows are completed with a few dimmed days from the
+ * neighbouring months (e.g. Jan 1-3 in December's last week);
+ * tapping one selects it and flips to that month. Collapsed it
+ * shows just one week row: normally
+ * the selected day's row, but collapsing while still on this month
+ * (not stepped to next month) rests it on the month's first week
+ * (the 1st's row) instead of the last week. The arrow below the
+ * calendar springs it open to the whole month (rows above and
+ * below reveal in place) and flips up to collapse it back. Cells
+ * are styled like the month calendar
+ * in the event editor, with a blue rectangular line under the
+ * number on any day that has events. Tapping a day selects it.
  */
 export default function WeekCalendar({
-  weekStart,
   events,
   selectedISO,
   todayISO,
   onSelect,
+  expanded,
+  onToggleExpanded,
 }) {
-  const days = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
-    [weekStart],
+  const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.spring(progress, {
+      toValue: expanded ? 1 : 0,
+      speed: 20,
+      bounciness: 7,
+      useNativeDriver: false,
+    }).start();
+  }, [expanded, progress]);
+
+  const selectedDate = fromISODate(selectedISO);
+  const cells = useMemo(
+    () =>
+      buildMonthMatrix(
+        selectedDate.getFullYear(),
+        selectedDate.getMonth(),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedISO],
+  );
+  const totalRows = cells.length / 7;
+  const selectedIndex = cells.findIndex(
+    (day) => day && toISODate(day) === selectedISO,
+  );
+  // Actual date for any grid position, including the neighbouring-
+  // month cells that complete the first/last week rows.
+  const firstCellIndex = cells.findIndex(Boolean);
+  const firstCellDate = cells[firstCellIndex];
+  const dateForIndex = (index) =>
+    addDays(firstCellDate, index - firstCellIndex);
+  const selectedRow = selectedIndex >= 0 ? Math.floor(selectedIndex / 7) : 0;
+
+  const todayDate = fromISODate(todayISO);
+  const todayInMonth =
+    todayDate.getFullYear() === selectedDate.getFullYear() &&
+    todayDate.getMonth() === selectedDate.getMonth()
+      ? weekdayIndex(todayDate)
+      : -1;
+
+  const selectedIsTodayMonth =
+    selectedDate.getFullYear() === todayDate.getFullYear() &&
+    selectedDate.getMonth() === todayDate.getMonth();
+
+  // Where the collapsed strip rests. Normally the selected day's week
+  // row; collapsing while still on this month (not stepped to next
+  // month) rests on the month's first week row instead of the last
+  // week. Any selection change while collapsed (week arrows, tapping
+  // a day in the strip) hands the rest position back to the selected
+  // day's row.
+  const [restRow, setRestRow] = useState(null);
+  const prevExpandedRef = useRef(expanded);
+  useEffect(() => {
+    const wasExpanded = prevExpandedRef.current;
+    prevExpandedRef.current = expanded;
+    if (wasExpanded && !expanded) {
+      setRestRow(selectedIsTodayMonth ? 0 : null);
+    }
+  }, [expanded, selectedIsTodayMonth]);
+  const prevSelectedRef = useRef(selectedISO);
+  useEffect(() => {
+    if (prevSelectedRef.current !== selectedISO) {
+      prevSelectedRef.current = selectedISO;
+      if (!expanded) {
+        setRestRow(null);
+      }
+    }
+  }, [selectedISO, expanded]);
+
+  const datesWithEvents = useMemo(
+    () => new Set((events || []).map((event) => event.date)),
+    [events],
   );
 
-  const byDate = useMemo(() => {
-    const map = {};
-    for (const event of events) {
-      (map[event.date] = map[event.date] || []).push(event);
-    }
-    for (const key of Object.keys(map)) {
-      map[key].sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
-    }
-    return map;
-  }, [events]);
+  const gridHeight = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [ROW_H, totalRows * ROW_H],
+  });
+  const collapsedRow = restRow ?? selectedRow;
+  const gridTranslateY = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-collapsedRow * ROW_H, 0],
+  });
 
-  return (
-    <View style={styles.grid}>
-      {days.map((day) => {
-        const iso = toISODate(day);
-        const dayEvents = byDate[iso] || [];
-        const isToday = iso === todayISO;
-        const isSelected = iso === selectedISO;
-        const hidden = dayEvents.length - MAX_CHIPS;
+  const renderCell = (day, outside = false) => {
+    const iso = toISODate(day);
+    const isToday = iso === todayISO;
+    const isSelected = iso === selectedISO;
+    const hasEvents = datesWithEvents.has(iso);
 
-        return (
-          <Pressable
-            key={iso}
-            onPress={() => onSelect(iso)}
-            accessibilityRole="button"
-            accessibilityLabel={`${WEEKDAY_SHORT[weekdayIndex(day)]} ${day.getDate()}`}
-            style={({ pressed }) => [
-              styles.column,
-              isToday && styles.columnToday,
-              isSelected && styles.columnSelected,
-              pressed && styles.columnPressed,
+    return (
+      <Pressable
+        key={iso}
+        onPress={() => onSelect(iso)}
+        accessibilityRole="button"
+        accessibilityLabel={`${WEEKDAY_SHORT[weekdayIndex(day)]} ${day.getDate()}`}
+        accessibilityState={{ selected: isSelected }}
+        style={({ pressed }) => [
+          styles.column,
+          pressed && styles.columnPressed,
+        ]}
+      >
+        <View style={[styles.cell, isSelected && styles.cellSelected]}>
+          <Text
+            style={[
+              styles.number,
+              outside && styles.numberOutside,
+              isToday && !isSelected && styles.numberToday,
             ]}
           >
-            <Text style={[styles.dayName, isToday && styles.dayNameToday]}>
-              {WEEKDAY_SHORT[weekdayIndex(day)]}
-            </Text>
+            {day.getDate()}
+          </Text>
+          {hasEvents ? (
+            <View style={styles.eventLine} />
+          ) : isToday && !isSelected ? (
+            <View style={styles.todayDot} />
+          ) : null}
+        </View>
+      </Pressable>
+    );
+  };
 
-            <View
-              style={[
-                styles.dayNumber,
-                isToday && styles.dayNumberToday,
-                isSelected && styles.dayNumberSelected,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.dayNumberText,
-                  (isToday || isSelected) && styles.dayNumberTextActive,
-                ]}
-              >
-                {day.getDate()}
-              </Text>
-            </View>
+  const rows = [];
+  for (let r = 0; r < totalRows; r += 1) {
+    rows.push(
+      <View key={r} style={styles.row}>
+        {cells.slice(r * 7, r * 7 + 7).map((day, col) =>
+          renderCell(day || dateForIndex(r * 7 + col), !day),
+        )}
+      </View>,
+    );
+  }
 
-            <View style={styles.chips}>
-              {dayEvents.slice(0, MAX_CHIPS).map((event) => (
-                <View
-                  key={event.id}
-                  style={[
-                    styles.chip,
-                    { backgroundColor: colorFor(event.color).hex },
-                    event._pending && styles.chipPending,
-                  ]}
-                />
-              ))}
-              {dayEvents.length === 0 && <View style={styles.chipPlaceholder} />}
-              {hidden > 0 && <Text style={styles.more}>+{hidden}</Text>}
-            </View>
-          </Pressable>
-        );
-      })}
+  return (
+    <View>
+      <View style={styles.row}>
+        {WEEKDAY_SHORT.map((dayName, col) => (
+          <Text
+            key={dayName}
+            style={[
+              styles.weekday,
+              col === todayInMonth && styles.weekdayToday,
+            ]}
+          >
+            {dayName.charAt(0)}
+          </Text>
+        ))}
+      </View>
+
+      <Animated.View style={[styles.gridWindow, { height: gridHeight }]}>
+        <Animated.View
+          style={{ transform: [{ translateY: gridTranslateY }] }}
+        >
+          {rows}
+        </Animated.View>
+      </Animated.View>
+
+      <Pressable
+        onPress={onToggleExpanded}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={expanded ? 'Collapse calendar' : 'Expand calendar'}
+        accessibilityState={{ expanded }}
+        style={({ pressed }) => [
+          styles.arrow,
+          pressed && styles.arrowPressed,
+        ]}
+      >
+        <Ionicons
+          name={expanded ? 'chevron-up' : 'chevron-down'}
+          size={20}
+          color={palette.text}
+        />
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  grid: {
+  row: {
     flexDirection: 'row',
-    gap: 6,
+  },
+  gridWindow: {
+    overflow: 'hidden',
+  },
+  arrow: {
+    marginTop: 4,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  arrowPressed: {
+    opacity: 0.8,
   },
   column: {
     flex: 1,
     minWidth: 0,
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
     alignItems: 'center',
-    backgroundColor: palette.surface2,
-  },
-  columnToday: {
-    backgroundColor: palette.surface3,
-  },
-  columnSelected: {
-    backgroundColor: softHex(palette.accent, 0.22),
   },
   columnPressed: {
     opacity: 0.8,
   },
-  dayName: {
-    fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-    color: palette.textFaint,
+  weekday: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: palette.text,
   },
-  dayNameToday: {
-    color: palette.textDim,
+  weekdayToday: {
+    color: palette.accentText,
   },
-  dayNumber: {
-    marginTop: 6,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+  cell: {
+    width: '100%',
+    height: ROW_H,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayNumberToday: {
-    backgroundColor: palette.surface3,
+  cellSelected: {
+    backgroundColor: softHex(palette.accent, 0.22),
   },
-  dayNumberSelected: {
-    backgroundColor: palette.accent,
-  },
-  dayNumberText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: palette.textDim,
-  },
-  dayNumberTextActive: {
+  number: {
+    fontSize: 17,
+    fontWeight: '700',
     color: palette.text,
   },
-  chips: {
-    marginTop: 10,
-    width: '100%',
-    minHeight: 34,
-    alignItems: 'stretch',
-    gap: 3,
+  numberToday: {
+    color: palette.accentText,
   },
-  chip: {
-    height: 6,
-    borderRadius: 3,
-  },
-  chipPending: {
-    opacity: 0.4,
-  },
-  chipPlaceholder: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: palette.surface3,
-  },
-  more: {
-    fontSize: 9,
-    fontWeight: '700',
+  // Neighbouring-month days completing the first/last week rows.
+  numberOutside: {
     color: palette.textFaint,
-    textAlign: 'center',
-    marginTop: 1,
+  },
+  // Blue rectangular line under the number on days with events.
+  eventLine: {
+    position: 'absolute',
+    bottom: 8,
+    alignSelf: 'center',
+    width: 20,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: palette.accent,
+  },
+  todayDot: {
+    position: 'absolute',
+    bottom: 8,
+    alignSelf: 'center',
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: palette.accent,
   },
 });

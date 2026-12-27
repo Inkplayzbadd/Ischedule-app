@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
   },
   handleWrap: {
     alignItems: 'center',
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
   handle: {
     width: 42,
