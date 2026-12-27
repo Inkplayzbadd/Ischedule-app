@@ -1,77 +1,20 @@
 workflows:
-  ios-unsigned-ipa:
-    name: iOS — unsigned IPA
-    instance_type: mac_mini_m2
-    max_build_duration: 60
+  ios-workflow:
+    name: iOS — EAS development build
 
     environment:
       vars:
-        CI: "true"
-        EXPO_NO_TELEMETRY: "1"
+        EXPO_TOKEN: $EXPO_TOKEN
 
     scripts:
       - name: Install dependencies
         script: |
           npm install
 
-      - name: Prebuild iOS project
+      - name: Install eas-cli
         script: |
-          npx expo prebuild --platform ios
+          npm install -g eas-cli
 
-      - name: Set iOS deployment target in Podfile
+      - name: Build iOS app
         script: |
-          sed -i '' "s/platform :ios, '[0-9.]+'/platform :ios, '15.0'/" ios/Podfile
-
-      - name: Install pods
-        script: |
-          cd ios && pod install
-
-      - name: Build unsigned archive and export IPA
-        script: |
-          set -euo pipefail
-          SCHEME="Schedule"
-          echo "Scheme: $SCHEME"
-          mkdir -p build
-          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/.xcarchive CODE_SIGNING_ALLOWED=NO
-          cat > build/ExportOptions.plist <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key>
-            <string>development</string>
-            <key>teamID</key>
-            <string></string>
-            <key>destination</key>
-            <string>export</string>
-            <key>signingStyle</key>
-            <string>manual</string>
-            <key>signingCertificate</key>
-            <string></string>
-            <key>stripSwiftSymbols</key>
-            <true/>
-            <key>provisioningProfiles</key>
-            <dict/>
-          </dict>
-          </plist>
-          PLIST
-          if xcodebuild -exportArchive \
-            -archivePath build/.xcarchive \
-            -exportPath "build/ipa" \
-            -exportOptionsPlist "build/ExportOptions.plist" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO; then
-            echo "IPA exported with xcodebuild -exportArchive"
-          else
-            echo "exportArchive cannot sign an unsigned build; packaging Payload/IPA manually"
-            APP_PATH=$(find "build/.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)
-            rm -rf build/Payload build/ipa
-            mkdir -p build/Payload build/ipa
-            cp -R "$APP_PATH" build/Payload/
-            (cd build && zip -qry "ipa/$SCHEME-unsigned.ipa" Payload)
-          fi
-          ls -lh build/ipa
-
-    artifacts:
-      - build/ipa/*.ipa
-      - build/.xcarchive/dSYMs/*.dSYM
+          npx eas-cli build --platform ios --profile development --non-interactive
