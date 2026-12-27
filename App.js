@@ -2186,7 +2186,7 @@ const styles = StyleSheet.create({
   todayLinkText: {
     fontSize: 12,
     fontWeight: '800',
-    color: palette.accentText,
+    color: palette.text,
   },
   todayLinkTextDisabled: {
     color: palette.textFaint,

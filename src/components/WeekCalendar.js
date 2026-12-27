@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colorFor, palette, radius, softHex } from '../theme';
+import { colorFor, palette, radius } from '../theme';
 import {
   addDays,
   toISODate,
@@ -56,7 +56,6 @@ export default function WeekCalendar({
             style={({ pressed }) => [
               styles.column,
               isToday && styles.columnToday,
-              isSelected && styles.columnSelected,
               pressed && styles.columnPressed,
             ]}
           >
@@ -118,9 +117,6 @@ const styles = StyleSheet.create({
   },
   columnToday: {
     backgroundColor: palette.surface3,
-  },
-  columnSelected: {
-    backgroundColor: softHex(palette.accent, 0.22),
   },
   columnPressed: {
     opacity: 0.8,
