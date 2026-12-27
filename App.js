@@ -1615,7 +1615,8 @@ function AppShell() {
 
               <View style={styles.calendarAccordion}>
                 <AccordionRow
-                  title="Calendar"
+                  chevronMode="vertical"
+                  accessibilityLabel="Calendar"
                   open={calendarOpen}
                   onToggle={() => setCalendarOpen((v) => !v)}
                 >

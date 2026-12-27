@@ -12,15 +12,19 @@ import { palette, radius, spacing } from '../theme';
 /**
  * Accordion row: a tappable header (title + optional value + chevron)
  * that expands with a spring height animation to reveal content
- * below it. The chevron rotates from ▸ (closed) to ▾ (open) with the
- * same spring feel. Open state is controlled by the parent so only
- * one section in a group stays open at a time.
+ * below it. By default the chevron rotates from ▸ (closed) to ▾
+ * (open) with the same spring feel; with chevronMode="vertical" it
+ * points down when closed and flips up when open (and the title may
+ * be omitted, leaving just the arrow row). Open state is controlled
+ * by the parent so only one section in a group stays open at a time.
  */
 export default function AccordionRow({
   title,
   valueLabel,
   open,
   onToggle,
+  chevronMode = 'side',
+  accessibilityLabel,
   children,
 }) {
   const [contentHeight, setContentHeight] = useState(0);
@@ -55,20 +59,32 @@ export default function AccordionRow({
       <Pressable
         onPress={onToggle}
         accessibilityRole="button"
-        accessibilityLabel={title}
+        accessibilityLabel={accessibilityLabel || title}
         accessibilityState={{ expanded: open }}
         style={({ pressed }) => [
           styles.header,
           pressed && styles.headerPressed,
         ]}
       >
-        <Text style={styles.title}>{title}</Text>
+        {title ? (
+          <Text style={styles.title}>{title}</Text>
+        ) : (
+          <View style={{ flex: 1 }} />
+        )}
         {valueLabel ? (
           <Text style={styles.value}>{valueLabel}</Text>
         ) : null}
-        <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
-          <Ionicons name="chevron-forward" size={19} color={palette.text} />
-        </Animated.View>
+        {chevronMode === 'vertical' ? (
+          <Ionicons
+            name={open ? 'chevron-up' : 'chevron-down'}
+            size={19}
+            color={palette.text}
+          />
+        ) : (
+          <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
+            <Ionicons name="chevron-forward" size={19} color={palette.text} />
+          </Animated.View>
+        )}
       </Pressable>
 
       <Animated.View style={[styles.body, { height: heightAnim }]}>
