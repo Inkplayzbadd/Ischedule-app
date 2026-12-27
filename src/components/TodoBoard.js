@@ -153,10 +153,12 @@ export default function TodoBoard({
   for (const saved of emptyGroups) {
     if (seenKeys.has(saved.key)) continue;
     seenKeys.add(saved.key);
-    if (checkedKeys.has(saved.key)) continue;
     const real = pendingByKey.get(saved.key);
     if (real) {
       pendingWithEmpty.push(real);
+    } else if (checkedKeys.has(saved.key)) {
+      // No pending items: the box lives in the Checked section instead.
+      continue;
     } else if (!query || saved.category.toLowerCase().includes(query)) {
       pendingWithEmpty.push({
         key: saved.key,
@@ -415,6 +417,7 @@ const styles = StyleSheet.create({
   emptyCategory: {
     flexShrink: 1,
     fontSize: 13,
+    marginTop: 2,
     fontWeight: '700',
     letterSpacing: 0.7,
     textTransform: 'uppercase',

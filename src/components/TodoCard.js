@@ -26,6 +26,7 @@ export default function TodoCard({
   // its own layout). Content taller than that (many items, open settings
   // menu) still grows the box instead of overflowing.
   const [cardWidth, setCardWidth] = useState(0);
+  const [expanded, setExpanded] = useState(false);
 
   // Header settings menu (gear beside the +): expands downward to reveal
   // Edit (pencil) and Delete (red trash) pills scoped to this category.
@@ -57,6 +58,16 @@ export default function TodoCard({
       if (actionsHeight > 0) animateActions(1);
     }
   };
+
+  // Collapse long lists inside the square: show only as many rows as
+  // fit above a white Show more button (edit/delete modes show all).
+  const collapsedLimit = Math.max(2, Math.floor((cardWidth - 96) / 40));
+  const showAll = expanded || editMode || deleteMode;
+  const visibleItems =
+    showAll || group.items.length <= collapsedLimit
+      ? group.items
+      : group.items.slice(0, collapsedLimit);
+  const hasMore = !editMode && !deleteMode && group.items.length > collapsedLimit;
 
   const handleEnterEdit = () => {
     setActionsOpen(false);
@@ -203,7 +214,7 @@ export default function TodoCard({
       ) : null}
 
       <View style={styles.items}>
-        {group.items.map((todo) => (
+        {visibleItems.map((todo) => (
           <TodoRow
             key={todo.id}
             todo={todo}
@@ -216,6 +227,28 @@ export default function TodoCard({
           />
         ))}
       </View>
+
+      {hasMore ? (
+        <Pressable
+          onPress={() => setExpanded((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityLabel={expanded ? 'Show less' : 'Show more'}
+          accessibilityState={{ expanded }}
+          style={({ pressed }) => [
+            styles.showMoreButton,
+            pressed && styles.showMoreButtonPressed,
+          ]}
+        >
+          <Text style={styles.showMoreText}>
+            {expanded ? 'Show less' : 'Show more'}
+          </Text>
+          <Ionicons
+            name={expanded ? 'chevron-up' : 'chevron-down'}
+            size={16}
+            color="#000000"
+          />
+        </Pressable>
+      ) : null}
 
       {group.items.length === 0 && deleteMode && onDeleteCategory ? (
         <Pressable
@@ -331,6 +364,7 @@ const styles = StyleSheet.create({
   category: {
     flexShrink: 1,
     fontSize: 13,
+    marginTop: 2,
     fontWeight: '700',
     letterSpacing: 0.7,
     textTransform: 'uppercase',
@@ -392,6 +426,26 @@ const styles = StyleSheet.create({
   },
   items: {
     gap: 2,
+  },
+  showMoreButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    height: 36,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.pill,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  showMoreButtonPressed: {
+    opacity: 0.85,
+  },
+  showMoreText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#000000',
   },
   emptyDeleteButton: {
     alignSelf: 'center',
