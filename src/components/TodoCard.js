@@ -195,11 +195,19 @@ export default function TodoCard({
 
   const rowStyleForIndex = (todo) => {
     if (!drag || todo.id !== drag.id) return undefined;
+    // Held row grows noticeably (scale + lifted surface + shadow) so it
+    // is obvious at a glance which item is being dragged.
     return {
-      transform: [{ translateY: drag.dy }, { scale: 1.02 }],
-      opacity: 0.92,
+      transform: [{ translateY: drag.dy }, { scale: 1.07 }],
+      opacity: 0.95,
+      backgroundColor: palette.surface2,
+      borderRadius: radius.sm,
+      shadowColor: '#000000',
+      shadowOpacity: 0.45,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 5 },
       zIndex: 10,
-      elevation: 10,
+      elevation: 12,
     };
   };
 
@@ -495,7 +503,7 @@ function TodoRow({
   };
   const handleScale = handleAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 1.18],
+    outputRange: [1, 1.3],
   });
   const handleOpacity = handleAnim.interpolate({
     inputRange: [0, 1],

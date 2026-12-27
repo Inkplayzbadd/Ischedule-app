@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Dimensions,
+  Easing,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -45,7 +47,25 @@ export default function EventEditor({
   onDelete,
 }) {
   const isEditing = Boolean(initial && initial.id);
-  const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
+  const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
+
+  // Entrance: the sheet expands upward from below the bottom edge -
+  // it starts a full window-height below its resting spot (completely
+  // off-screen) and rises into place while gently scaling up from the
+  // bottom edge, so it visibly grows out of the bottom of the screen.
+  const rise = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!visible) return undefined;
+    rise.setValue(0);
+    const animation = Animated.timing(rise, {
+      toValue: 1,
+      duration: 380,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [visible, rise]);
 
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(todayISO());
@@ -107,7 +127,7 @@ export default function EventEditor({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType="none"
       transparent
       statusBarTranslucent
       onRequestClose={onClose}
@@ -125,22 +145,25 @@ export default function EventEditor({
                   {
                     translateY: Animated.add(
                       panY,
-                      enter.interpolate({
+                      rise.interpolate({
                         inputRange: [0, 1],
-                        outputRange: [24, 0],
+                        outputRange: [
+                          Dimensions.get('window').height,
+                          0,
+                        ],
                       }),
                     ),
                   },
                   {
-                    scale: enter.interpolate({
+                    scale: rise.interpolate({
                       inputRange: [0, 1],
                       outputRange: [0.94, 1],
                     }),
                   },
                 ],
-                opacity: enter.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.5, 1],
+                opacity: rise.interpolate({
+                  inputRange: [0, 0.35, 1],
+                  outputRange: [0, 1, 1],
                 }),
                 transformOrigin: '50% 100%',
               },
@@ -318,6 +341,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheetWrap: {
+    flex: 1,
     width: '100%',
     alignItems: 'center',
     justifyContent: 'flex-end',
@@ -325,7 +349,8 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 640,
-    maxHeight: '92%',
+    maxHeight: '100%',
+    flexShrink: 1,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     backgroundColor: palette.sheetGlass,
@@ -334,6 +359,8 @@ const styles = StyleSheet.create({
   sheetAnimated: {
     width: '100%',
     maxWidth: 640,
+    maxHeight: '92%',
+    flexShrink: 1,
   },
   handleWrap: {
     alignItems: 'center',
@@ -379,6 +406,7 @@ const styles = StyleSheet.create({
   scroll: {
     flexGrow: 0,
     flexShrink: 1,
+    minHeight: 0,
   },
   scrollContent: {
     paddingHorizontal: spacing.xl,
