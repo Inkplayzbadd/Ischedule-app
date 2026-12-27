@@ -40,6 +40,7 @@ import { useTodos } from './src/hooks/useTodos';
 import { describeError } from './src/data/eventsRepository';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
+import { isPageDragLocked } from './src/utils/pageDragLock';
 import WeekCalendar from './src/components/WeekCalendar';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
@@ -730,6 +731,7 @@ function AppShell() {
         // click-holding anywhere on the page and sliding works, while
         // vertical scrolling keeps working as normal.
         onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+          !isPageDragLocked() &&
           Math.abs(gestureState.dx) > 14 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
         onPanResponderGrant: () => {
@@ -742,6 +744,7 @@ function AppShell() {
           dragCurrentRef.current = rest;
         },
         onPanResponderMove: (_event, gestureState) => {
+          if (isPageDragLocked()) return;
           if (dragSwitchedRef.current) return;
           applyPageDrag(gestureState.dx);
           const current = activeViewRef.current;
@@ -771,6 +774,7 @@ function AppShell() {
   const handlePageMouseDown = useCallback(
     (event) => {
       if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+      if (isPageDragLocked()) return;
       const nativeEvent = event?.nativeEvent || event;
       const startX = nativeEvent?.clientX;
       const startY = nativeEvent?.clientY;
@@ -806,6 +810,11 @@ function AppShell() {
           return;
         }
         if (dragSwitchedRef.current) return;
+        // A row drag (hamburger held) locks the page swipe entirely.
+        if (isPageDragLocked()) {
+          drag.claimed = false;
+          return;
+        }
 
         const dx = moveEvent.clientX - drag.startX;
         const dy = moveEvent.clientY - drag.startY;
@@ -1105,6 +1114,37 @@ function AppShell() {
       [categoryKeyValue]: orderedIds.map((id) => String(id)),
     }));
   }, []);
+
+  // Row dragged onto a different category container: it adopts that
+  // category (and its colour) and slots into the target order at the
+  // dropped position; the source order closes the gap. `fromIds` /
+  // `toIds` are the full display-order id lists captured by the cards
+  // at drop time (visible rows are a prefix of these when collapsed).
+  const handleMoveTodoToCategory = useCallback(
+    async ({ todo, fromKey, fromIds, toKey, toCategory, toColorKey, toIds, toIndex }) => {
+      if (!todo || !toKey || toKey === fromKey) return;
+      const todoId = String(todo.id);
+      const targetIds = (toIds || []).map(String).filter((id) => id !== todoId);
+      const insertAt = Math.max(0, Math.min(targetIds.length, toIndex || 0));
+      targetIds.splice(insertAt, 0, todoId);
+      setTodoOrder((prev) => ({
+        ...prev,
+        [fromKey]: (fromIds || []).map(String),
+        [toKey]: targetIds,
+      }));
+      try {
+        await editTodo(todo, {
+          ...todo,
+          category: toCategory || todo.category,
+          color: toColorKey || todo.color,
+        });
+        showToast(`Moved to ${toCategory || 'that category'}`);
+      } catch (error) {
+        showToast(describeTodoError(error));
+      }
+    },
+    [editTodo, showToast],
+  );
 
   const handleToggleTodo = useCallback(
     async (todo) => {
@@ -1583,6 +1623,7 @@ function AppShell() {
                 emptyGroups={savedCategories}
                 todoOrder={todoOrder}
                 onReorderTodos={handleReorderTodos}
+                onMoveTodoToCategory={handleMoveTodoToCategory}
                 onDelete={handleDeleteTodo}
                 onDeleteCategory={handleDeleteEmptyCategory}
                 onAdd={openCreateTodo}

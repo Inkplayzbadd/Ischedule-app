@@ -5,6 +5,7 @@ const TODO_KEY = '@ischedule/todos/v1';
 const EMPTY_CATEGORY_KEY = '@ischedule/emptyCategories/v1';
 const SETTINGS_KEY = '@ischedule/settings/v1';
 const TODO_ORDER_KEY = '@ischedule/todoOrder/v1';
+const TIME_PRESETS_KEY = '@ischedule/timePresets/v1';
 
 /**
  * Local mirror of the schedule. Used when Supabase is not configured and as an
@@ -124,6 +125,42 @@ export async function readTodoOrder() {
 export async function writeTodoOrder(order) {
   try {
     await AsyncStorage.setItem(TODO_ORDER_KEY, JSON.stringify(order || {}));
+  } catch (e) {
+    // Cache writes are best-effort; never let them break a mutation.
+  }
+}
+
+/**
+ * User-customised quick-time presets for the event editor
+ * ([{ label, start, end }] with start/end in minutes). Sanitised on
+ * read; falls back to the caller's defaults when nothing valid is
+ * stored.
+ */
+export async function readTimePresets(fallback) {
+  try {
+    const raw = await AsyncStorage.getItem(TIME_PRESETS_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return fallback;
+    const clean = [];
+    for (const item of parsed) {
+      if (!item || typeof item.label !== 'string' || !item.label.trim()) continue;
+      const start = Number(item.start);
+      const end = Number(item.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+      const s = Math.max(0, Math.min(1439, Math.round(start)));
+      const e = Math.max(0, Math.min(1439, Math.round(end)));
+      clean.push({ label: item.label.trim(), start: s, end: e > s ? e : Math.min(1439, s + 30) });
+    }
+    return clean.length > 0 ? clean : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+export async function writeTimePresets(presets) {
+  try {
+    await AsyncStorage.setItem(TIME_PRESETS_KEY, JSON.stringify(presets || []));
   } catch (e) {
     // Cache writes are best-effort; never let them break a mutation.
   }

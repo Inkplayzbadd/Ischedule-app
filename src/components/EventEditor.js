@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Dimensions,
+  Easing,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,17 +17,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { DEFAULT_EVENT_COLOR, palette, radius, spacing } from '../theme';
 import {
   formatDayHeading,
-  formatMinutes,
+  formatTimeRange,
   timeToMinutes,
   todayISO,
 } from '../utils/date';
+import { readTimePresets, writeTimePresets } from '../data/localStore';
 import ColorPicker from './ColorPicker';
 import QuickTimeToggle from './QuickTimeToggle';
 import MonthCalendar from './MonthCalendar';
-import TimeField from './TimeField';
+import TimeWheel from './TimeWheel';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 
-const QUICK_TIMES = [
+const DEFAULT_QUICK_TIMES = [
   { label: 'Morning', start: 9 * 60, end: 10 * 60 },
   { label: 'Lunch', start: 12 * 60, end: 13 * 60 },
   { label: 'Evening', start: 18 * 60, end: 19 * 60 },
@@ -45,24 +48,63 @@ export default function EventEditor({
   onDelete,
 }) {
   const isEditing = Boolean(initial && initial.id);
-  const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
+  const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
+
+  // Entrance: the sheet expands upward from below the bottom edge -
+  // it starts a full window-height below its resting spot (completely
+  // off-screen) and rises into place while gently scaling up from the
+  // bottom edge, so it visibly grows out of the bottom of the screen.
+  const rise = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!visible) return undefined;
+    rise.setValue(0);
+    const animation = Animated.timing(rise, {
+      toValue: 1,
+      duration: 380,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [visible, rise]);
 
   const [title, setTitle] = useState('');
-  const [date, setDate] = useState(todayISO());
+  // Selected dates: normally one, but tapping/sliding on the calendar
+  // can pick several - saving then creates the event on every picked
+  // date at the same time.
+  const [dates, setDates] = useState([todayISO()]);
   const [startMin, setStartMin] = useState(9 * 60);
   const [endMin, setEndMin] = useState(10 * 60);
+  const [presets, setPresets] = useState(DEFAULT_QUICK_TIMES);
+  // Preset currently being edited via the sliders (null = sliders edit
+  // the event's own times). Entered via the pencil beside the big time.
+  const [editingPresetIndex, setEditingPresetIndex] = useState(null);
   const [color, setColor] = useState(DEFAULT_EVENT_COLOR);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const scrollRef = useRef(null);
 
+  // Load the user's customised preset times once.
+  useEffect(() => {
+    let cancelled = false;
+    readTimePresets(DEFAULT_QUICK_TIMES).then((loaded) => {
+      if (!cancelled && Array.isArray(loaded) && loaded.length > 0) {
+        setPresets(loaded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Re-seed the form every time the sheet opens.
   useEffect(() => {
     if (!visible) return;
     setTitle(initial?.title || '');
-    setDate(initial?.date || defaultDate || todayISO());
+    setDates([initial?.date || defaultDate || todayISO()]);
     setStartMin(initial?.start ? timeToMinutes(initial.start) : 9 * 60);
     setEndMin(initial?.end ? timeToMinutes(initial.end) : 10 * 60);
+    setEditingPresetIndex(null);
     setColor(initial?.color || DEFAULT_EVENT_COLOR);
     setNotes(initial?.notes || '');
     setError('');
@@ -78,25 +120,109 @@ export default function EventEditor({
     if (value <= startMin) setStartMin(Math.max(0, value - 30));
   };
 
-  const handleSave = () => {
+  // Slider values: while a preset is being edited they show that
+  // preset's times, otherwise the event's own times.
+  const editingPreset =
+    editingPresetIndex !== null ? presets[editingPresetIndex] : null;
+  const sliderStart = editingPreset ? editingPreset.start : startMin;
+  const sliderEnd = editingPreset ? editingPreset.end : endMin;
+
+  const applyPresetTimes = (index, nextStart, nextEnd) => {
+    let s = nextStart;
+    let e = nextEnd;
+    if (e <= s) e = Math.min(s + 30, DAY_END);
+    if (e <= s) s = Math.max(0, e - 30);
+    const next = presets.map((preset, i) =>
+      i === index ? { ...preset, start: s, end: e } : preset,
+    );
+    setPresets(next);
+    writeTimePresets(next);
+  };
+
+  const handleSliderStart = (value) => {
+    if (editingPresetIndex !== null && presets[editingPresetIndex]) {
+      applyPresetTimes(editingPresetIndex, value, presets[editingPresetIndex].end);
+    } else {
+      changeStart(value);
+    }
+  };
+
+  const handleSliderEnd = (value) => {
+    if (editingPresetIndex !== null && presets[editingPresetIndex]) {
+      applyPresetTimes(editingPresetIndex, presets[editingPresetIndex].start, value);
+    } else {
+      changeEnd(value);
+    }
+  };
+
+  // Pencil beside the big time: enter preset-edit mode (starting from
+  // whichever preset matches the current times, else the first), or
+  // leave it and apply the edited preset to this event.
+  const togglePresetEditing = () => {
+    if (editingPresetIndex !== null) {
+      const preset = presets[editingPresetIndex];
+      if (preset) {
+        setStartMin(preset.start);
+        setEndMin(preset.end);
+      }
+      setEditingPresetIndex(null);
+      return;
+    }
+    const match = presets.findIndex(
+      (preset) => startMin === preset.start && endMin === preset.end,
+    );
+    setEditingPresetIndex(match >= 0 ? match : 0);
+  };
+
+  const handleSelectPreset = (preset) => {
+    const index = presets.findIndex((p) => p.label === preset.label);
+    if (editingPresetIndex !== null) {
+      // In edit mode the chips choose which preset the sliders edit.
+      if (index >= 0) setEditingPresetIndex(index);
+      return;
+    }
+    setStartMin(preset.start);
+    setEndMin(preset.end);
+  };
+
+  const sortedDates = [...dates].sort();
+  const dateSummary =
+    sortedDates.length <= 1
+      ? formatDayHeading(sortedDates[0] || todayISO())
+      : `${formatDayHeading(sortedDates[0])} – ${formatDayHeading(
+          sortedDates[sortedDates.length - 1],
+        )} · ${sortedDates.length} days`;
+
+  const handleSave = async () => {
     if (!title.trim()) {
       setError('Give your event a title first.');
       scrollRef.current?.scrollToEnd({ animated: true });
       return;
     }
-    if (endMin <= startMin) {
+    const effectiveStart = editingPreset ? editingPreset.start : startMin;
+    const effectiveEnd = editingPreset ? editingPreset.end : endMin;
+    if (effectiveEnd <= effectiveStart) {
       setError('The end time needs to be after the start time.');
       return;
     }
-    onSave({
-      id: initial?.id,
-      title: title.trim(),
-      date,
-      startMin,
-      endMin,
-      color,
-      notes: notes.trim(),
-    });
+    if (sortedDates.length === 0) {
+      setError('Pick at least one date first.');
+      return;
+    }
+    // One event per selected date, all at the same time. When editing,
+    // the event's own date keeps its id (an update); any extra dates
+    // become fresh copies.
+    for (const d of sortedDates) {
+      await onSave({
+        id: isEditing && initial && d === initial.date ? initial.id : undefined,
+        title: title.trim(),
+        date: d,
+        startMin: effectiveStart,
+        endMin: effectiveEnd,
+        color,
+        notes: notes.trim(),
+      });
+    }
   };
 
   const handleDelete = () => {
@@ -107,7 +233,7 @@ export default function EventEditor({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType="none"
       transparent
       statusBarTranslucent
       onRequestClose={onClose}
@@ -125,22 +251,25 @@ export default function EventEditor({
                   {
                     translateY: Animated.add(
                       panY,
-                      enter.interpolate({
+                      rise.interpolate({
                         inputRange: [0, 1],
-                        outputRange: [24, 0],
+                        outputRange: [
+                          Dimensions.get('window').height,
+                          0,
+                        ],
                       }),
                     ),
                   },
                   {
-                    scale: enter.interpolate({
+                    scale: rise.interpolate({
                       inputRange: [0, 1],
                       outputRange: [0.94, 1],
                     }),
                   },
                 ],
-                opacity: enter.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.5, 1],
+                opacity: rise.interpolate({
+                  inputRange: [0, 0.35, 1],
+                  outputRange: [0, 1, 1],
                 }),
                 transformOrigin: '50% 100%',
               },
@@ -157,7 +286,7 @@ export default function EventEditor({
                   {isEditing ? 'Edit event' : 'New event'}
                 </Text>
                 <Text style={styles.subheading}>
-                  {formatDayHeading(date)}
+                  {dateSummary}
                 </Text>
               </View>
               <Pressable
@@ -182,40 +311,66 @@ export default function EventEditor({
               showsVerticalScrollIndicator={false}
             >
               <Text style={styles.label}>Date</Text>
-              <MonthCalendar value={date} onChange={setDate} />
+              <MonthCalendar values={dates} onChange={setDates} />
+              <Text style={styles.fieldHint}>
+                Tap dates to pick more than one, or slide across dates to select a span.
+              </Text>
 
               <Text style={styles.label}>Time</Text>
-              <View style={styles.timeRow}>
-                <TimeField
-                  label="Starts"
-                  value={startMin}
-                  onChange={changeStart}
-                />
-                <View style={styles.timeGap} />
-                <TimeField label="Ends" value={endMin} onChange={changeEnd} />
-              </View>
+              <TimeWheel
+                label="Starts"
+                value={sliderStart}
+                onChange={handleSliderStart}
+              />
+              <TimeWheel
+                label="Ends"
+                value={sliderEnd}
+                onChange={handleSliderEnd}
+              />
 
               <QuickTimeToggle
-                options={QUICK_TIMES}
-                activeIndex={QUICK_TIMES.findIndex(
-                  (preset) => startMin === preset.start && endMin === preset.end,
-                )}
-                onSelect={(preset) => {
-                  setStartMin(preset.start);
-                  setEndMin(preset.end);
-                }}
+                options={presets}
+                activeIndex={
+                  editingPresetIndex !== null
+                    ? editingPresetIndex
+                    : presets.findIndex(
+                        (preset) =>
+                          startMin === preset.start && endMin === preset.end,
+                      )
+                }
+                onSelect={handleSelectPreset}
               />
 
               <View style={styles.summaryRow}>
-                <Ionicons
-                  name="time-outline"
-                  size={13}
-                  color={palette.text}
-                />
                 <Text style={styles.summaryText}>
-                  {formatMinutes(startMin)} – {formatMinutes(endMin)}
+                  {formatTimeRange(sliderStart, sliderEnd)}
                 </Text>
+                <Pressable
+                  onPress={togglePresetEditing}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    editingPresetIndex !== null
+                      ? 'Done editing preset time'
+                      : 'Change preset time'
+                  }
+                  style={({ pressed }) => [
+                    styles.pencilButton,
+                    pressed && styles.pencilButtonPressed,
+                  ]}
+                >
+                  <Ionicons
+                    name={editingPresetIndex !== null ? 'checkmark' : 'pencil-outline'}
+                    size={18}
+                    color={palette.text}
+                  />
+                </Pressable>
               </View>
+              <Text style={styles.summaryHint}>
+                {editingPresetIndex !== null
+                  ? `Editing the ${editingPreset?.label || ''} preset — drag the sliders, tap a preset above to switch, then tap ✓ to use it.`
+                  : 'Tap the pencil to change the preset times.'}
+              </Text>
 
               <Text style={styles.label}>Color</Text>
               <ColorPicker value={color} onChange={setColor} />
@@ -299,7 +454,11 @@ export default function EventEditor({
                   color={palette.onAccent}
                 />
                 <Text style={styles.primaryButtonText}>
-                  {isEditing ? 'Save changes' : 'Add event'}
+                  {isEditing
+                    ? 'Save changes'
+                    : dates.length > 1
+                      ? `Add to ${dates.length} dates`
+                      : 'Add event'}
                 </Text>
               </Pressable>
             </View>
@@ -318,6 +477,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheetWrap: {
+    flex: 1,
     width: '100%',
     alignItems: 'center',
     justifyContent: 'flex-end',
@@ -325,7 +485,8 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 640,
-    maxHeight: '92%',
+    maxHeight: '100%',
+    flexShrink: 1,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     backgroundColor: palette.sheetGlass,
@@ -334,6 +495,8 @@ const styles = StyleSheet.create({
   sheetAnimated: {
     width: '100%',
     maxWidth: 640,
+    maxHeight: '92%',
+    flexShrink: 1,
   },
   handleWrap: {
     alignItems: 'center',
@@ -379,6 +542,7 @@ const styles = StyleSheet.create({
   scroll: {
     flexGrow: 0,
     flexShrink: 1,
+    minHeight: 0,
   },
   scrollContent: {
     paddingHorizontal: spacing.xl,
@@ -414,23 +578,41 @@ const styles = StyleSheet.create({
     minHeight: 72,
     textAlignVertical: 'top',
   },
-  timeRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  timeGap: {
-    width: spacing.md,
+  fieldHint: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: palette.textFaint,
+    marginTop: spacing.sm,
   },
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: spacing.md,
+    gap: spacing.md,
+    marginTop: spacing.lg,
   },
   summaryText: {
-    fontSize: 12,
-    fontWeight: '600',
+    flex: 1,
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: 0.2,
     color: palette.text,
+  },
+  summaryHint: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: palette.textFaint,
+    marginTop: 6,
+  },
+  pencilButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.surface3,
+  },
+  pencilButtonPressed: {
+    backgroundColor: palette.accent,
   },
   errorRow: {
     flexDirection: 'row',
