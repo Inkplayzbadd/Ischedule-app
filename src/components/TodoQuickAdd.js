@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
   },
   handleWrap: {
     alignItems: 'center',
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
   handle: {
     width: 42,
@@ -252,7 +252,7 @@ const styles = StyleSheet.create({
   },
   chip: {
     height: 38,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     borderRadius: radius.pill,
     borderWidth: 1.5,
     alignItems: 'center',

@@ -116,7 +116,7 @@ const styles = StyleSheet.create({
   timeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     marginTop: 4,
   },
   time: {
@@ -132,7 +132,7 @@ const styles = StyleSheet.create({
   delete: {
     minWidth: 34,
     height: 34,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',

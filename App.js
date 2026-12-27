@@ -946,11 +946,6 @@ function AppShell() {
     }).start();
   }, [weekStart, weekSlide]);
 
-  const goToday = useCallback(() => {
-    setWeekStart(startOfWeek(new Date()));
-    setSelectedISO(todayISO());
-  }, []);
-
   const selectDay = useCallback((iso) => setSelectedISO(iso), []);
 
   /* ---------------- event editor ---------------- */
@@ -1353,11 +1348,6 @@ function AppShell() {
   /* ---------------- derived values ---------------- */
 
   const today = todayISO();
-  const isViewingToday =
-    selectedISO === today &&
-    toISODate(weekStart) <= today &&
-    today <= toISODate(addDays(weekStart, 6));
-
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
   useEffect(() => {
@@ -1567,27 +1557,6 @@ function AppShell() {
                   <Text style={styles.rangeLabel}>
                     {formatWeekRange(weekStart)}
                   </Text>
-                  <Pressable
-                    onPress={goToday}
-                    disabled={isViewingToday}
-                    hitSlop={6}
-                    accessibilityRole="button"
-                    accessibilityLabel="Jump to today"
-                    style={({ pressed }) => [
-                      styles.todayLink,
-                      isViewingToday && styles.todayLinkDisabled,
-                      pressed && styles.todayLinkPressed,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.todayLinkText,
-                        isViewingToday && styles.todayLinkTextDisabled,
-                      ]}
-                    >
-                      Today
-                    </Text>
-                  </Pressable>
                 </View>
                 <IconButton
                   name="chevron-forward"
@@ -2011,7 +1980,7 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 4,
   },
   hamburgerButtonPressed: {
     opacity: 0.65,
@@ -2093,7 +2062,7 @@ const styles = StyleSheet.create({
     height: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     paddingHorizontal: spacing.md,
     borderRadius: 20,
     backgroundColor: palette.surface2,
@@ -2115,7 +2084,7 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: spacing.lg,
     paddingHorizontal: spacing.md,
-    paddingVertical: 11,
+    paddingVertical: 12,
     borderRadius: 10,
     backgroundColor: palette.surface2,
     overflow: 'hidden',
@@ -2170,27 +2139,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
     textAlign: 'center',
   },
-  todayLink: {
-    marginTop: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: palette.glass,
-  },
-  todayLinkDisabled: {
-    opacity: 0.45,
-  },
-  todayLinkPressed: {
-    backgroundColor: palette.glass,
-  },
-  todayLinkText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: palette.text,
-  },
-  todayLinkTextDisabled: {
-    color: palette.textFaint,
-  },
 
   /* day section */
   dayHeader: {
@@ -2213,8 +2161,8 @@ const styles = StyleSheet.create({
   addChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
+    gap: 8,
+    paddingHorizontal: 16,
     height: 36,
     borderRadius: radius.pill,
     backgroundColor: palette.accent,
@@ -2238,7 +2186,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     marginBottom: spacing.md,
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderRadius: 10,
     backgroundColor: palette.dangerSoft,
     overflow: 'hidden',
@@ -2250,8 +2198,8 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   doneButton: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: radius.pill,
     backgroundColor: palette.accent,
     overflow: 'hidden',
@@ -2326,7 +2274,7 @@ const styles = StyleSheet.create({
   categoryIconLineRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   categoryIconDot: {
     width: 8,

@@ -91,7 +91,6 @@ export default function WeekCalendar({
                   ]}
                 />
               ))}
-              {dayEvents.length === 0 && <View style={styles.chipPlaceholder} />}
               {hidden > 0 && <Text style={styles.more}>+{hidden}</Text>}
             </View>
           </Pressable>
@@ -104,13 +103,13 @@ export default function WeekCalendar({
 const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
   },
   column: {
     flex: 1,
     minWidth: 0,
     borderRadius: 10,
-    paddingVertical: 10,
+    paddingVertical: 12,
     paddingHorizontal: 4,
     alignItems: 'center',
     backgroundColor: palette.surface2,
@@ -132,7 +131,7 @@ const styles = StyleSheet.create({
     color: palette.textDim,
   },
   dayNumber: {
-    marginTop: 6,
+    marginTop: 8,
     width: 26,
     height: 26,
     borderRadius: 13,
@@ -154,11 +153,11 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   chips: {
-    marginTop: 10,
+    marginTop: 12,
     width: '100%',
     minHeight: 34,
     alignItems: 'stretch',
-    gap: 3,
+    gap: 4,
   },
   chip: {
     height: 6,
@@ -166,11 +165,6 @@ const styles = StyleSheet.create({
   },
   chipPending: {
     opacity: 0.4,
-  },
-  chipPlaceholder: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: palette.surface3,
   },
   more: {
     fontSize: 9,

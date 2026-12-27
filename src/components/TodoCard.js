@@ -843,7 +843,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
     paddingRight: spacing.sm,
   },
   dot: {
@@ -892,7 +892,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     height: 40,
     paddingHorizontal: spacing.sm,
     borderRadius: radius.pill,
@@ -935,7 +935,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     gap: 4,
     marginTop: spacing.sm,
-    paddingVertical: 6,
+    paddingVertical: 8,
     paddingRight: spacing.sm,
   },
   showMoreButtonPressed: {
@@ -975,9 +975,9 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     minHeight: 38,
-    paddingVertical: 6,
+    paddingVertical: 8,
     paddingRight: 2,
     borderRadius: radius.sm,
   },
