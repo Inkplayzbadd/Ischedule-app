@@ -25,7 +25,7 @@ import { readTimePresets, writeTimePresets } from '../data/localStore';
 import ColorPicker from './ColorPicker';
 import QuickTimeToggle from './QuickTimeToggle';
 import MonthCalendar from './MonthCalendar';
-import TimeSlider from './TimeSlider';
+import TimeWheel from './TimeWheel';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 
 const DEFAULT_QUICK_TIMES = [
@@ -317,12 +317,12 @@ export default function EventEditor({
               </Text>
 
               <Text style={styles.label}>Time</Text>
-              <TimeSlider
+              <TimeWheel
                 label="Starts"
                 value={sliderStart}
                 onChange={handleSliderStart}
               />
-              <TimeSlider
+              <TimeWheel
                 label="Ends"
                 value={sliderEnd}
                 onChange={handleSliderEnd}

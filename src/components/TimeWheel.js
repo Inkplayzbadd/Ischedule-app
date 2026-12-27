@@ -1,0 +1,389 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import { palette, radius, spacing } from '../theme';
+import { formatMinutes } from '../utils/date';
+
+const ITEM_H = 36;
+const VISIBLE = 5;
+const WHEEL_H = ITEM_H * VISIBLE;
+const CENTER_SLOT = Math.floor(VISIBLE / 2);
+
+const HOUR_ITEMS = Array.from({ length: 12 }, (_, i) => String(i + 1));
+const MINUTE_ITEMS = Array.from({ length: 12 }, (_, i) =>
+  String(i * 5).padStart(2, '0'),
+);
+const PERIOD_ITEMS = ['AM', 'PM'];
+
+const clampIndex = (index, count) =>
+  Math.max(0, Math.min(count - 1, index));
+
+/**
+ * One vertical wheel column: flick it and it keeps scrolling with
+ * momentum, decelerates, then snaps to the nearest item. A haptic
+ * tick fires each time a new item crosses the centre line; the
+ * centred item is bold/full-opacity and neighbours fade out.
+ */
+function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
+  const count = items.length;
+  const maxOffset = (count - 1) * ITEM_H;
+  const [offset, setOffset] = useState(selectedIndex * ITEM_H);
+  const offsetRef = useRef(offset);
+  const draggingRef = useRef(false);
+  const animatingRef = useRef(false);
+  const rafRef = useRef(null);
+  const lastNotifiedRef = useRef(selectedIndex);
+  const lastTickRef = useRef(0);
+  const onSelectRef = useRef(onSelectIndex);
+  onSelectRef.current = onSelectIndex;
+
+  const currentIndex = clampIndex(Math.round(offset / ITEM_H), count);
+
+  const updateOffset = (value) => {
+    offsetRef.current = value;
+    setOffset(value);
+  };
+
+  // New value crossing the centre line: tell the parent + haptic tick.
+  useEffect(() => {
+    if (currentIndex === lastNotifiedRef.current) return;
+    lastNotifiedRef.current = currentIndex;
+    const now = Date.now();
+    if (now - lastTickRef.current > 24) {
+      lastTickRef.current = now;
+      try {
+        const tick = Haptics.selectionAsync();
+        if (tick && typeof tick.catch === 'function') tick.catch(() => {});
+      } catch (e) {
+        // No haptics on this device/browser - the tick is a nicety.
+      }
+    }
+    onSelectRef.current(currentIndex);
+  }, [currentIndex]);
+
+  const cancelAnimation = () => {
+    if (rafRef.current != null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    animatingRef.current = false;
+  };
+
+  const tweenTo = (target, duration = 320) => {
+    cancelAnimation();
+    const from = offsetRef.current;
+    const to = Math.max(0, Math.min(maxOffset, target));
+    const distance = Math.abs(to - from);
+    if (distance < 0.5) {
+      updateOffset(to);
+      return;
+    }
+    const clampedDuration = Math.max(180, Math.min(600, duration));
+    const startedAt = Date.now();
+    animatingRef.current = true;
+    const step = () => {
+      const t = Math.min(1, (Date.now() - startedAt) / clampedDuration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      updateOffset(from + (to - from) * eased);
+      if (t < 1) {
+        rafRef.current = requestAnimationFrame(step);
+      } else {
+        rafRef.current = null;
+        animatingRef.current = false;
+        updateOffset(to);
+      }
+    };
+    rafRef.current = requestAnimationFrame(step);
+  };
+  const tweenToRef = useRef(tweenTo);
+  tweenToRef.current = tweenTo;
+
+  // Follow outside changes (presets, the other wheels, seeding) -
+  // but never fight a drag or an in-flight momentum tween.
+  useEffect(() => {
+    if (draggingRef.current || animatingRef.current) return undefined;
+    const target = selectedIndex * ITEM_H;
+    if (Math.abs(target - offsetRef.current) > 0.5) {
+      tweenToRef.current(target, 260);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIndex]);
+
+  useEffect(
+    () => () => {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+    },
+    [],
+  );
+
+  const startYRef = useRef(0);
+  const startOffsetRef = useRef(0);
+  const samplesRef = useRef([]);
+
+  const snapFromRelease = () => {
+    // Flick velocity from the last ~120ms of samples (px per second).
+    const samples = samplesRef.current;
+    const now = Date.now();
+    let first = samples[0];
+    for (const sample of samples) {
+      if (now - sample.t <= 140) {
+        first = sample;
+        break;
+      }
+    }
+    const last = samples[samples.length - 1];
+    let velocity = 0;
+    if (first && last && last.t > first.t) {
+      velocity = ((last.y - first.y) / (last.t - first.t)) * 1000;
+    }
+    // Finger moving up = content scrolling forward.
+    const projected = offsetRef.current - velocity * 0.24;
+    const snapIndex = clampIndex(Math.round(projected / ITEM_H), count);
+    tweenTo(snapIndex * ITEM_H, 260 + Math.abs(snapIndex * ITEM_H - offsetRef.current) * 0.35);
+  };
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponderCapture: (_event, gesture) =>
+          Math.abs(gesture.dy) > 3,
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dy) > 3,
+        onPanResponderGrant: (_event, gesture) => {
+          cancelAnimation();
+          draggingRef.current = true;
+          startYRef.current = gesture.y0;
+          startOffsetRef.current = offsetRef.current;
+          samplesRef.current = [{ y: gesture.moveY, t: Date.now() }];
+        },
+        onPanResponderMove: (_event, gesture) => {
+          samplesRef.current.push({ y: gesture.moveY, t: Date.now() });
+          if (samplesRef.current.length > 24) samplesRef.current.shift();
+          const dy = gesture.moveY - startYRef.current;
+          const next = startOffsetRef.current - dy;
+          updateOffset(Math.max(0, Math.min(maxOffset, next)));
+        },
+        onPanResponderRelease: () => {
+          draggingRef.current = false;
+          snapFromRelease();
+        },
+        onPanResponderTerminate: () => {
+          draggingRef.current = false;
+          const snapIndex = clampIndex(
+            Math.round(offsetRef.current / ITEM_H),
+            count,
+          );
+          tweenTo(snapIndex * ITEM_H, 220);
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [count, maxOffset],
+  );
+
+  const itemStyleFor = (index) => {
+    const distance = Math.abs(index - currentIndex);
+    if (distance === 0) return styles.itemTextCenter;
+    if (distance === 1) return styles.itemTextNear;
+    if (distance === 2) return styles.itemTextFar;
+    return styles.itemTextGhost;
+  };
+
+  return (
+    <View style={[styles.column, style]}>
+      <View style={[styles.centerBand, { top: CENTER_SLOT * ITEM_H }]} />
+      <View
+        {...panResponder.panHandlers}
+        style={styles.wheel}
+        accessibilityRole="adjustable"
+        accessibilityLabel={items[selectedIndex]}
+      >
+        <View
+          style={{
+            transform: [
+              { translateY: CENTER_SLOT * ITEM_H - offset },
+            ],
+          }}
+        >
+          {items.map((label, index) => (
+            <Pressable
+              key={label}
+              onPress={() => tweenTo(index * ITEM_H, 240)}
+              style={styles.item}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityState={{ selected: index === currentIndex }}
+            >
+              <Text style={[styles.itemText, itemStyleFor(index)]}>
+                {label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <LinearGradient
+          colors={['rgba(28, 28, 30, 1)', 'rgba(28, 28, 30, 0)']}
+          style={[styles.fade, styles.fadeTop]}
+          pointerEvents="none"
+        />
+        <LinearGradient
+          colors={['rgba(28, 28, 30, 0)', 'rgba(28, 28, 30, 1)']}
+          style={[styles.fade, styles.fadeBottom]}
+          pointerEvents="none"
+        />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * iPhone-alarm-style wheel time picker: hour / minute / AM-PM wheels.
+ * Props mirror the old horizontal slider: label, value (minutes from
+ * midnight), onChange(minutes).
+ */
+export default function TimeWheel({ label, value, onChange }) {
+  const hour24 = Math.floor(value / 60);
+  const minute = value % 60;
+  const isPM = hour24 >= 12;
+  const hour12 = ((hour24 + 11) % 12) + 1;
+
+  const handleHour = (index) => {
+    const nextHour24 = ((index + 1) % 12) + (isPM ? 12 : 0);
+    onChange(nextHour24 * 60 + minute);
+  };
+
+  const handleMinute = (index) => {
+    onChange(hour24 * 60 + index * 5);
+  };
+
+  const handlePeriod = (index) => {
+    const wantPM = index === 1;
+    if (wantPM === isPM) return;
+    onChange(((hour24 + 12) % 24) * 60 + minute);
+  };
+
+  return (
+    <View style={styles.wrap}>
+      <View style={styles.header}>
+        <Text style={styles.label}>{label}</Text>
+        <Text style={styles.value}>{formatMinutes(value)}</Text>
+      </View>
+      <View style={styles.wheels}>
+        <WheelColumn
+          items={HOUR_ITEMS}
+          selectedIndex={hour12 - 1}
+          onSelectIndex={handleHour}
+          style={styles.flexColumn}
+        />
+        <WheelColumn
+          items={MINUTE_ITEMS}
+          selectedIndex={clampIndex(Math.round(minute / 5), MINUTE_ITEMS.length)}
+          onSelectIndex={handleMinute}
+          style={styles.flexColumn}
+        />
+        <WheelColumn
+          items={PERIOD_ITEMS}
+          selectedIndex={isPM ? 1 : 0}
+          onSelectIndex={handlePeriod}
+          style={styles.periodColumn}
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    marginTop: spacing.md,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: palette.text,
+  },
+  value: {
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+    color: palette.text,
+  },
+  wheels: {
+    flexDirection: 'row',
+    backgroundColor: palette.bgElevated,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  flexColumn: {
+    flex: 1,
+  },
+  periodColumn: {
+    width: 62,
+  },
+  column: {
+    overflow: 'hidden',
+  },
+  wheel: {
+    height: WHEEL_H,
+    overflow: 'hidden',
+    // Keep vertical flicks on the wheel itself instead of letting
+    // the surrounding editor ScrollView steal them (web).
+    touchAction: 'none',
+  },
+  centerBand: {
+    position: 'absolute',
+    left: 4,
+    right: 4,
+    height: ITEM_H,
+    borderRadius: radius.sm,
+    backgroundColor: palette.surface3,
+    opacity: 0.6,
+  },
+  item: {
+    height: ITEM_H,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: palette.text,
+  },
+  itemTextCenter: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    opacity: 1,
+    transform: [{ scale: 1.08 }],
+  },
+  itemTextNear: {
+    opacity: 0.5,
+  },
+  itemTextFar: {
+    opacity: 0.26,
+  },
+  itemTextGhost: {
+    opacity: 0.12,
+  },
+  fade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: ITEM_H * 2,
+  },
+  fadeTop: {
+    top: 0,
+  },
+  fadeBottom: {
+    bottom: 0,
+  },
+});

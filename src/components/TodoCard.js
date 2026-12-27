@@ -1,7 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colorFor, palette, radius, spacing } from '../theme';
+import {
+  clearTodoDragTarget,
+  endTodoDrag,
+  getTodoDragSession,
+  moveTodoDrag,
+  registerTodoCard,
+  setTodoDragTarget,
+  startTodoDrag,
+  subscribeTodoDragSession,
+} from '../utils/todoDragSession';
 
 /**
  * One category group card from the reference layout: coloured category dot,
@@ -20,6 +30,7 @@ export default function TodoCard({
   onDeleteCategory,
   onAdd,
   onReorderTodos,
+  onMoveTodoToCategory,
 }) {
   const color = colorFor(group.colorKey);
 
@@ -106,6 +117,65 @@ export default function TodoCard({
     return layouts;
   };
 
+  // --- Cross-container drag: this card as a drop target ---
+  const cardRef = useRef(null);
+  const itemsRef = useRef(null);
+  // Re-render when the shared drag session changes (drop target
+  // appearing/moving) so the highlight follows the pointer.
+  const [, bumpDragSession] = useReducer((c) => c + 1, 0);
+  useEffect(() => subscribeTodoDragSession(bumpDragSession), []);
+
+  const dropInfoRef = useRef({});
+  dropInfoRef.current = {
+    key: group.key,
+    category: group.category,
+    colorKey: group.colorKey,
+    ids: group.items.map((t) => t.id),
+    visibleItems,
+    snapshotLayouts,
+  };
+  useEffect(() => {
+    const unregister = registerTodoCard(group.key, {
+      measure: (done) => {
+        cardRef.current?.measureInWindow((x, y, w, h) => {
+          const cardRect = { x, y, width: w, height: h };
+          if (itemsRef.current) {
+            itemsRef.current.measureInWindow((ix, iy, iw, ih) => {
+              done(cardRect, { x: ix, y: iy, width: iw, height: ih });
+            });
+          } else {
+            done(cardRect, cardRect);
+          }
+        });
+      },
+      handleMove: (x, y, entry) => {
+        const { cardRect, rowsRect } = entry;
+        const info = dropInfoRef.current;
+        const inside =
+          cardRect &&
+          x >= cardRect.x && x <= cardRect.x + cardRect.width &&
+          y >= cardRect.y && y <= cardRect.y + cardRect.height;
+        if (!inside || !rowsRect) {
+          clearTodoDragTarget(info.key);
+          return;
+        }
+        const layouts = info.snapshotLayouts(info.visibleItems);
+        const localY = y - rowsRect.y;
+        let index = 0;
+        for (const item of info.visibleItems) {
+          const layout = layouts[item.id];
+          if (layout && layout.y + layout.height / 2 <= localY) index += 1;
+        }
+        setTodoDragTarget(info.key, index, {
+          category: info.category,
+          colorKey: info.colorKey,
+          ids: info.ids,
+        });
+      },
+    });
+    return unregister;
+  }, [group.key]);
+
   const clampDragDy = (id, range, dy, layouts) => {
     const current = layouts[id];
     const first = visibleItems[range.start];
@@ -149,31 +219,79 @@ export default function TodoCard({
   const handleDragStart = (id) => {
     const fromIndex = visibleItems.findIndex((todo) => todo.id === id);
     if (fromIndex < 0) return;
+    // Begin the shared cross-container session: locks the page swipe
+    // and measures every card as a potential drop target.
+    startTodoDrag({ todoId: id, fromKey: group.key });
     setDrag({
       id,
       dy: 0,
+      dx: 0,
+      rawDy: 0,
       fromIndex,
       toIndex: fromIndex,
       layouts: snapshotLayouts(visibleItems),
     });
   };
 
-  const handleDragMove = (id, dy) => {
+  const handleDragMove = (id, gestureInfo) => {
+    const isObj = gestureInfo && typeof gestureInfo === 'object';
+    const dy = isObj ? gestureInfo.dy || 0 : gestureInfo || 0;
+    const dx = isObj ? gestureInfo.dx || 0 : 0;
+    if (isObj && gestureInfo.moveX != null && gestureInfo.moveY != null) {
+      moveTodoDrag(gestureInfo.moveX, gestureInfo.moveY);
+    }
     setDrag((prev) => {
       if (!prev || prev.id !== id) return prev;
       const range = getSegmentRange(visibleItems, prev.fromIndex);
       const layouts = prev.layouts || snapshotLayouts(visibleItems);
       const clampedDy = clampDragDy(id, range, dy, layouts);
       const toIndex = dragTargetIndex(id, prev.fromIndex, range, clampedDy, layouts);
-      if (clampedDy === prev.dy && toIndex === prev.toIndex) return prev;
-      return { ...prev, dy: clampedDy, toIndex };
+      if (
+        clampedDy === prev.dy &&
+        toIndex === prev.toIndex &&
+        dx === prev.dx &&
+        dy === prev.rawDy
+      ) {
+        return prev;
+      }
+      return { ...prev, dy: clampedDy, dx, rawDy: dy, toIndex };
     });
   };
 
-  const handleDragEnd = (id, dy) => {
+  const handleDragEnd = (id, gestureInfo) => {
+    const isObj = gestureInfo && typeof gestureInfo === 'object';
+    const dy = isObj ? gestureInfo.dy || 0 : gestureInfo || 0;
+    // Always end the session first: releases the page lock and tells
+    // us whether the row was dropped over another container.
+    const dragSession = endTodoDrag();
     const current = drag;
     setDrag(null);
-    if (!current || current.id !== id || !onReorderTodos) return;
+    if (!current || current.id !== id) return;
+    const draggedTodo = visibleItems.find(
+      (todo) => String(todo.id) === String(id),
+    );
+    if (
+      dragSession &&
+      dragSession.targetKey &&
+      dragSession.targetKey !== group.key &&
+      onMoveTodoToCategory &&
+      draggedTodo
+    ) {
+      onMoveTodoToCategory({
+        todo: draggedTodo,
+        fromKey: group.key,
+        fromIds: group.items
+          .map((todo) => todo.id)
+          .filter((todoId) => String(todoId) !== String(id)),
+        toKey: dragSession.targetKey,
+        toCategory: dragSession.targetCategory,
+        toColorKey: dragSession.targetColorKey,
+        toIds: dragSession.targetIds || [],
+        toIndex: dragSession.targetIndex || 0,
+      });
+      return;
+    }
+    if (!onReorderTodos) return;
     const fromIndex = current.fromIndex;
     if (fromIndex < 0 || fromIndex >= visibleItems.length) return;
     const range = getSegmentRange(visibleItems, fromIndex);
@@ -197,8 +315,21 @@ export default function TodoCard({
     if (!drag || todo.id !== drag.id) return undefined;
     // Held row grows noticeably (scale + lifted surface + shadow) so it
     // is obvious at a glance which item is being dragged.
+    // Over another container the row follows the finger freely
+    // (both axes); inside its own card it stays on the clamped rail.
+    const sessionNow = getTodoDragSession();
+    const crossOver =
+      sessionNow.active &&
+      sessionNow.targetKey &&
+      sessionNow.targetKey !== group.key;
     return {
-      transform: [{ translateY: drag.dy }, { scale: 1.07 }],
+      transform: crossOver
+        ? [
+            { translateX: drag.dx || 0 },
+            { translateY: drag.rawDy != null ? drag.rawDy : drag.dy },
+            { scale: 1.07 },
+          ]
+        : [{ translateY: drag.dy }, { scale: 1.07 }],
       opacity: 0.95,
       backgroundColor: palette.surface2,
       borderRadius: radius.sm,
@@ -215,6 +346,14 @@ export default function TodoCard({
   // animates towards this number so rows glide instead of teleporting).
   const shiftForIndex = (todo, index) => {
     if (!drag || todo.id === drag.id) return 0;
+    const sessionNow = getTodoDragSession();
+    if (
+      sessionNow.active &&
+      sessionNow.targetKey &&
+      sessionNow.targetKey !== group.key
+    ) {
+      return 0; // row is visiting another container; don't shuffle home slots
+    }
     const draggedLayout =
       (drag.layouts && drag.layouts[drag.id]) || rowLayoutsRef.current[drag.id];
     const shift = draggedLayout ? draggedLayout.height + 2 : 40; // + gap between rows
@@ -239,14 +378,24 @@ export default function TodoCard({
     if (onEnterDeleteMode) onEnterDeleteMode(group.key);
   };
 
+  const sessionNow = getTodoDragSession();
+  const isDropTarget =
+    sessionNow.active &&
+    sessionNow.fromKey !== group.key &&
+    sessionNow.targetKey === group.key;
+
   return (
     <View
+      ref={cardRef}
       style={[styles.card, cardWidth > 0 && { minHeight: cardWidth }]}
       onLayout={(event) => {
         const w = event.nativeEvent.layout.width;
         if (Math.abs(w - cardWidth) > 0.5) setCardWidth(w);
       }}
     >
+      {isDropTarget ? (
+        <View pointerEvents="none" style={styles.dropHighlight} />
+      ) : null}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={[styles.dot, { backgroundColor: color.hex }]} />
@@ -371,7 +520,7 @@ export default function TodoCard({
         </Animated.View>
       ) : null}
 
-      <View style={styles.items}>
+      <View ref={itemsRef} style={styles.items}>
         {visibleItems.map((todo, index) => (
           <TodoRow
             key={todo.id}
@@ -532,7 +681,7 @@ function TodoRow({
 
   const endGrab = (gesture) => {
     animateHandle(0);
-    dragCallbacksRef.current.onDragEnd?.(todo.id, gesture.dy);
+    dragCallbacksRef.current.onDragEnd?.(todo.id, gesture);
     if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current);
     releaseTimerRef.current = setTimeout(() => {
       grabbedRef.current = false;
@@ -558,7 +707,7 @@ function TodoRow({
           dragCallbacksRef.current.onDragStart?.(todo.id);
         },
         onPanResponderMove: (_event, gesture) => {
-          dragCallbacksRef.current.onDragMove?.(todo.id, gesture.dy);
+          dragCallbacksRef.current.onDragMove?.(todo.id, gesture);
         },
         onPanResponderRelease: (event, gesture) => {
           endGrab(gesture);
@@ -768,6 +917,17 @@ const styles = StyleSheet.create({
   },
   items: {
     gap: 2,
+  },
+  dropHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: palette.accent,
+    backgroundColor: 'rgba(37, 99, 235, 0.10)',
   },
   showMoreButton: {
     flexDirection: 'row',
