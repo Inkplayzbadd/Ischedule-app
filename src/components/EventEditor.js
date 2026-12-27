@@ -45,7 +45,7 @@ export default function EventEditor({
   onDelete,
 }) {
   const isEditing = Boolean(initial && initial.id);
-  const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
+  const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
 
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(todayISO());
@@ -118,7 +118,33 @@ export default function EventEditor({
           style={styles.sheetWrap}
         >
           <Animated.View
-            style={[styles.sheetAnimated, { transform: [{ translateY: panY }] }]}
+            style={[
+              styles.sheetAnimated,
+              {
+                transform: [
+                  {
+                    translateY: Animated.add(
+                      panY,
+                      enter.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [24, 0],
+                      }),
+                    ),
+                  },
+                  {
+                    scale: enter.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.94, 1],
+                    }),
+                  },
+                ],
+                opacity: enter.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.5, 1],
+                }),
+                transformOrigin: '50% 100%',
+              },
+            ]}
           >
           <Pressable style={styles.sheet} onPress={() => {}}>
             <View {...panHandlers} style={styles.handleWrap}>

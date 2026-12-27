@@ -23,24 +23,6 @@
       "supabaseAnonKey": ""
     },
     "scheme": "ischedule",
-    "plugins": [
-      [
-        "expo-widgets",
-        {
-          "widgets": [
-            {
-              "name": "NextEventWidget",
-              "displayName": "Next Event",
-              "description": "Your next upcoming event. Tap to open it in Schedule.",
-              "supportedFamilies": [
-                "systemSmall",
-                "systemMedium"
-              ],
-              "contentMarginsDisabled": false
-            }
-          ]
-        }
-      ]
-    ]
+    "plugins": []
   }
 }

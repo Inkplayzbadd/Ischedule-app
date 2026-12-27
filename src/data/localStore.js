@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const KEY = '@ischedule/events/v1';
 const TODO_KEY = '@ischedule/todos/v1';
 const EMPTY_CATEGORY_KEY = '@ischedule/emptyCategories/v1';
+const SETTINGS_KEY = '@ischedule/settings/v1';
 
 /**
  * Local mirror of the schedule. Used when Supabase is not configured and as an
@@ -84,6 +85,28 @@ export async function readEmptyCategories() {
 export async function writeEmptyCategories(categories) {
   try {
     await AsyncStorage.setItem(EMPTY_CATEGORY_KEY, JSON.stringify(categories));
+  } catch (e) {
+    // Cache writes are best-effort; never let them break a mutation.
+  }
+}
+
+/** App settings. `startView` is the screen shown first on launch. */
+export async function readAppSettings() {
+  try {
+    const raw = await AsyncStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { startView: 'schedule' };
+    const parsed = JSON.parse(raw);
+    return { startView: parsed && parsed.startView === 'todos' ? 'todos' : 'schedule' };
+  } catch (e) {
+    return { startView: 'schedule' };
+  }
+}
+
+export async function writeAppSettings(settings) {
+  try {
+    const startView =
+      settings && settings.startView === 'todos' ? 'todos' : 'schedule';
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ startView }));
   } catch (e) {
     // Cache writes are best-effort; never let them break a mutation.
   }
