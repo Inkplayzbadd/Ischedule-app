@@ -1561,6 +1561,8 @@ function AppShell() {
                 onEdit={openEditTodo}
                 onEnterEditMode={enterScopedEdit}
                 onEnterDeleteMode={enterScopedDelete}
+                onGlobalEditMode={enableEditMode}
+                onGlobalDeleteMode={enableDeleteMode}
                 editCategoryKey={scopedEditKey}
                 deleteCategoryKey={scopedDeleteKey}
                 onDelete={handleDeleteTodo}
