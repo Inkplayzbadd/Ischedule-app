@@ -1,0 +1,247 @@
+import React, { useEffect, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { DEFAULT_TODO_COLOR, EVENT_COLORS, palette, radius, spacing } from '../theme';
+
+/**
+ * Bottom panel for creating a new category box, styled like the assignment
+ * quick-add: close X, a row of colour dots, then a name input with a
+ * Create button. Creating adds an empty square box beside the existing
+ * ones; its first assignment can be added from the box's own + or the
+ * quick-add chips. Stays open (cleared) after each create.
+ */
+export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
+  const insets = useSafeAreaInsets();
+  const [name, setName] = useState('');
+  const [color, setColor] = useState(DEFAULT_TODO_COLOR);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!visible) return;
+    setName('');
+    setColor(DEFAULT_TODO_COLOR);
+    setError('');
+  }, [visible]);
+
+  const canCreate = Boolean(name.trim());
+
+  const handleCreate = () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const result = onCreate(trimmed, color);
+    if (result === true) {
+      setName('');
+      setError('');
+    } else if (typeof result === 'string') {
+      setError(result);
+    }
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.sheetWrap}
+        >
+          <Pressable
+            style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
+            onPress={() => {}}
+          >
+            <View style={styles.closeRow}>
+              <Pressable
+                onPress={onClose}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close new category"
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  pressed && styles.closeButtonPressed,
+                ]}
+              >
+                <Ionicons name="close" size={22} color={palette.text} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.dotsRow}
+              style={styles.dotsScroller}
+            >
+              {EVENT_COLORS.map((item) => {
+                const isSelected = color === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => setColor(item.key)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.label} colour`}
+                    accessibilityState={{ selected: isSelected }}
+                    style={({ pressed }) => [
+                      styles.dot,
+                      { backgroundColor: item.hex },
+                      isSelected && styles.dotSelected,
+                      pressed && styles.dotPressed,
+                    ]}
+                  />
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.inputRow}>
+              <TextInput
+                value={name}
+                onChangeText={(text) => {
+                  setName(text);
+                  if (error) setError('');
+                }}
+                placeholder="New category"
+                placeholderTextColor={palette.textFaint}
+                style={styles.input}
+                returnKeyType="done"
+                onSubmitEditing={handleCreate}
+                maxLength={40}
+                autoFocus
+              />
+              <Pressable
+                onPress={handleCreate}
+                accessibilityRole="button"
+                accessibilityLabel="Create category"
+                accessibilityState={{ disabled: !canCreate }}
+                style={({ pressed }) => [
+                  styles.addButton,
+                  !canCreate && styles.addButtonDisabled,
+                  pressed && styles.addButtonPressed,
+                ]}
+              >
+                <Text style={styles.addButtonText}>Create</Text>
+              </Pressable>
+            </View>
+
+            {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheetWrap: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    width: '100%',
+    maxWidth: 640,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    backgroundColor: palette.sheetGlass,
+    paddingTop: spacing.xs,
+    paddingHorizontal: spacing.lg,
+  },
+  closeRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: spacing.xs,
+  },
+  closeButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeButtonPressed: {
+    backgroundColor: palette.glass,
+  },
+  dotsScroller: {
+    flexGrow: 0,
+    marginBottom: spacing.md,
+  },
+  dotsRow: {
+    gap: spacing.sm,
+    alignItems: 'center',
+    paddingRight: spacing.lg,
+  },
+  dot: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    overflow: 'hidden',
+  },
+  dotSelected: {
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
+  },
+  dotPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.92 }],
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  input: {
+    flex: 1,
+    minWidth: 0,
+    height: 48,
+    borderRadius: radius.lg,
+    backgroundColor: '#000000',
+    paddingHorizontal: spacing.md,
+    fontSize: 15,
+    color: palette.text,
+    userSelect: 'auto',
+  },
+  addButton: {
+    height: 48,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: palette.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  addButtonDisabled: {
+    opacity: 0.45,
+  },
+  addButtonPressed: {
+    backgroundColor: palette.accentDeep,
+  },
+  addButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: palette.onAccent,
+  },
+  errorText: {
+    marginTop: spacing.sm,
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.danger,
+  },
+});

@@ -36,7 +36,7 @@ function chunkRows(groups) {
   return rows;
 }
 
-function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onAdd }) {
+function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onAdd }) {
   const rows = useMemo(() => chunkRows(groups), [groups]);
 
   return (
@@ -54,6 +54,7 @@ function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCatego
                 onEnterEditMode={onEnterEditMode}
                 onEnterDeleteMode={onEnterDeleteMode}
                 onDelete={onDelete}
+                onDeleteCategory={onDeleteCategory}
                 onAdd={onAdd}
               />
             </View>
@@ -82,7 +83,9 @@ export default function TodoBoard({
   onGlobalDeleteMode,
   editCategoryKey = null,
   deleteCategoryKey = null,
+  emptyGroups = [],
   onDelete,
+  onDeleteCategory,
   onAdd,
 }) {
   const pendingGroups = useMemo(
@@ -138,7 +141,21 @@ export default function TodoBoard({
     if (onGlobalDeleteMode) onGlobalDeleteMode();
   };
 
-  const hasAny = pendingGroups.length > 0 || checkedGroups.length > 0;
+  // Empty category boxes (created ahead of their first assignment) sit
+  // after the real pending boxes, so each new one lands beside the last.
+  const realKeys = new Set(
+    [...pendingGroups, ...checkedGroups].map((group) => group.key),
+  );
+  const query = searchQuery.trim().toLowerCase();
+  const visibleEmptyGroups = emptyGroups.filter(
+    (group) =>
+      !realKeys.has(group.key) &&
+      (!query || group.category.toLowerCase().includes(query)),
+  );
+  const pendingWithEmpty = [...pendingGroups, ...visibleEmptyGroups];
+
+  const hasAny =
+    pendingWithEmpty.length > 0 || checkedGroups.length > 0;
 
   if (!hasAny) {
     // No assignments (or no search matches): one blank category-style
@@ -291,9 +308,9 @@ export default function TodoBoard({
 
   return (
     <View>
-      {pendingGroups.length > 0 ? (
+      {pendingWithEmpty.length > 0 ? (
         <GroupGrid
-          groups={pendingGroups}
+          groups={pendingWithEmpty}
           deleteMode={deleteMode}
           editMode={editMode}
           onToggle={onToggle}
@@ -303,6 +320,7 @@ export default function TodoBoard({
           editCategoryKey={editCategoryKey}
           deleteCategoryKey={deleteCategoryKey}
           onDelete={onDelete}
+          onDeleteCategory={onDeleteCategory}
           onAdd={onAdd}
         />
       ) : null}
@@ -321,6 +339,7 @@ export default function TodoBoard({
             editCategoryKey={editCategoryKey}
             deleteCategoryKey={deleteCategoryKey}
             onDelete={onDelete}
+            onDeleteCategory={onDeleteCategory}
             onAdd={onAdd}
           />
         </>

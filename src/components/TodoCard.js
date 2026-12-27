@@ -17,6 +17,7 @@ export default function TodoCard({
   onEnterEditMode,
   onEnterDeleteMode,
   onDelete,
+  onDeleteCategory,
   onAdd,
 }) {
   const color = colorFor(group.colorKey);
@@ -215,6 +216,20 @@ export default function TodoCard({
           />
         ))}
       </View>
+
+      {group.items.length === 0 && deleteMode && onDeleteCategory ? (
+        <Pressable
+          onPress={() => onDeleteCategory(group)}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${group.category} category`}
+          style={({ pressed }) => [
+            styles.emptyDeleteButton,
+            pressed && styles.emptyDeleteButtonPressed,
+          ]}
+        >
+          <Ionicons name="trash-outline" size={20} color={palette.danger} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -376,6 +391,21 @@ const styles = StyleSheet.create({
   },
   items: {
     gap: 2,
+  },
+  emptyDeleteButton: {
+    alignSelf: 'center',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    marginTop: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.dangerSoft,
+    overflow: 'hidden',
+  },
+  emptyDeleteButtonPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.94 }],
   },
   row: {
     flexDirection: 'row',

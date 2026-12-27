@@ -21,7 +21,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { palette, radius, shadow, spacing } from './src/theme';
+import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
   eventsOn,
@@ -39,6 +39,7 @@ import { useEvents } from './src/hooks/useEvents';
 import { useTodos } from './src/hooks/useTodos';
 import { describeError } from './src/data/eventsRepository';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
+import { readEmptyCategories, writeEmptyCategories } from './src/data/localStore';
 import WeekCalendar from './src/components/WeekCalendar';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
@@ -46,6 +47,7 @@ import { syncNextEventWidget } from './src/widget/syncNextEventWidget';
 import TodoBoard from './src/components/TodoBoard';
 import TodoEditor from './src/components/TodoEditor';
 import TodoQuickAdd from './src/components/TodoQuickAdd';
+import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import ViewToggle from './src/components/ViewToggle';
 import EmptyState from './src/components/EmptyState';
 import IconButton from './src/components/IconButton';
@@ -115,6 +117,9 @@ function AppShell() {
   const [editingEvent, setEditingEvent] = useState(null);
   const [todoEditorOpen, setTodoEditorOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [newCategoryOpen, setNewCategoryOpen] = useState(false);
+  const [emptyCategories, setEmptyCategories] = useState([]);
+  const [emptyCategoriesLoaded, setEmptyCategoriesLoaded] = useState(false);
   const [todoPreset, setTodoPreset] = useState({ category: '', colorKey: undefined });
   const [toast, setToast] = useState('');
   const [showLiveUpdate, setShowLiveUpdate] = useState(false);
@@ -149,9 +154,11 @@ function AppShell() {
   const eventEditorOpenRef = useRef(false);
   const todoEditorOpenRef = useRef(false);
   const quickAddOpenRef = useRef(false);
+  const newCategoryOpenRef = useRef(false);
   eventEditorOpenRef.current = eventEditorOpen;
   todoEditorOpenRef.current = todoEditorOpen;
   quickAddOpenRef.current = quickAddOpen;
+  newCategoryOpenRef.current = newCategoryOpen;
 
   const {
     events,
@@ -174,6 +181,36 @@ function AppShell() {
     removeTodo,
     activate: activateTodos,
   } = useTodos({ lazy: true });
+
+  // Empty category boxes created ahead of their first assignment: loaded
+  // once, persisted on change, and retired as soon as a real assignment
+  // with that category exists (the real box takes its place).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const saved = await readEmptyCategories();
+      if (!cancelled) {
+        setEmptyCategories(saved);
+        setEmptyCategoriesLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!emptyCategoriesLoaded) return;
+    writeEmptyCategories(emptyCategories);
+  }, [emptyCategories, emptyCategoriesLoaded]);
+
+  useEffect(() => {
+    const realKeys = new Set(todos.map((todo) => categoryKey(todo.category)));
+    setEmptyCategories((prev) => {
+      const next = prev.filter((item) => !realKeys.has(item.key));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [todos]);
 
   const showToast = useCallback((message) => {
     setToast(message);
@@ -290,15 +327,6 @@ function AppShell() {
     setEditMode(false);
     setDeleteMode(false);
   }, []);
-
-  const handleTrashFab = useCallback(() => {
-    if (scopedDeleteKey || scopedEditKey) {
-      setScopedDeleteKey(null);
-      setScopedEditKey(null);
-      return;
-    }
-    setDeleteMode((prev) => !prev);
-  }, [scopedDeleteKey, scopedEditKey]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -420,7 +448,7 @@ function AppShell() {
         // while an editor is open so unsaved typing is not lost.
         const tryReload = () => {
           if (cancelled) return;
-          if (eventEditorOpenRef.current || todoEditorOpenRef.current || quickAddOpenRef.current) {
+          if (eventEditorOpenRef.current || todoEditorOpenRef.current || quickAddOpenRef.current || newCategoryOpenRef.current) {
             reloadTimerRef.current = setTimeout(tryReload, 1000);
             return;
           }
@@ -898,8 +926,13 @@ function AppShell() {
         map.set(key, { key, category: todo.category, colorKey: todo.color });
       }
     }
+    for (const item of emptyCategories) {
+      if (!map.has(item.key)) {
+        map.set(item.key, { key: item.key, category: item.category, colorKey: item.colorKey });
+      }
+    }
     return [...map.values()];
-  }, [todos]);
+  }, [todos, emptyCategories]);
 
   const openCreateTodo = useCallback((preset) => {
     if (typeof preset === 'string') {
@@ -955,6 +988,33 @@ function AppShell() {
       }
     },
     [addTodo, editTodo, editingTodo, todoCategories, showToast],
+  );
+
+  const handleCreateCategory = useCallback(
+    (name, colorKey) => {
+      const category = String(name || '').replace(/\s+/g, ' ').trim();
+      if (!category) return 'Give the category a name first.';
+      if (todoCategories.some((item) => item.key === categoryKey(category))) {
+        return 'That category already exists.';
+      }
+      const key = categoryKey(category);
+      setEmptyCategories((prev) => [
+        ...prev,
+        { key, category, colorKey: colorKey || DEFAULT_TODO_COLOR },
+      ]);
+      return true;
+    },
+    [todoCategories],
+  );
+
+  const handleDeleteEmptyCategory = useCallback(
+    (group) => {
+      setEmptyCategories((prev) => prev.filter((item) => item.key !== group.key));
+      setScopedDeleteKey(null);
+      setDeleteMode(false);
+      showToast('Category deleted');
+    },
+    [showToast],
   );
 
   const handleQuickAddTodo = useCallback(
@@ -1548,7 +1608,9 @@ function AppShell() {
                 onGlobalDeleteMode={enableDeleteMode}
                 editCategoryKey={scopedEditKey}
                 deleteCategoryKey={scopedDeleteKey}
+                emptyGroups={emptyCategories}
                 onDelete={handleDeleteTodo}
+                onDeleteCategory={handleDeleteEmptyCategory}
                 onAdd={openCreateTodo}
               />
             )}
@@ -1560,25 +1622,22 @@ function AppShell() {
       {/* ---------- floating buttons ---------- */}
       {activeView === 'todos' ? (
         <Pressable
-          onPress={handleTrashFab}
+          onPress={() => {
+            closeMenu();
+            setNewCategoryOpen(true);
+          }}
           accessibilityRole="button"
-          accessibilityLabel={deleteMode ? 'Exit delete mode' : 'Delete tasks'}
-          accessibilityState={{ selected: deleteMode }}
+          accessibilityLabel="New category"
           style={({ pressed }) => [
-            styles.trashFab,
-            {
-              left: fabInset,
-              bottom: insets.bottom + spacing.xl,
-            },
-            deleteMode && styles.trashFabActive,
+            styles.newCategoryFab,
+            { right: fabInset + 64, bottom: insets.bottom + spacing.xl },
             pressed && styles.fabPressed,
           ]}
         >
-          <Ionicons
-            name="trash-outline"
-            size={24}
-            color={deleteMode ? palette.danger : palette.text}
-          />
+          <View style={styles.categoryIconRow}>
+            <View style={styles.categoryIconSquare} />
+            <View style={styles.categoryIconLine} />
+          </View>
         </Pressable>
       ) : null}
 
@@ -1639,6 +1698,12 @@ function AppShell() {
         categories={todoCategories}
         onClose={() => setQuickAddOpen(false)}
         onAdd={handleQuickAddTodo}
+      />
+
+      <TodoCategoryCreator
+        visible={newCategoryOpen}
+        onClose={() => setNewCategoryOpen(false)}
+        onCreate={handleCreateCategory}
       />
     </View>
   );
@@ -1994,7 +2059,7 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.94 }],
     opacity: 0.92,
   },
-  trashFab: {
+  newCategoryFab: {
     position: 'absolute',
     width: 58,
     height: 58,
@@ -2005,8 +2070,24 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...shadow.card,
   },
-  trashFabActive: {
-    backgroundColor: palette.dangerSoft,
+  categoryIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  categoryIconSquare: {
+    width: 11,
+    height: 11,
+    borderRadius: 3.5,
+    borderWidth: 2.5,
+    borderColor: palette.text,
+  },
+  categoryIconLine: {
+    width: 24,
+    height: 11,
+    borderRadius: 5.5,
+    borderWidth: 2.5,
+    borderColor: palette.text,
   },
   editModeBar: {
     backgroundColor: 'rgba(37, 99, 235, 0.16)',
