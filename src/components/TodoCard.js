@@ -498,57 +498,85 @@ function TodoRow({
     [dragEnabled, todo.id],
   );
 
+  const pressLabel = deleteMode
+    ? `Delete ${todo.title}`
+    : editMode
+      ? `Edit ${todo.title}`
+      : completed
+        ? `Mark ${todo.title} as not done`
+        : `Mark ${todo.title} as done`;
+
+  const titleText = (
+    <Text
+      style={[
+        styles.title,
+        completed && styles.titleCompleted,
+        todo._pending && styles.titlePending,
+      ]}
+    >
+      {todo.title}
+    </Text>
+  );
+
+  // Only the leading circle is pressable in normal mode: pressing
+  // anywhere else inside the box (title, row body) does not check the
+  // task off - you have to tap the empty circle itself. Edit/delete
+  // modes keep their tap-anywhere behaviour via the title pressable.
   return (
-    <Pressable
-      onPress={handlePress}
+    <View
       onLayout={(event) => {
         if (onRowLayout) onRowLayout(todo.id, event.nativeEvent.layout);
       }}
-      accessibilityRole="button"
-      accessibilityLabel={
-        deleteMode
-          ? `Delete ${todo.title}`
-          : editMode
-            ? `Edit ${todo.title}`
-            : completed
-              ? `Mark ${todo.title} as not done`
-              : `Mark ${todo.title} as done`
-      }
-      accessibilityState={{ checked: completed, disabled: Boolean(todo._pending) }}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed, rowStyle]}
+      style={[styles.row, rowStyle]}
     >
-      {deleteMode ? (
-        <View style={styles.deleteCircle}>
-          <Ionicons name="trash-outline" size={13} color={palette.danger} />
-        </View>
-      ) : editMode ? (
-        <View style={styles.editCircle}>
-          <Ionicons name="pencil-outline" size={13} color={palette.text} />
-        </View>
-      ) : (
-        <View
-          style={[
-            styles.checkbox,
-            { borderColor: colorHex },
-            completed && { backgroundColor: colorHex },
-            todo._pending && styles.checkboxPending,
+      <Pressable
+        onPress={handlePress}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={pressLabel}
+        accessibilityState={{ checked: completed, disabled: Boolean(todo._pending) }}
+        style={({ pressed }) => [pressed && styles.rowPressed]}
+      >
+        {deleteMode ? (
+          <View style={styles.deleteCircle}>
+            <Ionicons name="trash-outline" size={13} color={palette.danger} />
+          </View>
+        ) : editMode ? (
+          <View style={styles.editCircle}>
+            <Ionicons name="pencil-outline" size={13} color={palette.text} />
+          </View>
+        ) : (
+          <View
+            style={[
+              styles.checkbox,
+              { borderColor: colorHex },
+              completed && { backgroundColor: colorHex },
+              todo._pending && styles.checkboxPending,
+            ]}
+          >
+            {completed ? (
+              <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+            ) : null}
+          </View>
+        )}
+      </Pressable>
+
+      {deleteMode || editMode ? (
+        <Pressable
+          onPress={handlePress}
+          accessibilityRole="button"
+          accessibilityLabel={pressLabel}
+          accessibilityState={{ checked: completed, disabled: Boolean(todo._pending) }}
+          style={({ pressed }) => [
+            styles.titleButton,
+            pressed && styles.rowPressed,
           ]}
         >
-          {completed ? (
-            <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-          ) : null}
-        </View>
+          {titleText}
+        </Pressable>
+      ) : (
+        titleText
       )}
-
-      <Text
-        style={[
-          styles.title,
-          completed && styles.titleCompleted,
-          todo._pending && styles.titlePending,
-        ]}
-      >
-        {todo.title}
-      </Text>
 
       <View
         {...panResponder.panHandlers}
@@ -565,7 +593,7 @@ function TodoRow({
           <Ionicons name="menu" size={20} color={palette.textFaint} />
         </Animated.View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -680,6 +708,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: palette.text,
+  },
+  titleButton: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
   },
   dragHandle: {
     width: 32,
