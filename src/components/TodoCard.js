@@ -108,18 +108,23 @@ export default function TodoCard({
     const layouts = rowLayoutsRef.current;
     const current = layouts[id];
     if (!current) return fromIndex;
-    const centerY = current.y + dy + current.height / 2;
-    // Bias the comparison in the direction of travel: at the segment
-    // ends the clamped drag lands exactly on the end row's centre, and
-    // that must count as passing it in BOTH directions (down onto the
-    // last row, up onto the first) - otherwise an upward drag to the
-    // top never registers and snaps back to its original spot on release.
-    const biasedCenterY = centerY + (dy > 0 ? 0.5 : dy < 0 ? -0.5 : 0);
+    // Compare the dragged row's LEADING edge with the other rows'
+    // midpoints: its top edge when moving up, its bottom edge when
+    // moving down. (Comparing centres instead breaks whenever rows
+    // have different heights: a tall row dragged up to the clamp -
+    // tops aligned - still has its centre below a short row's centre,
+    // so it could never swap past it and snapped back on release.)
+    const movingUp = dy < 0;
+    const leadingEdge = movingUp
+      ? current.y + dy
+      : current.y + dy + current.height;
     let count = 0;
     for (let i = range.start; i <= range.end; i += 1) {
       if (i === fromIndex) continue;
       const layout = layouts[visibleItems[i].id];
-      if (layout && layout.y + layout.height / 2 <= biasedCenterY) count += 1;
+      if (!layout) continue;
+      const midpoint = layout.y + layout.height / 2;
+      if (movingUp ? midpoint < leadingEdge : midpoint <= leadingEdge) count += 1;
     }
     return range.start + count;
   };
@@ -163,25 +168,29 @@ export default function TodoCard({
     rowLayoutsRef.current[id] = layout;
   }, []);
 
-  const rowStyleForIndex = (todo, index) => {
-    if (!drag) return undefined;
-    if (todo.id === drag.id) {
-      return {
-        transform: [{ translateY: drag.dy }, { scale: 1.02 }],
-        opacity: 0.92,
-        zIndex: 10,
-        elevation: 10,
-      };
-    }
+  const rowStyleForIndex = (todo) => {
+    if (!drag || todo.id !== drag.id) return undefined;
+    return {
+      transform: [{ translateY: drag.dy }, { scale: 1.02 }],
+      opacity: 0.92,
+      zIndex: 10,
+      elevation: 10,
+    };
+  };
+
+  // How far a non-dragged row should slide to open the gap (TodoRow
+  // animates towards this number so rows glide instead of teleporting).
+  const shiftForIndex = (todo, index) => {
+    if (!drag || todo.id === drag.id) return 0;
     const draggedLayout = rowLayoutsRef.current[drag.id];
     const shift = draggedLayout ? draggedLayout.height + 2 : 40; // + gap between rows
     if (drag.toIndex > drag.fromIndex && index > drag.fromIndex && index <= drag.toIndex) {
-      return { transform: [{ translateY: -shift }] };
+      return -shift;
     }
     if (drag.toIndex < drag.fromIndex && index >= drag.toIndex && index < drag.fromIndex) {
-      return { transform: [{ translateY: shift }] };
+      return shift;
     }
-    return undefined;
+    return 0;
   };
 
   const handleEnterEdit = () => {
@@ -340,7 +349,9 @@ export default function TodoCard({
             onEdit={onEdit}
             onDelete={onDelete}
             dragEnabled={!deleteMode && !editMode && Boolean(onReorderTodos)}
-            rowStyle={rowStyleForIndex(todo, index)}
+            rowStyle={rowStyleForIndex(todo)}
+            shiftY={shiftForIndex(todo, index)}
+            dragActive={Boolean(drag)}
             onRowLayout={handleRowLayout}
             onDragStart={handleDragStart}
             onDragMove={handleDragMove}
@@ -398,6 +409,8 @@ function TodoRow({
   onDelete,
   dragEnabled = false,
   rowStyle,
+  shiftY = 0,
+  dragActive = false,
   onRowLayout,
   onDragStart,
   onDragMove,
@@ -462,6 +475,26 @@ function TodoRow({
     inputRange: [0, 1],
     outputRange: [1, 0.7],
   });
+
+  // Slide smoothly towards the shift target while a drag is live
+  // (rows gliding out of the way instead of jumping); snap back to
+  // zero when the drag ends, since the committed order has already
+  // placed every row in its final slot by then.
+  const shiftAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!dragActive) {
+      shiftAnim.setValue(0);
+      return undefined;
+    }
+    const animation = Animated.timing(shiftAnim, {
+      toValue: shiftY,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [shiftY, dragActive, shiftAnim]);
 
   const endGrab = (gesture) => {
     animateHandle(0);
@@ -529,11 +562,15 @@ function TodoRow({
   // task off - you have to tap the empty circle itself. Edit/delete
   // modes keep their tap-anywhere behaviour via the title pressable.
   return (
-    <View
+    <Animated.View
       onLayout={(event) => {
         if (onRowLayout) onRowLayout(todo.id, event.nativeEvent.layout);
       }}
-      style={[styles.row, rowStyle]}
+      style={[
+        styles.row,
+        rowStyle,
+        !rowStyle && { transform: [{ translateY: shiftAnim }] },
+      ]}
     >
       <Pressable
         onPress={handlePress}
@@ -599,7 +636,7 @@ function TodoRow({
           <Ionicons name="menu" size={20} color={palette.textFaint} />
         </Animated.View>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
