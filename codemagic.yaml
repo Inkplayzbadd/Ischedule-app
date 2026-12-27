@@ -18,13 +18,17 @@ workflows:
         script: |
           npx expo prebuild --platform ios
 
+      - name: Install pods
+        script: |
+          cd ios && pod install
+
       - name: Build unsigned archive and export IPA
         script: |
           set -euo pipefail
           SCHEME="Schedule"
           echo "Scheme: $SCHEME"
           mkdir -p build
-          xcodebuild archive -project ios/Schedule.xcodeproj -scheme Schedule -configuration Release -archivePath build/.xcarchive CODE_SIGNING_ALLOWED=NO
+          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/.xcarchive CODE_SIGNING_ALLOWED=NO
           cat > build/ExportOptions.plist <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
