@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colorFor, palette, radius, spacing } from '../theme';
 
@@ -19,6 +19,7 @@ export default function TodoCard({
   onDelete,
   onDeleteCategory,
   onAdd,
+  onReorderTodos,
 }) {
   const color = colorFor(group.colorKey);
 
@@ -68,6 +69,114 @@ export default function TodoCard({
       ? group.items
       : group.items.slice(0, collapsedLimit);
   const hasMore = !editMode && !deleteMode && group.items.length > collapsedLimit;
+
+  // --- Drag-to-reorder via the hamburger handle at the end of each row ---
+  // Grabbing a handle lifts its row so it can slide up/down among the
+  // other rows of the same completion segment inside this box; dropping
+  // commits the new order. Checked rows stay below unchecked ones, so
+  // checking still pushes a row to the bottom of this same container.
+  const [drag, setDrag] = useState(null); // { id, dy, fromIndex, toIndex }
+  const rowLayoutsRef = useRef({}); // todo id -> layout within the items list
+
+  const getSegmentRange = (items, index) => {
+    const completed = Boolean(items[index] && items[index].completed);
+    let start = index;
+    while (start > 0 && Boolean(items[start - 1].completed) === completed) start -= 1;
+    let end = index;
+    while (end < items.length - 1 && Boolean(items[end + 1].completed) === completed) end += 1;
+    return { start, end };
+  };
+
+  const clampDragDy = (id, fromIndex, range, dy) => {
+    const layouts = rowLayoutsRef.current;
+    const current = layouts[id];
+    const first = visibleItems[range.start];
+    const last = visibleItems[range.end];
+    if (!current || !first || !last) return dy;
+    let minDy = dy;
+    let maxDy = dy;
+    const firstLayout = layouts[first.id];
+    const lastLayout = layouts[last.id];
+    if (firstLayout) minDy = firstLayout.y - current.y;
+    if (lastLayout) {
+      maxDy = lastLayout.y + lastLayout.height - (current.y + current.height);
+    }
+    return Math.max(minDy, Math.min(maxDy, dy));
+  };
+
+  const dragTargetIndex = (id, fromIndex, range, dy) => {
+    const layouts = rowLayoutsRef.current;
+    const current = layouts[id];
+    if (!current) return fromIndex;
+    const centerY = current.y + dy + current.height / 2;
+    let count = 0;
+    for (let i = range.start; i <= range.end; i += 1) {
+      if (i === fromIndex) continue;
+      const layout = layouts[visibleItems[i].id];
+      if (layout && layout.y + layout.height / 2 <= centerY) count += 1;
+    }
+    return range.start + count;
+  };
+
+  const handleDragStart = (id) => {
+    const fromIndex = visibleItems.findIndex((todo) => todo.id === id);
+    if (fromIndex < 0) return;
+    setDrag({ id, dy: 0, fromIndex, toIndex: fromIndex });
+  };
+
+  const handleDragMove = (id, dy) => {
+    setDrag((prev) => {
+      if (!prev || prev.id !== id) return prev;
+      const range = getSegmentRange(visibleItems, prev.fromIndex);
+      const clampedDy = clampDragDy(id, prev.fromIndex, range, dy);
+      const toIndex = dragTargetIndex(id, prev.fromIndex, range, clampedDy);
+      if (clampedDy === prev.dy && toIndex === prev.toIndex) return prev;
+      return { ...prev, dy: clampedDy, toIndex };
+    });
+  };
+
+  const handleDragEnd = (id, dy) => {
+    const current = drag;
+    setDrag(null);
+    if (!current || current.id !== id || !onReorderTodos) return;
+    const fromIndex = current.fromIndex;
+    if (fromIndex < 0 || fromIndex >= visibleItems.length) return;
+    const range = getSegmentRange(visibleItems, fromIndex);
+    const clampedDy = clampDragDy(id, fromIndex, range, dy);
+    const toIndex = dragTargetIndex(id, fromIndex, range, clampedDy);
+    if (toIndex === fromIndex) return;
+    // Visible rows are a prefix of the full group when collapsed, so
+    // visible indices map straight onto full-group indices.
+    const nextFullIds = group.items.map((todo) => todo.id);
+    const [movedId] = nextFullIds.splice(fromIndex, 1);
+    nextFullIds.splice(toIndex, 0, movedId);
+    onReorderTodos(group.key, nextFullIds);
+  };
+
+  const handleRowLayout = useCallback((id, layout) => {
+    rowLayoutsRef.current[id] = layout;
+  }, []);
+
+  const rowStyleForIndex = (todo, index) => {
+    if (!drag) return undefined;
+    if (todo.id === drag.id) {
+      return {
+        transform: [{ translateY: drag.dy }, { scale: 1.02 }],
+        opacity: 0.92,
+        zIndex: 10,
+        elevation: 10,
+      };
+    }
+    const draggedLayout = rowLayoutsRef.current[drag.id];
+    const shift = draggedLayout ? draggedLayout.height + 2 : 40; // + gap between rows
+    if (drag.toIndex > drag.fromIndex && index > drag.fromIndex && index <= drag.toIndex) {
+      return { transform: [{ translateY: -shift }] };
+    }
+    if (drag.toIndex < drag.fromIndex && index >= drag.toIndex && index < drag.fromIndex) {
+      return { transform: [{ translateY: shift }] };
+    }
+    return undefined;
+  };
 
   const handleEnterEdit = () => {
     setActionsOpen(false);
@@ -214,7 +323,7 @@ export default function TodoCard({
       ) : null}
 
       <View style={styles.items}>
-        {visibleItems.map((todo) => (
+        {visibleItems.map((todo, index) => (
           <TodoRow
             key={todo.id}
             todo={todo}
@@ -224,6 +333,12 @@ export default function TodoCard({
             onToggle={onToggle}
             onEdit={onEdit}
             onDelete={onDelete}
+            dragEnabled={!deleteMode && !editMode && Boolean(onReorderTodos)}
+            rowStyle={rowStyleForIndex(todo, index)}
+            onRowLayout={handleRowLayout}
+            onDragStart={handleDragStart}
+            onDragMove={handleDragMove}
+            onDragEnd={handleDragEnd}
           />
         ))}
       </View>
@@ -267,10 +382,46 @@ export default function TodoCard({
   );
 }
 
-function TodoRow({ todo, colorHex, deleteMode, editMode = false, onToggle, onEdit, onDelete }) {
+function TodoRow({
+  todo,
+  colorHex,
+  deleteMode,
+  editMode = false,
+  onToggle,
+  onEdit,
+  onDelete,
+  dragEnabled = false,
+  rowStyle,
+  onRowLayout,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+}) {
   const completed = Boolean(todo.completed);
 
+  // A press that started on the drag handle must never toggle/edit/delete
+  // the row: grabbing the handle sets this flag, and the row's own press
+  // handler below ignores (and clears) it. Cleared on a short timer after
+  // release in case the row press never fires at all (native responder
+  // claim), so the next genuine tap still works.
+  const grabbedRef = useRef(false);
+  const releaseTimerRef = useRef(null);
+  useEffect(
+    () => () => {
+      if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current);
+    },
+    [],
+  );
+
   const handlePress = () => {
+    if (grabbedRef.current) {
+      grabbedRef.current = false;
+      if (releaseTimerRef.current) {
+        clearTimeout(releaseTimerRef.current);
+        releaseTimerRef.current = null;
+      }
+      return;
+    }
     if (deleteMode) {
       onDelete(todo);
     } else if (editMode) {
@@ -280,55 +431,169 @@ function TodoRow({ todo, colorHex, deleteMode, editMode = false, onToggle, onEdi
     }
   };
 
-  return (
-    <Pressable
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={
-        deleteMode
-          ? `Delete ${todo.title}`
-          : editMode
-            ? `Edit ${todo.title}`
-            : completed
-              ? `Mark ${todo.title} as not done`
-              : `Mark ${todo.title} as done`
-      }
-      accessibilityState={{ checked: completed, disabled: Boolean(todo._pending) }}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+  // Grab feedback on the hamburger handle: it expands slightly and goes
+  // slightly translucent while held. The callbacks live in a ref that is
+  // refreshed every render so the once-created PanResponder always calls
+  // the latest drag handlers.
+  const handleAnim = useRef(new Animated.Value(0)).current;
+  const dragCallbacksRef = useRef({});
+  useEffect(() => {
+    dragCallbacksRef.current = { onDragStart, onDragMove, onDragEnd };
+  });
+  const animateHandle = (toValue) => {
+    Animated.timing(handleAnim, {
+      toValue,
+      duration: 150,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  };
+  const handleScale = handleAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.18],
+  });
+  const handleOpacity = handleAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.7],
+  });
+
+  const endGrab = (gesture) => {
+    animateHandle(0);
+    dragCallbacksRef.current.onDragEnd?.(todo.id, gesture.dy);
+    if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current);
+    releaseTimerRef.current = setTimeout(() => {
+      grabbedRef.current = false;
+      releaseTimerRef.current = null;
+    }, 120);
+  };
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => dragEnabled,
+        onStartShouldSetPanResponderCapture: () => dragEnabled,
+        onMoveShouldSetPanResponder: () => dragEnabled,
+        onMoveShouldSetPanResponderCapture: () => dragEnabled,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (_event, gesture) => {
+          grabbedRef.current = true;
+          if (releaseTimerRef.current) {
+            clearTimeout(releaseTimerRef.current);
+            releaseTimerRef.current = null;
+          }
+          animateHandle(1);
+          dragCallbacksRef.current.onDragStart?.(todo.id);
+        },
+        onPanResponderMove: (_event, gesture) => {
+          dragCallbacksRef.current.onDragMove?.(todo.id, gesture.dy);
+        },
+        onPanResponderRelease: (event, gesture) => {
+          endGrab(gesture);
+        },
+        onPanResponderTerminate: (event, gesture) => {
+          endGrab(gesture);
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dragEnabled, todo.id],
+  );
+
+  const pressLabel = deleteMode
+    ? `Delete ${todo.title}`
+    : editMode
+      ? `Edit ${todo.title}`
+      : completed
+        ? `Mark ${todo.title} as not done`
+        : `Mark ${todo.title} as done`;
+
+  const titleText = (
+    <Text
+      style={[
+        styles.title,
+        completed && styles.titleCompleted,
+        todo._pending && styles.titlePending,
+      ]}
     >
-      {deleteMode ? (
-        <View style={styles.deleteCircle}>
-          <Ionicons name="trash-outline" size={13} color={palette.danger} />
-        </View>
-      ) : editMode ? (
-        <View style={styles.editCircle}>
-          <Ionicons name="pencil-outline" size={13} color={palette.text} />
-        </View>
-      ) : (
-        <View
-          style={[
-            styles.checkbox,
-            { borderColor: colorHex },
-            completed && { backgroundColor: colorHex },
-            todo._pending && styles.checkboxPending,
+      {todo.title}
+    </Text>
+  );
+
+  // Only the leading circle is pressable in normal mode: pressing
+  // anywhere else inside the box (title, row body) does not check the
+  // task off - you have to tap the empty circle itself. Edit/delete
+  // modes keep their tap-anywhere behaviour via the title pressable.
+  return (
+    <View
+      onLayout={(event) => {
+        if (onRowLayout) onRowLayout(todo.id, event.nativeEvent.layout);
+      }}
+      style={[styles.row, rowStyle]}
+    >
+      <Pressable
+        onPress={handlePress}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={pressLabel}
+        accessibilityState={{ checked: completed, disabled: Boolean(todo._pending) }}
+        style={({ pressed }) => [pressed && styles.rowPressed]}
+      >
+        {deleteMode ? (
+          <View style={styles.deleteCircle}>
+            <Ionicons name="trash-outline" size={13} color={palette.danger} />
+          </View>
+        ) : editMode ? (
+          <View style={styles.editCircle}>
+            <Ionicons name="pencil-outline" size={13} color={palette.text} />
+          </View>
+        ) : (
+          <View
+            style={[
+              styles.checkbox,
+              { borderColor: colorHex },
+              completed && { backgroundColor: colorHex },
+              todo._pending && styles.checkboxPending,
+            ]}
+          >
+            {completed ? (
+              <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+            ) : null}
+          </View>
+        )}
+      </Pressable>
+
+      {deleteMode || editMode ? (
+        <Pressable
+          onPress={handlePress}
+          accessibilityRole="button"
+          accessibilityLabel={pressLabel}
+          accessibilityState={{ checked: completed, disabled: Boolean(todo._pending) }}
+          style={({ pressed }) => [
+            styles.titleButton,
+            pressed && styles.rowPressed,
           ]}
         >
-          {completed ? (
-            <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-          ) : null}
-        </View>
+          {titleText}
+        </Pressable>
+      ) : (
+        titleText
       )}
 
-      <Text
-        style={[
-          styles.title,
-          completed && styles.titleCompleted,
-          todo._pending && styles.titlePending,
-        ]}
+      <View
+        {...panResponder.panHandlers}
+        style={styles.dragHandle}
+        accessibilityRole="button"
+        accessibilityLabel={`Drag to reorder ${todo.title}`}
       >
-        {todo.title}
-      </Text>
-    </Pressable>
+        <Animated.View
+          style={{
+            opacity: handleOpacity,
+            transform: [{ scale: handleScale }],
+          }}
+        >
+          <Ionicons name="menu" size={20} color={palette.textFaint} />
+        </Animated.View>
+      </View>
+    </View>
   );
 }
 
@@ -443,6 +708,17 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: palette.text,
+  },
+  titleButton: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+  },
+  dragHandle: {
+    width: 32,
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyDeleteButton: {
     alignSelf: 'center',

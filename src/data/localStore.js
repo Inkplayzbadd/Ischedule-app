@@ -4,6 +4,7 @@ const KEY = '@ischedule/events/v1';
 const TODO_KEY = '@ischedule/todos/v1';
 const EMPTY_CATEGORY_KEY = '@ischedule/emptyCategories/v1';
 const SETTINGS_KEY = '@ischedule/settings/v1';
+const TODO_ORDER_KEY = '@ischedule/todoOrder/v1';
 
 /**
  * Local mirror of the schedule. Used when Supabase is not configured and as an
@@ -85,6 +86,44 @@ export async function readEmptyCategories() {
 export async function writeEmptyCategories(categories) {
   try {
     await AsyncStorage.setItem(EMPTY_CATEGORY_KEY, JSON.stringify(categories));
+  } catch (e) {
+    // Cache writes are best-effort; never let them break a mutation.
+  }
+}
+
+/**
+ * Manual per-category task order, from dragging tasks with their row
+ * hamburger handles: { [categoryKey]: [todoId, ...] } in display order.
+ * Ids not listed keep their natural order after the listed ones.
+ */
+export async function readTodoOrder() {
+  try {
+    const raw = await AsyncStorage.getItem(TODO_ORDER_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const order = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!Array.isArray(value)) continue;
+      const ids = [];
+      const seen = new Set();
+      for (const id of value) {
+        const sid = String(id);
+        if (!sid || seen.has(sid)) continue;
+        seen.add(sid);
+        ids.push(sid);
+      }
+      if (ids.length > 0) order[String(key)] = ids;
+    }
+    return order;
+  } catch (e) {
+    return {};
+  }
+}
+
+export async function writeTodoOrder(order) {
+  try {
+    await AsyncStorage.setItem(TODO_ORDER_KEY, JSON.stringify(order || {}));
   } catch (e) {
     // Cache writes are best-effort; never let them break a mutation.
   }
