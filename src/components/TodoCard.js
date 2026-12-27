@@ -75,8 +75,8 @@ export default function TodoCard({
   // other rows of the same completion segment inside this box; dropping
   // commits the new order. Checked rows stay below unchecked ones, so
   // checking still pushes a row to the bottom of this same container.
-  const [drag, setDrag] = useState(null); // { id, dy, fromIndex, toIndex }
-  const rowLayoutsRef = useRef({}); // todo id -> layout within the items list
+  const [drag, setDrag] = useState(null); // { id, dy, fromIndex, toIndex, layouts }
+  const rowLayoutsRef = useRef({}); // todo id -> last measured layout (height source)
 
   const getSegmentRange = (items, index) => {
     const completed = Boolean(items[index] && items[index].completed);
@@ -87,8 +87,26 @@ export default function TodoCard({
     return { start, end };
   };
 
-  const clampDragDy = (id, fromIndex, range, dy) => {
-    const layouts = rowLayoutsRef.current;
+  // Rebuild every row's slot fresh from the CURRENT visible order and
+  // the measured row heights. Cached onLayout positions can go stale
+  // after a swap (a row that moved still reports its old slot), which
+  // made the drag math treat the original first row as still being in
+  // the first slot after the 2nd row was moved up into it. Deriving
+  // slots from order + heights at drag start cannot go stale.
+  const ITEM_GAP = 2; // matches styles.items gap
+  const snapshotLayouts = (items) => {
+    const layouts = {};
+    let y = 0;
+    for (const item of items) {
+      const measured = rowLayoutsRef.current[item.id];
+      const height = measured && measured.height > 0 ? measured.height : 38;
+      layouts[item.id] = { y, height };
+      y += height + ITEM_GAP;
+    }
+    return layouts;
+  };
+
+  const clampDragDy = (id, range, dy, layouts) => {
     const current = layouts[id];
     const first = visibleItems[range.start];
     const last = visibleItems[range.end];
@@ -104,8 +122,7 @@ export default function TodoCard({
     return Math.max(minDy, Math.min(maxDy, dy));
   };
 
-  const dragTargetIndex = (id, fromIndex, range, dy) => {
-    const layouts = rowLayoutsRef.current;
+  const dragTargetIndex = (id, fromIndex, range, dy, layouts) => {
     const current = layouts[id];
     if (!current) return fromIndex;
     // Compare the dragged row's LEADING edge with the other rows'
@@ -132,15 +149,22 @@ export default function TodoCard({
   const handleDragStart = (id) => {
     const fromIndex = visibleItems.findIndex((todo) => todo.id === id);
     if (fromIndex < 0) return;
-    setDrag({ id, dy: 0, fromIndex, toIndex: fromIndex });
+    setDrag({
+      id,
+      dy: 0,
+      fromIndex,
+      toIndex: fromIndex,
+      layouts: snapshotLayouts(visibleItems),
+    });
   };
 
   const handleDragMove = (id, dy) => {
     setDrag((prev) => {
       if (!prev || prev.id !== id) return prev;
       const range = getSegmentRange(visibleItems, prev.fromIndex);
-      const clampedDy = clampDragDy(id, prev.fromIndex, range, dy);
-      const toIndex = dragTargetIndex(id, prev.fromIndex, range, clampedDy);
+      const layouts = prev.layouts || snapshotLayouts(visibleItems);
+      const clampedDy = clampDragDy(id, range, dy, layouts);
+      const toIndex = dragTargetIndex(id, prev.fromIndex, range, clampedDy, layouts);
       if (clampedDy === prev.dy && toIndex === prev.toIndex) return prev;
       return { ...prev, dy: clampedDy, toIndex };
     });
@@ -153,8 +177,9 @@ export default function TodoCard({
     const fromIndex = current.fromIndex;
     if (fromIndex < 0 || fromIndex >= visibleItems.length) return;
     const range = getSegmentRange(visibleItems, fromIndex);
-    const clampedDy = clampDragDy(id, fromIndex, range, dy);
-    const toIndex = dragTargetIndex(id, fromIndex, range, clampedDy);
+    const layouts = current.layouts || snapshotLayouts(visibleItems);
+    const clampedDy = clampDragDy(id, range, dy, layouts);
+    const toIndex = dragTargetIndex(id, fromIndex, range, clampedDy, layouts);
     if (toIndex === fromIndex) return;
     // Visible rows are a prefix of the full group when collapsed, so
     // visible indices map straight onto full-group indices.
@@ -182,7 +207,8 @@ export default function TodoCard({
   // animates towards this number so rows glide instead of teleporting).
   const shiftForIndex = (todo, index) => {
     if (!drag || todo.id === drag.id) return 0;
-    const draggedLayout = rowLayoutsRef.current[drag.id];
+    const draggedLayout =
+      (drag.layouts && drag.layouts[drag.id]) || rowLayoutsRef.current[drag.id];
     const shift = draggedLayout ? draggedLayout.height + 2 : 40; // + gap between rows
     if (drag.toIndex > drag.fromIndex && index > drag.fromIndex && index <= drag.toIndex) {
       return -shift;
