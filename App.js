@@ -1645,11 +1645,6 @@ function AppShell() {
                 title={
                   normalizedSearch ? 'No matching events' : 'Nothing scheduled'
                 }
-                message={
-                  normalizedSearch
-                    ? 'Try a different search to see more of this day.'
-                    : 'Tap the plus button below to add an event for this day.'
-                }
               />
             ) : (
               <View style={styles.list}>
@@ -1691,9 +1686,6 @@ function AppShell() {
                   size={16}
                   color={palette.accentText}
                 />
-                <Text style={styles.deleteModeText}>
-                  Edit mode — tap an assignment to edit it.
-                </Text>
                 <Pressable
                   onPress={() => {
                     setEditMode(false);
@@ -1718,9 +1710,6 @@ function AppShell() {
                   size={16}
                   color={palette.danger}
                 />
-                <Text style={styles.deleteModeText}>
-                  Delete mode — tap a task to remove it.
-                </Text>
                 <Pressable
                   onPress={() => {
                     setDeleteMode(false);

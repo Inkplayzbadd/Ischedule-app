@@ -128,12 +128,7 @@ export default function TodoEditor({
             </View>
 
             <View style={styles.header}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.heading}>{isEditing ? 'Edit assignment' : 'New assignment'}</Text>
-                <Text style={styles.subheading}>
-                  {isEditing ? 'Update it, then save your changes.' : 'Group it, colour it, then check it off when it’s done.'}
-                </Text>
-              </View>
+              <View style={{ flex: 1 }} />
               <Pressable
                 onPress={onClose}
                 hitSlop={10}
@@ -161,8 +156,6 @@ export default function TodoEditor({
                   setTitle(text);
                   if (error) setError('');
                 }}
-                placeholder="Buy milk, finish slides, call the dentist…"
-                placeholderTextColor={palette.textFaint}
                 style={[styles.input, error ? styles.inputError : null]}
                 returnKeyType="done"
                 onSubmitEditing={handleSave}
@@ -303,17 +296,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
     marginBottom: spacing.md,
-  },
-  heading: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: palette.text,
-    letterSpacing: -0.3,
-  },
-  subheading: {
-    fontSize: 13,
-    color: palette.textDim,
-    marginTop: 2,
   },
   iconButton: {
     width: 36,
