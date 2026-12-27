@@ -245,7 +245,7 @@ export default function TodoCard({
           <Ionicons
             name={expanded ? 'chevron-up' : 'chevron-down'}
             size={16}
-            color="#000000"
+            color={palette.text}
           />
         </Pressable>
       ) : null}
@@ -430,14 +430,11 @@ const styles = StyleSheet.create({
   showMoreButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    alignSelf: 'flex-start',
     gap: 4,
-    height: 36,
     marginTop: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.pill,
-    backgroundColor: '#FFFFFF',
-    overflow: 'hidden',
+    paddingVertical: 6,
+    paddingRight: spacing.sm,
   },
   showMoreButtonPressed: {
     opacity: 0.85,
@@ -445,7 +442,7 @@ const styles = StyleSheet.create({
   showMoreText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#000000',
+    color: palette.text,
   },
   emptyDeleteButton: {
     alignSelf: 'center',
