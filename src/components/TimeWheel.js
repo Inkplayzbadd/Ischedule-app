@@ -309,7 +309,7 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
  * Props mirror the old horizontal slider: label, value (minutes from
  * midnight), onChange(minutes).
  */
-export default function TimeWheel({ label, value, onChange }) {
+export function TimeWheelFields({ value, onChange }) {
   const hour24 = Math.floor(value / 60);
   const minute = value % 60;
   const isPM = hour24 >= 12;
@@ -331,11 +331,6 @@ export default function TimeWheel({ label, value, onChange }) {
   };
 
   return (
-    <View style={styles.wrap}>
-      <View style={styles.header}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={styles.value}>{formatMinutes(value)}</Text>
-      </View>
       <View style={styles.wheels}>
         <WheelColumn
           items={HOUR_ITEMS}
@@ -356,6 +351,17 @@ export default function TimeWheel({ label, value, onChange }) {
           style={styles.periodColumn}
         />
       </View>
+  );
+}
+
+export default function TimeWheel({ label, value, onChange }) {
+  return (
+    <View style={styles.wrap}>
+      <View style={styles.header}>
+        <Text style={styles.label}>{label}</Text>
+        <Text style={styles.value}>{formatMinutes(value)}</Text>
+      </View>
+      <TimeWheelFields value={value} onChange={onChange} />
     </View>
   );
 }
