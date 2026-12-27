@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
+import HsvColorPicker from './HsvColorPicker';
 import { DEFAULT_TODO_COLOR, EVENT_COLORS, palette, radius, spacing } from '../theme';
 
 /**
@@ -141,6 +142,10 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
               })}
             </ScrollView>
 
+            <View style={styles.hsvWrap}>
+              <HsvColorPicker value={color} onChange={setColor} squareHeight={144} />
+            </View>
+
             <View style={styles.inputRow}>
               <TextInput
                 value={name}
@@ -251,6 +256,9 @@ const styles = StyleSheet.create({
   dotPressed: {
     opacity: 0.8,
     transform: [{ scale: 0.92 }],
+  },
+  hsvWrap: {
+    marginBottom: spacing.md,
   },
   inputRow: {
     flexDirection: 'row',
