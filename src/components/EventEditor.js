@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { DEFAULT_EVENT_COLOR, palette, radius, spacing } from '../theme';
 import {
   formatDayHeading,
+  formatMinutes,
   formatTimeRange,
   timeToMinutes,
   todayISO,
@@ -25,7 +26,8 @@ import { readTimePresets, writeTimePresets } from '../data/localStore';
 import ColorPicker from './ColorPicker';
 import QuickTimeToggle from './QuickTimeToggle';
 import MonthCalendar from './MonthCalendar';
-import TimeWheel from './TimeWheel';
+import { TimeWheelFields } from './TimeWheel';
+import AccordionRow from './AccordionRow';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 
 const DEFAULT_QUICK_TIMES = [
@@ -79,6 +81,8 @@ export default function EventEditor({
   // Preset currently being edited via the sliders (null = sliders edit
   // the event's own times). Entered via the pencil beside the big time.
   const [editingPresetIndex, setEditingPresetIndex] = useState(null);
+  // Accordion: only one of Starts/Ends is expanded at a time.
+  const [openTimeSection, setOpenTimeSection] = useState('start');
   const [color, setColor] = useState(DEFAULT_EVENT_COLOR);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
@@ -105,6 +109,7 @@ export default function EventEditor({
     setStartMin(initial?.start ? timeToMinutes(initial.start) : 9 * 60);
     setEndMin(initial?.end ? timeToMinutes(initial.end) : 10 * 60);
     setEditingPresetIndex(null);
+    setOpenTimeSection('start');
     setColor(initial?.color || DEFAULT_EVENT_COLOR);
     setNotes(initial?.notes || '');
     setError('');
@@ -172,6 +177,10 @@ export default function EventEditor({
       (preset) => startMin === preset.start && endMin === preset.end,
     );
     setEditingPresetIndex(match >= 0 ? match : 0);
+  };
+
+  const toggleTimeSection = (section) => {
+    setOpenTimeSection((prev) => (prev === section ? null : section));
   };
 
   const handleSelectPreset = (preset) => {
@@ -317,16 +326,30 @@ export default function EventEditor({
               </Text>
 
               <Text style={styles.label}>Time</Text>
-              <TimeWheel
-                label="Starts"
-                value={sliderStart}
-                onChange={handleSliderStart}
-              />
-              <TimeWheel
-                label="Ends"
-                value={sliderEnd}
-                onChange={handleSliderEnd}
-              />
+              <View style={styles.timeAccordion}>
+                <AccordionRow
+                  title="Starts"
+                  valueLabel={formatMinutes(sliderStart)}
+                  open={openTimeSection === 'start'}
+                  onToggle={() => toggleTimeSection('start')}
+                >
+                  <TimeWheelFields
+                    value={sliderStart}
+                    onChange={handleSliderStart}
+                  />
+                </AccordionRow>
+                <AccordionRow
+                  title="Ends"
+                  valueLabel={formatMinutes(sliderEnd)}
+                  open={openTimeSection === 'end'}
+                  onToggle={() => toggleTimeSection('end')}
+                >
+                  <TimeWheelFields
+                    value={sliderEnd}
+                    onChange={handleSliderEnd}
+                  />
+                </AccordionRow>
+              </View>
 
               <QuickTimeToggle
                 options={presets}
@@ -577,6 +600,9 @@ const styles = StyleSheet.create({
   notesInput: {
     minHeight: 72,
     textAlignVertical: 'top',
+  },
+  timeAccordion: {
+    gap: spacing.md,
   },
   fieldHint: {
     fontSize: 11,

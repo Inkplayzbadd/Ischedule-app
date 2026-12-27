@@ -88,7 +88,7 @@ function buildScheduleShareText(weekStart, events) {
 }
 
 function buildAssignmentsOverviewShareText(groups) {
-  const lines = ['Assignments'];
+  const lines = ["Ink's list"];
   for (const group of groups) {
     lines.push('', String(group.category || '').toUpperCase());
     for (const todo of group.items) {
@@ -1345,7 +1345,7 @@ function AppShell() {
       return;
     }
     await shareTextNative(
-      'Assignments',
+      "Ink's list",
       buildAssignmentsOverviewShareText(overviewGroups),
     );
   }, [overviewGroups, shareTextNative, showToast]);

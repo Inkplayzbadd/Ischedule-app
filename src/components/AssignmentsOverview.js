@@ -160,7 +160,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
         ]}
       >
         <View {...dragHandlers} style={styles.header}>
-          <Text style={styles.heading}>Assignments</Text>
+          <Text style={styles.heading}>Ink's list</Text>
           <Pressable
             onPress={handleClose}
             hitSlop={10}
@@ -175,14 +175,6 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
           </Pressable>
         </View>
 
-        <Text style={styles.subheading}>
-          {totalOpen > 0
-            ? `${totalOpen} open across ${groups.length} ${
-                groups.length === 1 ? 'category' : 'categories'
-              } · checked-off items excluded`
-            : 'Nothing open right now'}
-        </Text>
-
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
@@ -195,10 +187,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
                 size={44}
                 color={palette.textFaint}
               />
-              <Text style={styles.emptyTitle}>Everything's checked off</Text>
-              <Text style={styles.emptyText}>
-                No open assignments to show.
-              </Text>
+              <Text style={styles.emptyTitle}>All checked off</Text>
             </View>
           ) : (
             groups.map((group) => {
@@ -209,9 +198,6 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
                     <View style={[styles.dot, { backgroundColor: hex }]} />
                     <Text style={styles.cardTitle} numberOfLines={1}>
                       {group.category}
-                    </Text>
-                    <Text style={styles.count}>
-                      {group.items.length} open
                     </Text>
                   </View>
                   {group.items.map((todo) => (
@@ -282,12 +268,6 @@ const styles = StyleSheet.create({
   closeButtonPressed: {
     backgroundColor: palette.glassStrong,
   },
-  subheading: {
-    fontSize: 13,
-    color: palette.textDim,
-    marginTop: 2,
-    marginBottom: spacing.lg,
-  },
   scroll: {
     flex: 1,
   },
@@ -322,11 +302,6 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     color: palette.text,
   },
-  count: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: palette.textFaint,
-  },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -357,10 +332,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.text,
     marginTop: spacing.sm,
-  },
-  emptyText: {
-    fontSize: 13,
-    color: palette.textDim,
   },
   shareButton: {
     flexDirection: 'row',
