@@ -3,6 +3,7 @@ import {
   activeBackend,
   createEvent,
   deleteEvent,
+  deleteEvents,
   listEvents,
   sanitizeEvent,
   updateEvent,
@@ -26,13 +27,15 @@ export function useEvents() {
   const [notice, setNotice] = useState('');
   const [lastSync, setLastSync] = useState(null);
   const mounted = useRef(true);
+  const eventsRef = useRef([]);
 
   useEffect(() => {
     mounted.current = true;
+    eventsRef.current = events;
     return () => {
       mounted.current = false;
     };
-  }, []);
+  }, [events]);
 
   const refresh = useCallback(async (options) => {
     try {
@@ -144,6 +147,38 @@ export function useEvents() {
     }
   }, []);
 
+  // Delete an event together with every copy of its group: copies
+  // created in one multi-date save share a groupId. Older copies made
+  // before groupIds existed are matched by their identical template
+  // (title, times, colour, notes), which is exactly how a group of
+  // copies is created.
+  const removeEventGroup = useCallback(async (event) => {
+    const fingerprint = (e) =>
+      [e.title || '', e.start || '', e.end || '', e.color || '', e.notes || ''].join(
+        '\u0000',
+      );
+    const targetPrint = fingerprint(event);
+    const removed = eventsRef.current.filter((e) => {
+      if (String(e.id) === String(event.id)) return true;
+      if (event.groupId && e.groupId) {
+        return String(e.groupId) === String(event.groupId);
+      }
+      return fingerprint(e) === targetPrint;
+    });
+    const removedIds = new Set(removed.map((e) => String(e.id)));
+    setEvents((prev) => prev.filter((e) => !removedIds.has(String(e.id))));
+
+    try {
+      await deleteEvents(removed.map((e) => e.id));
+      if (!mounted.current) return;
+      setLastSync(new Date());
+    } catch (error) {
+      if (!mounted.current) throw error;
+      setEvents((prev) => sortEvents([...prev, ...removed]));
+      throw error;
+    }
+  }, []);
+
   const byDate = useMemo(() => {
     const map = {};
     for (const event of events) {
@@ -165,6 +200,7 @@ export function useEvents() {
     addEvent,
     editEvent,
     removeEvent,
+    removeEventGroup,
     dismissNotice,
   };
 }

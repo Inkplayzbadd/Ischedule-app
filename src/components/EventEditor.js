@@ -194,6 +194,8 @@ export default function EventEditor({
   };
 
 
+  const sortedDates = [...dates].sort();
+
   const handleSave = async () => {
     if (!title.trim()) {
       setError('Give your event a title first.');
@@ -212,7 +214,13 @@ export default function EventEditor({
     }
     // One event per selected date, all at the same time. When editing,
     // the event's own date keeps its id (an update); any extra dates
-    // become fresh copies.
+    // become fresh copies. All copies of a multi-date save share one
+    // groupId so deleting any copy deletes the whole group.
+    const groupId =
+      initial?.groupId ||
+      (sortedDates.length > 1
+        ? `g-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        : undefined);
     for (const d of sortedDates) {
       await onSave({
         id: isEditing && initial && d === initial.date ? initial.id : undefined,
@@ -222,6 +230,7 @@ export default function EventEditor({
         endMin: effectiveEnd,
         color,
         notes: notes.trim(),
+        groupId,
       });
     }
   };

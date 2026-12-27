@@ -196,6 +196,7 @@ function AppShell() {
     addEvent,
     editEvent,
     removeEvent,
+    removeEventGroup,
   } = useEvents();
 
   const {
@@ -1039,14 +1040,14 @@ function AppShell() {
   const handleDeleteEvent = useCallback(
     async (event) => {
       try {
-        await removeEvent(event.id);
+        await removeEventGroup(event);
         closeEventEditor();
         showToast('Event deleted');
       } catch (error) {
         showToast(describeError(error));
       }
     },
-    [removeEvent, closeEventEditor, showToast],
+    [removeEventGroup, closeEventEditor, showToast],
   );
 
   /* ---------------- todo actions ---------------- */
