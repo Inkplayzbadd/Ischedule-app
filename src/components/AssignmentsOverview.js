@@ -81,14 +81,14 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
               toValue: windowHeight,
               duration: 160,
               easing: (t) => t * t,
-              useNativeDriver: false,
+              useNativeDriver: true,
             }).start(() => handleClose());
           } else {
             Animated.spring(dragY, {
               toValue: 0,
               speed: 24,
               bounciness: 4,
-              useNativeDriver: false,
+              useNativeDriver: true,
             }).start();
           }
         },
@@ -97,7 +97,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
             toValue: 0,
             speed: 24,
             bounciness: 4,
-            useNativeDriver: false,
+            useNativeDriver: true,
           }).start();
         },
       }),
@@ -178,6 +178,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
+          decelerationRate="normal"
           showsVerticalScrollIndicator={false}
         >
           {groups.length === 0 ? (

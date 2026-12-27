@@ -36,12 +36,12 @@ export const palette = {
 
 /** Event accent colours. `key` is what gets stored in the database. */
 export const EVENT_COLORS = [
-  { key: 'blue', label: 'Blue', hex: '#0A84FF' },
-  { key: 'red', label: 'Red', hex: '#FF453A' },
-  { key: 'amber', label: 'Orange', hex: '#FF9F0A' },
-  { key: 'green', label: 'Green', hex: '#30D158' },
-  { key: 'teal', label: 'Cyan', hex: '#64D2FF' },
-  { key: 'rose', label: 'Pink', hex: '#FF375F' },
+  { key: 'blue', label: 'Blue', hex: '#2D7CCC' },
+  { key: 'red', label: 'Red', hex: '#D15851' },
+  { key: 'amber', label: 'Orange', hex: '#E2A343' },
+  { key: 'green', label: 'Green', hex: '#52BB6C' },
+  { key: 'teal', label: 'Cyan', hex: '#81C9E6' },
+  { key: 'rose', label: 'Pink', hex: '#D04E68' },
 ];
 
 export const DEFAULT_EVENT_COLOR = 'blue';

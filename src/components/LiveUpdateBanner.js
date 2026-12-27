@@ -25,7 +25,7 @@ export default function LiveUpdateBanner({ buildLabel, bottom, onDismiss }) {
       toValue: 0,
       duration: 280,
       easing: Easing.in(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished) onDismiss();
     });
@@ -36,7 +36,7 @@ export default function LiveUpdateBanner({ buildLabel, bottom, onDismiss }) {
       toValue: 1,
       duration: 380,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
     timerRef.current = setTimeout(dismiss, AUTO_DISMISS_MS);
     return () => {

@@ -647,7 +647,7 @@ function TodoRow({
       toValue,
       duration: 150,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
   };
   const handleScale = handleAnim.interpolate({
@@ -673,7 +673,7 @@ function TodoRow({
       toValue: shiftY,
       duration: 180,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     animation.start();
     return () => animation.stop();

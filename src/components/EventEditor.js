@@ -63,7 +63,7 @@ export default function EventEditor({
       toValue: 1,
       duration: 380,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     animation.start();
     return () => animation.stop();
@@ -311,6 +311,7 @@ export default function EventEditor({
               style={styles.scroll}
               contentContainerStyle={styles.scrollContent}
               keyboardShouldPersistTaps="handled"
+              decelerationRate="normal"
               showsVerticalScrollIndicator={false}
             >
               <MonthCalendar values={dates} onChange={setDates} />
