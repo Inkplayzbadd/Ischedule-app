@@ -331,7 +331,6 @@ const styles = StyleSheet.create({
   category: {
     flexShrink: 1,
     fontSize: 13,
-    lineHeight: 16,
     fontWeight: '700',
     letterSpacing: 0.7,
     textTransform: 'uppercase',
@@ -411,7 +410,7 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 10,
     minHeight: 38,
     paddingVertical: 6,
@@ -424,11 +423,10 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 24,
     height: 24,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 1,
     flexShrink: 0,
   },
   checkboxPending: {
@@ -437,7 +435,7 @@ const styles = StyleSheet.create({
   deleteCircle: {
     width: 24,
     height: 24,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: palette.dangerSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -447,7 +445,7 @@ const styles = StyleSheet.create({
   editCircle: {
     width: 24,
     height: 24,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: palette.surface3,
     alignItems: 'center',
     justifyContent: 'center',

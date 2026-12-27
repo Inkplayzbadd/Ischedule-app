@@ -415,7 +415,6 @@ const styles = StyleSheet.create({
   emptyCategory: {
     flexShrink: 1,
     fontSize: 13,
-    lineHeight: 16,
     fontWeight: '700',
     letterSpacing: 0.7,
     textTransform: 'uppercase',
