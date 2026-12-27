@@ -5,7 +5,12 @@ import { colorFor, DEFAULT_TODO_COLOR, palette, spacing } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import TodoCard from './TodoCard';
 
-/** Groups todos by category while preserving first-appearance order. */
+/**
+ * Groups todos by category while preserving first-appearance order.
+ * Inside each category, unchecked assignments come first and checked
+ * ones are pushed to the bottom of the same group - checking an item
+ * never moves it into a separate container.
+ */
 export function groupTodos(todos) {
   const groups = new Map();
 
@@ -22,7 +27,13 @@ export function groupTodos(todos) {
     groups.get(key).items.push(todo);
   }
 
-  return [...groups.values()];
+  return [...groups.values()].map((group) => ({
+    ...group,
+    items: [
+      ...group.items.filter((todo) => !todo.completed),
+      ...group.items.filter((todo) => todo.completed),
+    ],
+  }));
 }
 
 /** Chunks groups into rows of two in creation order: a newly created
@@ -67,8 +78,9 @@ function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCatego
 }
 
 /**
- * Reference-style to-do board: pending category cards first, then a Checked
- * section with completed groups.
+ * Reference-style to-do board: one card per category. Unchecked
+ * assignments stay on top; checking one pushes it to the bottom of
+ * that same card (there is no separate Checked section).
  */
 export default function TodoBoard({
   todos,
@@ -88,14 +100,7 @@ export default function TodoBoard({
   onDeleteCategory,
   onAdd,
 }) {
-  const pendingGroups = useMemo(
-    () => groupTodos(todos.filter((todo) => !todo.completed)),
-    [todos],
-  );
-  const checkedGroups = useMemo(
-    () => groupTodos(todos.filter((todo) => todo.completed)),
-    [todos],
-  );
+  const allGroups = useMemo(() => groupTodos(todos), [todos]);
 
   // Empty-box settings menu (gear beside the + on top): same expanding
   // Edit/Delete pills as the category cards, driving the global modes.
@@ -141,26 +146,23 @@ export default function TodoBoard({
     if (onGlobalDeleteMode) onGlobalDeleteMode();
   };
 
-  // Saved categories never disappear: pending boxes render in saved
-  // order, and a saved category with no pending assignments still gets
-  // its (empty) box in its usual slot. Categories with only checked
-  // assignments render in the Checked section instead, not twice.
-  const pendingByKey = new Map(pendingGroups.map((group) => [group.key, group]));
-  const checkedKeys = new Set(checkedGroups.map((group) => group.key));
+  // Saved categories never disappear: their boxes render in saved
+  // order, and a saved category with no assignments at all still gets
+  // its (empty) box in its usual slot. A category whose assignments
+  // are all checked keeps its box here too - the checked items sit
+  // at the bottom of that same box.
+  const groupByKey = new Map(allGroups.map((group) => [group.key, group]));
   const query = searchQuery.trim().toLowerCase();
-  const pendingWithEmpty = [];
+  const groupsWithEmpty = [];
   const seenKeys = new Set();
   for (const saved of emptyGroups) {
     if (seenKeys.has(saved.key)) continue;
     seenKeys.add(saved.key);
-    const real = pendingByKey.get(saved.key);
+    const real = groupByKey.get(saved.key);
     if (real) {
-      pendingWithEmpty.push(real);
-    } else if (checkedKeys.has(saved.key)) {
-      // No pending items: the box lives in the Checked section instead.
-      continue;
+      groupsWithEmpty.push(real);
     } else if (!query || saved.category.toLowerCase().includes(query)) {
-      pendingWithEmpty.push({
+      groupsWithEmpty.push({
         key: saved.key,
         category: saved.category,
         colorKey: saved.colorKey,
@@ -168,12 +170,11 @@ export default function TodoBoard({
       });
     }
   }
-  for (const group of pendingGroups) {
-    if (!seenKeys.has(group.key)) pendingWithEmpty.push(group);
+  for (const group of allGroups) {
+    if (!seenKeys.has(group.key)) groupsWithEmpty.push(group);
   }
 
-  const hasAny =
-    pendingWithEmpty.length > 0 || checkedGroups.length > 0;
+  const hasAny = groupsWithEmpty.length > 0;
 
   if (!hasAny) {
     // No assignments (or no search matches): one blank category-style
@@ -325,44 +326,20 @@ export default function TodoBoard({
   }
 
   return (
-    <View>
-      {pendingWithEmpty.length > 0 ? (
-        <GroupGrid
-          groups={pendingWithEmpty}
-          deleteMode={deleteMode}
-          editMode={editMode}
-          onToggle={onToggle}
-          onEdit={onEdit}
-          onEnterEditMode={onEnterEditMode}
-          onEnterDeleteMode={onEnterDeleteMode}
-          editCategoryKey={editCategoryKey}
-          deleteCategoryKey={deleteCategoryKey}
-          onDelete={onDelete}
-          onDeleteCategory={onDeleteCategory}
-          onAdd={onAdd}
-        />
-      ) : null}
-
-      {checkedGroups.length > 0 ? (
-        <>
-          <Text style={styles.checkedHeading}>Checked</Text>
-          <GroupGrid
-            groups={checkedGroups}
-            deleteMode={deleteMode}
-            editMode={editMode}
-            onToggle={onToggle}
-            onEdit={onEdit}
-            onEnterEditMode={onEnterEditMode}
-            onEnterDeleteMode={onEnterDeleteMode}
-            editCategoryKey={editCategoryKey}
-            deleteCategoryKey={deleteCategoryKey}
-            onDelete={onDelete}
-            onDeleteCategory={onDeleteCategory}
-            onAdd={onAdd}
-          />
-        </>
-      ) : null}
-    </View>
+    <GroupGrid
+      groups={groupsWithEmpty}
+      deleteMode={deleteMode}
+      editMode={editMode}
+      onToggle={onToggle}
+      onEdit={onEdit}
+      onEnterEditMode={onEnterEditMode}
+      onEnterDeleteMode={onEnterDeleteMode}
+      editCategoryKey={editCategoryKey}
+      deleteCategoryKey={deleteCategoryKey}
+      onDelete={onDelete}
+      onDeleteCategory={onDeleteCategory}
+      onAdd={onAdd}
+    />
   );
 }
 
@@ -378,13 +355,6 @@ const styles = StyleSheet.create({
   gridCell: {
     flex: 1,
     minWidth: 0,
-  },
-  checkedHeading: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: palette.textDim,
-    marginTop: spacing.xl,
-    marginBottom: spacing.md,
   },
   emptyCard: {
     borderRadius: 10,
