@@ -3,6 +3,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, softHex } from '../theme';
 import {
+  addDays,
   buildMonthMatrix,
   fromISODate,
   toISODate,
@@ -14,8 +15,10 @@ const ROW_H = 48;
 
 /**
  * The schedule calendar: a single month grid for the selected day's
- * month — never overlapping into the next month (days outside the
- * month are blank). Collapsed it shows just one week row: normally
+ * month. Week rows are completed with a few dimmed days from the
+ * neighbouring months (e.g. Jan 1-3 in December's last week);
+ * tapping one selects it and flips to that month. Collapsed it
+ * shows just one week row: normally
  * the selected day's row, but collapsing while still on this month
  * (not stepped to next month) rests it on the month's first week
  * (the 1st's row) instead of the last week. The arrow below the
@@ -58,6 +61,12 @@ export default function WeekCalendar({
   const selectedIndex = cells.findIndex(
     (day) => day && toISODate(day) === selectedISO,
   );
+  // Actual date for any grid position, including the neighbouring-
+  // month cells that complete the first/last week rows.
+  const firstCellIndex = cells.findIndex(Boolean);
+  const firstCellDate = cells[firstCellIndex];
+  const dateForIndex = (index) =>
+    addDays(firstCellDate, index - firstCellIndex);
   const selectedRow = selectedIndex >= 0 ? Math.floor(selectedIndex / 7) : 0;
 
   const todayDate = fromISODate(todayISO);
@@ -111,7 +120,7 @@ export default function WeekCalendar({
     outputRange: [-collapsedRow * ROW_H, 0],
   });
 
-  const renderCell = (day) => {
+  const renderCell = (day, outside = false) => {
     const iso = toISODate(day);
     const isToday = iso === todayISO;
     const isSelected = iso === selectedISO;
@@ -133,6 +142,7 @@ export default function WeekCalendar({
           <Text
             style={[
               styles.number,
+              outside && styles.numberOutside,
               isToday && !isSelected && styles.numberToday,
             ]}
           >
@@ -153,11 +163,7 @@ export default function WeekCalendar({
     rows.push(
       <View key={r} style={styles.row}>
         {cells.slice(r * 7, r * 7 + 7).map((day, col) =>
-          day ? (
-            renderCell(day)
-          ) : (
-            <View key={`blank-${r}-${col}`} style={styles.cellBlank} />
-          ),
+          renderCell(day || dateForIndex(r * 7 + col), !day),
         )}
       </View>,
     );
@@ -232,10 +238,6 @@ const styles = StyleSheet.create({
   columnPressed: {
     opacity: 0.8,
   },
-  cellBlank: {
-    flex: 1,
-    height: ROW_H,
-  },
   weekday: {
     flex: 1,
     textAlign: 'center',
@@ -264,6 +266,10 @@ const styles = StyleSheet.create({
   },
   numberToday: {
     color: palette.accentText,
+  },
+  // Neighbouring-month days completing the first/last week rows.
+  numberOutside: {
+    color: palette.textFaint,
   },
   // Blue rectangular line under the number on days with events.
   eventLine: {
