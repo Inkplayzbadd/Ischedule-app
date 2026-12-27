@@ -12,7 +12,7 @@ workflows:
     scripts:
       - name: Install dependencies
         script: |
-          npm ci
+          npm install
 
       - name: Prebuild iOS project
         script: |
@@ -21,12 +21,18 @@ workflows:
       - name: Build unsigned archive and export IPA
         script: |
           set -euo pipefail
-          WORKSPACE="ios/Schedule.xcworkspace"
-          SCHEME="Schedule"
-          echo "Workspace: $WORKSPACE"
+          WORKSPACE=$(ls -d ios/*.xcworkspace 2>/dev/null | head -n 1 || true)
+          if [ -z "$WORKSPACE" ]; then
+            echo "No .xcworkspace found in ios/"
+            ls -la ios
+            exit 1
+          fi
+          SCHEME=${WORKSPACE##*/}
+          SCHEME=${SCHEME%.xcworkspace}
+          echo "Detected workspace: $WORKSPACE"
           echo "Scheme: $SCHEME"
           mkdir -p build
-          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/.xcarchive CODE_SIGNING_ALLOWED=NO
+          xcodebuild archive -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -archivePath build/.xcarchive CODE_SIGNING_ALLOWED=NO
           cat > build/ExportOptions.plist <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

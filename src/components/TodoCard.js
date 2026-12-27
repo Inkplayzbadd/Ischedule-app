@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colorFor, palette, radius, spacing } from '../theme';
 
@@ -14,10 +14,55 @@ export default function TodoCard({
   editMode = false,
   onToggle,
   onEdit,
+  onEnterEditMode,
+  onEnterDeleteMode,
   onDelete,
   onAdd,
 }) {
   const color = colorFor(group.colorKey);
+
+  // Header settings menu (gear beside the +): expands downward to reveal
+  // Edit (pencil) and Delete (red trash) pills scoped to this category.
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [actionsMounted, setActionsMounted] = useState(false);
+  const [actionsHeight, setActionsHeight] = useState(0);
+  const actionsAnim = useRef(new Animated.Value(0)).current;
+  const actionsTargetRef = useRef(0);
+
+  const animateActions = (to) => {
+    actionsTargetRef.current = to;
+    Animated.timing(actionsAnim, {
+      toValue: to,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start(({ finished }) => {
+      if (finished && to === 0) setActionsMounted(false);
+    });
+  };
+
+  const toggleActions = () => {
+    if (actionsOpen) {
+      setActionsOpen(false);
+      animateActions(0);
+    } else {
+      setActionsOpen(true);
+      setActionsMounted(true);
+      if (actionsHeight > 0) animateActions(1);
+    }
+  };
+
+  const handleEnterEdit = () => {
+    setActionsOpen(false);
+    animateActions(0);
+    if (onEnterEditMode) onEnterEditMode(group.key);
+  };
+
+  const handleEnterDelete = () => {
+    setActionsOpen(false);
+    animateActions(0);
+    if (onEnterDeleteMode) onEnterDeleteMode(group.key);
+  };
 
   return (
     <View style={styles.card}>
@@ -30,24 +75,120 @@ export default function TodoCard({
         </View>
 
         {!deleteMode ? (
-          <Pressable
-            onPress={() => onAdd(group)}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={`Add task to ${group.category}`}
-            style={({ pressed }) => [
-              styles.arrowButton,
-              pressed && styles.arrowButtonPressed,
-            ]}
-          >
-            <Ionicons
-              name="add"
-              size={21}
-              color={palette.textFaint}
-            />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={toggleActions}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={
+                actionsOpen
+                  ? `Close settings for ${group.category}`
+                  : `${group.category} settings`
+              }
+              accessibilityState={{ selected: actionsOpen }}
+              style={({ pressed }) => [
+                styles.arrowButton,
+                pressed && styles.arrowButtonPressed,
+              ]}
+            >
+              <Animated.View
+                style={{
+                  transform: [
+                    {
+                      rotate: actionsAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: ['0deg', '90deg'],
+                      }),
+                    },
+                  ],
+                }}
+              >
+                <Ionicons
+                  name="settings-outline"
+                  size={20}
+                  color={palette.textFaint}
+                />
+              </Animated.View>
+            </Pressable>
+            <Pressable
+              onPress={() => onAdd(group)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Add task to ${group.category}`}
+              style={({ pressed }) => [
+                styles.arrowButton,
+                pressed && styles.arrowButtonPressed,
+              ]}
+            >
+              <Ionicons
+                name="add"
+                size={21}
+                color={palette.textFaint}
+              />
+            </Pressable>
+          </View>
         ) : null}
       </View>
+
+      {actionsMounted ? (
+        <Animated.View
+          style={[
+            styles.actionsExpand,
+            {
+              height: actionsAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, actionsHeight],
+              }),
+              opacity: actionsAnim.interpolate({
+                inputRange: [0, 0.5, 1],
+                outputRange: [0, 1, 1],
+              }),
+            },
+          ]}
+        >
+          <View
+            style={styles.actionsRowWrap}
+            onLayout={(event) => {
+              const h = event.nativeEvent.layout.height;
+              if (Math.abs(h - actionsHeight) > 0.5) {
+                setActionsHeight(h);
+                if (actionsOpen && actionsTargetRef.current !== 1) {
+                  animateActions(1);
+                }
+              }
+            }}
+          >
+            <View style={styles.actionsRow}>
+              <Pressable
+                onPress={handleEnterEdit}
+                accessibilityRole="button"
+                accessibilityLabel={`Edit ${group.category} assignments`}
+                style={({ pressed }) => [
+                  styles.actionPill,
+                  styles.actionPillEdit,
+                  pressed && styles.actionPillPressed,
+                ]}
+              >
+                <Ionicons name="pencil-outline" size={17} color={palette.text} />
+                <Text style={styles.actionText}>Edit</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleEnterDelete}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${group.category} assignments`}
+                style={({ pressed }) => [
+                  styles.actionPill,
+                  styles.actionPillDelete,
+                  pressed && styles.actionPillPressed,
+                ]}
+              >
+                <Ionicons name="trash-outline" size={17} color={palette.danger} />
+                <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Animated.View>
+      ) : null}
 
       <View style={styles.items}>
         {group.items.map((todo) => (
@@ -137,7 +278,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: palette.surface,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.sm,
   },
   header: {
@@ -145,7 +286,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 24,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
   },
   headerLeft: {
     flex: 1,
@@ -178,6 +319,49 @@ const styles = StyleSheet.create({
   arrowButtonPressed: {
     backgroundColor: palette.glass,
     transform: [{ scale: 0.92 }],
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  actionsExpand: {
+    overflow: 'hidden',
+  },
+  actionsRowWrap: {
+    paddingBottom: spacing.sm,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  actionPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  actionPillEdit: {
+    backgroundColor: palette.surface2,
+  },
+  actionPillDelete: {
+    backgroundColor: palette.dangerSoft,
+  },
+  actionPillPressed: {
+    opacity: 0.8,
+  },
+  actionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.text,
+  },
+  actionTextDanger: {
+    color: palette.danger,
   },
   items: {
     gap: 2,
