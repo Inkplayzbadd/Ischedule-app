@@ -39,7 +39,7 @@ import { useEvents } from './src/hooks/useEvents';
 import { useTodos } from './src/hooks/useTodos';
 import { describeError } from './src/data/eventsRepository';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
-import { readEmptyCategories, writeEmptyCategories } from './src/data/localStore';
+import { readAppSettings, readEmptyCategories, writeAppSettings, writeEmptyCategories } from './src/data/localStore';
 import WeekCalendar from './src/components/WeekCalendar';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
@@ -48,6 +48,7 @@ import TodoBoard from './src/components/TodoBoard';
 import TodoEditor from './src/components/TodoEditor';
 import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
+import SettingsSheet from './src/components/SettingsSheet';
 import ViewToggle from './src/components/ViewToggle';
 import EmptyState from './src/components/EmptyState';
 import IconButton from './src/components/IconButton';
@@ -118,6 +119,9 @@ function AppShell() {
   const [todoEditorOpen, setTodoEditorOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [startView, setStartView] = useState('schedule');
+  const [startupViewLoaded, setStartupViewLoaded] = useState(false);
   const [savedCategories, setSavedCategories] = useState([]);
   const [savedCategoriesLoaded, setSavedCategoriesLoaded] = useState(false);
   const [todoPreset, setTodoPreset] = useState({ category: '', colorKey: undefined });
@@ -181,6 +185,31 @@ function AppShell() {
     removeTodo,
     activate: activateTodos,
   } = useTodos({ lazy: true });
+
+  // Startup screen preference: applied once before the first paint
+  // settles, so choosing Assignments lands straight on that page
+  // (carousel offset set directly, no slide-across flash).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const saved = await readAppSettings();
+      if (!cancelled) {
+        const pref = saved.startView === 'todos' ? 'todos' : 'schedule';
+        setStartView(pref);
+        if (pref === 'todos') {
+          activateTodos();
+          dragTargetRef.current = -pageWidthRef.current;
+          dragX.setValue(-pageWidthRef.current);
+          prevViewRef.current = 'todos';
+          setActiveView('todos');
+        }
+        setStartupViewLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activateTodos]);
 
   // Saved categories persist permanently — boxes stay even with no
   // assignments under them. Loaded once, persisted on change, and every
@@ -1026,6 +1055,12 @@ function AppShell() {
     [showToast],
   );
 
+  const handleSelectStartView = useCallback((view) => {
+    const pref = view === 'todos' ? 'todos' : 'schedule';
+    setStartView(pref);
+    writeAppSettings({ startView: pref });
+  }, []);
+
   const handleQuickAddTodo = useCallback(
     async (payload) => {
       try {
@@ -1172,58 +1207,9 @@ function AppShell() {
     transform: [{ translateX: dragX }],
   };
 
-  const menuActions = useMemo(
-    () =>
-      (activeView === 'schedule'
-      ? [
-          {
-            icon: 'today-outline',
-            label: 'Go to today',
-            disabled: isViewingToday,
-            onPress: () => {
-              goToday();
-              closeMenu();
-            },
-          },
-          {
-            icon: 'refresh-outline',
-            label: 'Sync schedule',
-            onPress: () => {
-              refreshEvents({ force: true });
-              closeMenu();
-            },
-          },
-          {
-            icon: 'add',
-            label: 'Add event',
-            onPress: openCreateEvent,
-          },
-        ]
-      : [
-          {
-            icon: 'add',
-            label: 'Add assignment',
-            onPress: () => openCreateTodo(),
-          },
-          {
-            icon: deleteMode ? 'checkmark' : 'trash-outline',
-            label: deleteMode ? 'Done deleting' : 'Delete mode',
-            onPress: () => {
-              setDeleteMode((prev) => !prev);
-              closeMenu();
-            },
-          },
-          {
-            icon: 'refresh-outline',
-            label: 'Sync tasks',
-            onPress: () => {
-              refreshTodos({ force: true });
-              closeMenu();
-            },
-          },
-        ]),
-    [activeView, deleteMode, goToday, isViewingToday, openCreateEvent, openCreateTodo, refreshEvents, refreshTodos],
-  );
+  if (!startupViewLoaded) {
+    return <View style={styles.root} />;
+  }
 
   return (
     <View style={styles.root}>
@@ -1614,28 +1600,25 @@ function AppShell() {
             }}
           >
             <View style={styles.menuCard}>
-              {menuActions.map((action) => (
-                <Pressable
-                  key={action.label}
-                  onPress={action.onPress}
-                  disabled={action.disabled}
-                  accessibilityRole="button"
-                  accessibilityLabel={action.label}
-                  accessibilityState={{ disabled: Boolean(action.disabled) }}
-                  style={({ pressed }) => [
-                    styles.menuRow,
-                    action.disabled && styles.menuRowDisabled,
-                    pressed && styles.menuRowPressed,
-                  ]}
-                >
-                  <Ionicons
-                    name={action.icon}
-                    size={18}
-                    color={action.disabled ? palette.textFaint : palette.textDim}
-                  />
-                  <Text style={styles.menuRowText}>{action.label}</Text>
-                </Pressable>
-              ))}
+              <Pressable
+                onPress={() => {
+                  closeMenu();
+                  setSettingsOpen(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+                style={({ pressed }) => [
+                  styles.menuRow,
+                  pressed && styles.menuRowPressed,
+                ]}
+              >
+                <Ionicons
+                  name="settings-outline"
+                  size={18}
+                  color={palette.textDim}
+                />
+                <Text style={styles.menuRowText}>Settings</Text>
+              </Pressable>
             </View>
           </View>
         </Animated.View>
@@ -1730,6 +1713,13 @@ function AppShell() {
         visible={newCategoryOpen}
         onClose={() => setNewCategoryOpen(false)}
         onCreate={handleCreateCategory}
+      />
+
+      <SettingsSheet
+        visible={settingsOpen}
+        startView={startView}
+        onSelect={handleSelectStartView}
+        onClose={() => setSettingsOpen(false)}
       />
     </View>
   );
