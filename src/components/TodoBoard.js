@@ -25,42 +25,41 @@ export function groupTodos(todos) {
   return [...groups.values()];
 }
 
-/** Balances group cards across two columns, like the reference masonry. */
-function distributeGroups(groups) {
-  const columns = [[], []];
-  const heights = [0, 0];
-
-  for (const group of groups) {
-    const estimated = 62 + group.items.length * 44;
-    const column = heights[0] <= heights[1] ? 0 : 1;
-    columns[column].push(group);
-    heights[column] += estimated + spacing.md;
+/** Chunks groups into rows of two in creation order: a newly created
+ *  box always lands beside the previous one, or starts the next row when
+ *  the current row is full. */
+function chunkRows(groups) {
+  const rows = [];
+  for (let i = 0; i < groups.length; i += 2) {
+    rows.push(groups.slice(i, i + 2));
   }
-
-  return columns;
+  return rows;
 }
 
-function GroupColumns({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onAdd }) {
-  const columns = useMemo(() => distributeGroups(groups), [groups]);
+function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onAdd }) {
+  const rows = useMemo(() => chunkRows(groups), [groups]);
 
   return (
-    <View style={styles.columns}>
-      {columns.map((column, columnIndex) => (
-        <View key={columnIndex} style={styles.column}>
-          {column.map((group) => (
-            <TodoCard
-              key={group.key}
-              group={group}
-              deleteMode={deleteMode || deleteCategoryKey === group.key}
-              editMode={editMode || editCategoryKey === group.key}
-              onToggle={onToggle}
-              onEdit={onEdit}
-              onEnterEditMode={onEnterEditMode}
-              onEnterDeleteMode={onEnterDeleteMode}
-              onDelete={onDelete}
-              onAdd={onAdd}
-            />
+    <View style={styles.grid}>
+      {rows.map((row, rowIndex) => (
+        <View key={rowIndex} style={styles.gridRow}>
+          {row.map((group) => (
+            <View key={group.key} style={styles.gridCell}>
+              <TodoCard
+                group={group}
+                deleteMode={deleteMode || deleteCategoryKey === group.key}
+                editMode={editMode || editCategoryKey === group.key}
+                onToggle={onToggle}
+                onEdit={onEdit}
+                onEnterEditMode={onEnterEditMode}
+                onEnterDeleteMode={onEnterDeleteMode}
+                onDelete={onDelete}
+                onDeleteCategory={onDeleteCategory}
+                onAdd={onAdd}
+              />
+            </View>
           ))}
+          {row.length === 1 ? <View style={styles.gridCell} /> : null}
         </View>
       ))}
     </View>
@@ -84,7 +83,9 @@ export default function TodoBoard({
   onGlobalDeleteMode,
   editCategoryKey = null,
   deleteCategoryKey = null,
+  emptyGroups = [],
   onDelete,
+  onDeleteCategory,
   onAdd,
 }) {
   const pendingGroups = useMemo(
@@ -101,6 +102,7 @@ export default function TodoBoard({
   const [emptyActionsOpen, setEmptyActionsOpen] = useState(false);
   const [emptyActionsMounted, setEmptyActionsMounted] = useState(false);
   const [emptyActionsHeight, setEmptyActionsHeight] = useState(0);
+  const [emptyCardWidth, setEmptyCardWidth] = useState(0);
   const emptyActionsAnim = useRef(new Animated.Value(0)).current;
   const emptyActionsTargetRef = useRef(0);
 
@@ -139,14 +141,55 @@ export default function TodoBoard({
     if (onGlobalDeleteMode) onGlobalDeleteMode();
   };
 
-  const hasAny = pendingGroups.length > 0 || checkedGroups.length > 0;
+  // Saved categories never disappear: pending boxes render in saved
+  // order, and a saved category with no pending assignments still gets
+  // its (empty) box in its usual slot. Categories with only checked
+  // assignments render in the Checked section instead, not twice.
+  const pendingByKey = new Map(pendingGroups.map((group) => [group.key, group]));
+  const checkedKeys = new Set(checkedGroups.map((group) => group.key));
+  const query = searchQuery.trim().toLowerCase();
+  const pendingWithEmpty = [];
+  const seenKeys = new Set();
+  for (const saved of emptyGroups) {
+    if (seenKeys.has(saved.key)) continue;
+    seenKeys.add(saved.key);
+    if (checkedKeys.has(saved.key)) continue;
+    const real = pendingByKey.get(saved.key);
+    if (real) {
+      pendingWithEmpty.push(real);
+    } else if (!query || saved.category.toLowerCase().includes(query)) {
+      pendingWithEmpty.push({
+        key: saved.key,
+        category: saved.category,
+        colorKey: saved.colorKey,
+        items: [],
+      });
+    }
+  }
+  for (const group of pendingGroups) {
+    if (!seenKeys.has(group.key)) pendingWithEmpty.push(group);
+  }
+
+  const hasAny =
+    pendingWithEmpty.length > 0 || checkedGroups.length > 0;
 
   if (!hasAny) {
     // No assignments (or no search matches): one blank category-style
     // box — coloured dot + header row on top, empty body below. The
     // arrow opens a fresh assignment editor, like on a category card.
     return (
-      <View style={styles.emptyCard}>
+      <View style={styles.gridRow}>
+        <View style={styles.gridCell}>
+          <View
+            style={[
+              styles.emptyCard,
+              emptyCardWidth > 0 && { minHeight: emptyCardWidth },
+            ]}
+            onLayout={(event) => {
+              const w = event.nativeEvent.layout.width;
+              if (Math.abs(w - emptyCardWidth) > 0.5) setEmptyCardWidth(w);
+            }}
+          >
         <View style={styles.emptyHeader}>
           <View style={styles.emptyHeaderLeft}>
             <View
@@ -272,15 +315,18 @@ export default function TodoBoard({
           </Animated.View>
         ) : null}
         <View style={styles.emptyBody} />
+          </View>
+        </View>
+        <View style={styles.gridCell} />
       </View>
     );
   }
 
   return (
     <View>
-      {pendingGroups.length > 0 ? (
-        <GroupColumns
-          groups={pendingGroups}
+      {pendingWithEmpty.length > 0 ? (
+        <GroupGrid
+          groups={pendingWithEmpty}
           deleteMode={deleteMode}
           editMode={editMode}
           onToggle={onToggle}
@@ -290,6 +336,7 @@ export default function TodoBoard({
           editCategoryKey={editCategoryKey}
           deleteCategoryKey={deleteCategoryKey}
           onDelete={onDelete}
+          onDeleteCategory={onDeleteCategory}
           onAdd={onAdd}
         />
       ) : null}
@@ -297,7 +344,7 @@ export default function TodoBoard({
       {checkedGroups.length > 0 ? (
         <>
           <Text style={styles.checkedHeading}>Checked</Text>
-          <GroupColumns
+          <GroupGrid
             groups={checkedGroups}
             deleteMode={deleteMode}
             editMode={editMode}
@@ -308,6 +355,7 @@ export default function TodoBoard({
             editCategoryKey={editCategoryKey}
             deleteCategoryKey={deleteCategoryKey}
             onDelete={onDelete}
+            onDeleteCategory={onDeleteCategory}
             onAdd={onAdd}
           />
         </>
@@ -317,15 +365,17 @@ export default function TodoBoard({
 }
 
 const styles = StyleSheet.create({
-  columns: {
+  grid: {
+    gap: spacing.md,
+  },
+  gridRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.md,
   },
-  column: {
+  gridCell: {
     flex: 1,
     minWidth: 0,
-    gap: spacing.md,
   },
   checkedHeading: {
     fontSize: 15,
@@ -402,7 +452,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     height: 40,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm,
     borderRadius: 999,
     overflow: 'hidden',
   },

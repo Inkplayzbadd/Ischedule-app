@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -14,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import ColorPicker from './ColorPicker';
+import useSwipeDismiss from '../hooks/useSwipeDismiss';
 
 /**
  * Bottom sheet for adding a task. A task has a title, a category, and a
@@ -33,6 +35,7 @@ export default function TodoEditor({
   const [color, setColor] = useState(DEFAULT_TODO_COLOR);
   const [error, setError] = useState('');
   const isEditing = Boolean(initialTodo);
+  const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
 
   useEffect(() => {
     if (!visible) return;
@@ -90,8 +93,13 @@ export default function TodoEditor({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
         >
+          <Animated.View
+            style={[styles.sheetAnimated, { transform: [{ translateY: panY }] }]}
+          >
           <Pressable style={styles.sheet} onPress={() => {}}>
-            <View style={styles.handle} />
+            <View {...panHandlers} style={styles.handleWrap}>
+              <View style={styles.handle} />
+            </View>
 
             <View style={styles.header}>
               <View style={{ flex: 1 }}>
@@ -221,6 +229,7 @@ export default function TodoEditor({
               </Pressable>
             </View>
           </Pressable>
+          </Animated.View>
         </KeyboardAvoidingView>
       </Pressable>
     </Modal>
@@ -246,6 +255,14 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.xl,
     backgroundColor: palette.sheetGlass,
     paddingTop: spacing.sm,
+  },
+  sheetAnimated: {
+    width: '100%',
+    maxWidth: 640,
+  },
+  handleWrap: {
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
   },
   handle: {
     alignSelf: 'center',

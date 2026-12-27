@@ -17,9 +17,15 @@ export default function TodoCard({
   onEnterEditMode,
   onEnterDeleteMode,
   onDelete,
+  onDeleteCategory,
   onAdd,
 }) {
   const color = colorFor(group.colorKey);
+
+  // Square tile: the card is at least as tall as it is wide (measured from
+  // its own layout). Content taller than that (many items, open settings
+  // menu) still grows the box instead of overflowing.
+  const [cardWidth, setCardWidth] = useState(0);
 
   // Header settings menu (gear beside the +): expands downward to reveal
   // Edit (pencil) and Delete (red trash) pills scoped to this category.
@@ -65,7 +71,13 @@ export default function TodoCard({
   };
 
   return (
-    <View style={styles.card}>
+    <View
+      style={[styles.card, cardWidth > 0 && { minHeight: cardWidth }]}
+      onLayout={(event) => {
+        const w = event.nativeEvent.layout.width;
+        if (Math.abs(w - cardWidth) > 0.5) setCardWidth(w);
+      }}
+    >
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={[styles.dot, { backgroundColor: color.hex }]} />
@@ -204,6 +216,20 @@ export default function TodoCard({
           />
         ))}
       </View>
+
+      {group.items.length === 0 && deleteMode && onDeleteCategory ? (
+        <Pressable
+          onPress={() => onDeleteCategory(group)}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${group.category} category`}
+          style={({ pressed }) => [
+            styles.emptyDeleteButton,
+            pressed && styles.emptyDeleteButtonPressed,
+          ]}
+        >
+          <Ionicons name="trash-outline" size={20} color={palette.danger} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -342,7 +368,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     height: 40,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm,
     borderRadius: radius.pill,
     overflow: 'hidden',
   },
@@ -365,6 +391,21 @@ const styles = StyleSheet.create({
   },
   items: {
     gap: 2,
+  },
+  emptyDeleteButton: {
+    alignSelf: 'center',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    marginTop: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.dangerSoft,
+    overflow: 'hidden',
+  },
+  emptyDeleteButtonPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.94 }],
   },
   row: {
     flexDirection: 'row',

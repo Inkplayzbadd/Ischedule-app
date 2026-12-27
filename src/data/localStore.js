@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const KEY = '@ischedule/events/v1';
 const TODO_KEY = '@ischedule/todos/v1';
+const EMPTY_CATEGORY_KEY = '@ischedule/emptyCategories/v1';
 
 /**
  * Local mirror of the schedule. Used when Supabase is not configured and as an
@@ -48,6 +49,41 @@ export async function readLocalTodos() {
 export async function writeLocalTodos(todos) {
   try {
     await AsyncStorage.setItem(TODO_KEY, JSON.stringify(todos));
+  } catch (e) {
+    // Cache writes are best-effort; never let them break a mutation.
+  }
+}
+
+/** Saved category boxes. Persisted even when a category has no assignments. */
+export async function readEmptyCategories() {
+  try {
+    const raw = await AsyncStorage.getItem(EMPTY_CATEGORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set();
+    const categories = [];
+    for (const item of parsed) {
+      if (!item || typeof item.category !== 'string' || !item.category.trim()) continue;
+      const category = item.category.replace(/\s+/g, ' ').trim();
+      const key = category.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      categories.push({
+        key,
+        category,
+        colorKey: typeof item.colorKey === 'string' && item.colorKey ? item.colorKey : 'blue',
+      });
+    }
+    return categories;
+  } catch (e) {
+    return [];
+  }
+}
+
+export async function writeEmptyCategories(categories) {
+  try {
+    await AsyncStorage.setItem(EMPTY_CATEGORY_KEY, JSON.stringify(categories));
   } catch (e) {
     // Cache writes are best-effort; never let them break a mutation.
   }
