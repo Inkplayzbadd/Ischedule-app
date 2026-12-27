@@ -21,26 +21,12 @@ workflows:
       - name: Build unsigned archive and export IPA
         script: |
           set -euo pipefail
-          APP_NAME=$(node -p "require('./app.json').expo.name")
-          WORKSPACE="ios/$APP_NAME.xcworkspace"
-          SCHEME="$APP_NAME"
-          if [ ! -d "$WORKSPACE" ]; then
-            echo "Expected workspace $WORKSPACE not found; falling back to first *.xcworkspace under ios/"
-            WORKSPACE=$(find ios -maxdepth 1 -name '*.xcworkspace' | head -n 1)
-            SCHEME=$(basename "$WORKSPACE" .xcworkspace)
-          fi
+          WORKSPACE="ios/Schedule.xcworkspace"
+          SCHEME="Schedule"
           echo "Workspace: $WORKSPACE"
           echo "Scheme: $SCHEME"
           mkdir -p build
-          xcodebuild archive \
-            -workspace "$WORKSPACE" \
-            -scheme "$SCHEME" \
-            -configuration Release \
-            -archivePath "build/$SCHEME.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM=""
+          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/.xcarchive CODE_SIGNING_ALLOWED=NO
           cat > build/ExportOptions.plist <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -64,7 +50,7 @@ workflows:
           </plist>
           PLIST
           if xcodebuild -exportArchive \
-            -archivePath "build/$SCHEME.xcarchive" \
+            -archivePath build/.xcarchive \
             -exportPath "build/ipa" \
             -exportOptionsPlist "build/ExportOptions.plist" \
             CODE_SIGNING_ALLOWED=NO \
@@ -72,7 +58,7 @@ workflows:
             echo "IPA exported with xcodebuild -exportArchive"
           else
             echo "exportArchive cannot sign an unsigned build; packaging Payload/IPA manually"
-            APP_PATH=$(find "build/$SCHEME.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)
+            APP_PATH=$(find "build/.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)
             rm -rf build/Payload build/ipa
             mkdir -p build/Payload build/ipa
             cp -R "$APP_PATH" build/Payload/
@@ -82,4 +68,4 @@ workflows:
 
     artifacts:
       - build/ipa/*.ipa
-      - build/*.xcarchive/dSYMs/*.dSYM
+      - build/.xcarchive/dSYMs/*.dSYM
