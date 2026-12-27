@@ -109,11 +109,17 @@ export default function TodoCard({
     const current = layouts[id];
     if (!current) return fromIndex;
     const centerY = current.y + dy + current.height / 2;
+    // Bias the comparison in the direction of travel: at the segment
+    // ends the clamped drag lands exactly on the end row's centre, and
+    // that must count as passing it in BOTH directions (down onto the
+    // last row, up onto the first) - otherwise an upward drag to the
+    // top never registers and snaps back to its original spot on release.
+    const biasedCenterY = centerY + (dy > 0 ? 0.5 : dy < 0 ? -0.5 : 0);
     let count = 0;
     for (let i = range.start; i <= range.end; i += 1) {
       if (i === fromIndex) continue;
       const layout = layouts[visibleItems[i].id];
-      if (layout && layout.y + layout.height / 2 <= centerY) count += 1;
+      if (layout && layout.y + layout.height / 2 <= biasedCenterY) count += 1;
     }
     return range.start + count;
   };
