@@ -1162,6 +1162,7 @@ function AppShell() {
 
   const monthLabel = `${MONTHS_SHORT[weekStart.getMonth()]} ${weekStart.getFullYear()}`;
   const contentWidth = Math.min(width, 640);
+  const contentLeftInset = (width - contentWidth) / 2 + spacing.lg;
   const fabInset = Math.max(
     spacing.xl,
     (width - contentWidth) / 2 + spacing.xl,
@@ -1343,62 +1344,6 @@ function AppShell() {
             </View>
           ) : null}
         </View>
-
-        {menuMounted ? (
-          <Animated.View
-            style={[
-              styles.menuExpand,
-              {
-                height: menuAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, menuHeight],
-                }),
-                opacity: menuAnim.interpolate({
-                  inputRange: [0, 0.5, 1],
-                  outputRange: [0, 1, 1],
-                }),
-              },
-            ]}
-          >
-            <View
-              style={styles.menuCardWrap}
-              onLayout={(event) => {
-                const h = event.nativeEvent.layout.height;
-                if (Math.abs(h - menuHeight) > 0.5) {
-                  setMenuHeight(h);
-                  if (menuOpen && menuAnimTargetRef.current !== 1) {
-                    animateMenu(1);
-                  }
-                }
-              }}
-            >
-            <View style={styles.menuCard}>
-            {menuActions.map((action) => (
-              <Pressable
-                key={action.label}
-                onPress={action.onPress}
-                disabled={action.disabled}
-                accessibilityRole="button"
-                accessibilityLabel={action.label}
-                accessibilityState={{ disabled: Boolean(action.disabled) }}
-                style={({ pressed }) => [
-                  styles.menuRow,
-                  action.disabled && styles.menuRowDisabled,
-                  pressed && styles.menuRowPressed,
-                ]}
-              >
-                <Ionicons
-                  name={action.icon}
-                  size={18}
-                  color={action.disabled ? palette.textFaint : palette.textDim}
-                />
-                <Text style={styles.menuRowText}>{action.label}</Text>
-              </Pressable>
-            ))}
-            </View>
-            </View>
-          </Animated.View>
-        ) : null}
 
         {activeNotice ? (
           <Banner tone="warn" icon="cloud-offline-outline" message={activeNotice} />
@@ -1628,6 +1573,74 @@ function AppShell() {
         </Animated.View>
       </ScrollView>
 
+      {menuMounted ? (
+        <Pressable
+          style={styles.menuBackdrop}
+          onPress={closeMenu}
+          accessibilityRole="button"
+          accessibilityLabel="Close menu"
+        />
+      ) : null}
+
+      {menuMounted ? (
+        <Animated.View
+          style={[
+            styles.menuOverlay,
+            styles.menuExpand,
+            {
+              top: insets.top + spacing.md + 44 + spacing.sm,
+              left: contentLeftInset,
+              height: menuAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, menuHeight],
+              }),
+              opacity: menuAnim.interpolate({
+                inputRange: [0, 0.5, 1],
+                outputRange: [0, 1, 1],
+              }),
+            },
+          ]}
+        >
+          <View
+            style={styles.menuCardWrap}
+            onLayout={(event) => {
+              const h = event.nativeEvent.layout.height;
+              if (Math.abs(h - menuHeight) > 0.5) {
+                setMenuHeight(h);
+                if (menuOpen && menuAnimTargetRef.current !== 1) {
+                  animateMenu(1);
+                }
+              }
+            }}
+          >
+            <View style={styles.menuCard}>
+              {menuActions.map((action) => (
+                <Pressable
+                  key={action.label}
+                  onPress={action.onPress}
+                  disabled={action.disabled}
+                  accessibilityRole="button"
+                  accessibilityLabel={action.label}
+                  accessibilityState={{ disabled: Boolean(action.disabled) }}
+                  style={({ pressed }) => [
+                    styles.menuRow,
+                    action.disabled && styles.menuRowDisabled,
+                    pressed && styles.menuRowPressed,
+                  ]}
+                >
+                  <Ionicons
+                    name={action.icon}
+                    size={18}
+                    color={action.disabled ? palette.textFaint : palette.textDim}
+                  />
+                  <Text style={styles.menuRowText}>{action.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </Animated.View>
+      ) : null}
+
       {/* ---------- floating buttons ---------- */}
       {activeView === 'todos' ? (
         <Pressable
@@ -1810,9 +1823,21 @@ const styles = StyleSheet.create({
   bareIconButtonPressed: {
     opacity: 0.65,
   },
+  menuBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 20,
+  },
+  menuOverlay: {
+    position: 'absolute',
+    zIndex: 30,
+  },
   menuCard: {
     borderRadius: 10,
-    backgroundColor: palette.glass,
+    backgroundColor: palette.surface2,
     padding: spacing.sm,
     overflow: 'hidden',
   },
@@ -1820,7 +1845,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   menuCardWrap: {
-    paddingTop: spacing.md,
+    alignSelf: 'flex-start',
   },
   menuRow: {
     flexDirection: 'row',
