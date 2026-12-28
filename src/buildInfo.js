@@ -5,6 +5,6 @@
  * build" banner appears exactly once per new live build.
  */
 
-export const BUILD_TAG = '2026-12-28-104341';
-export const BUILD_LABEL = '28 Dec 2026, 10:43 UTC';
+export const BUILD_TAG = '2026-12-28-110618';
+export const BUILD_LABEL = '28 Dec 2026, 11:06 UTC';
 export const BUILD_STORAGE_KEY = '@ischedule/buildTag/v1';

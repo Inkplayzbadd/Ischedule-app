@@ -881,7 +881,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 2,
     borderColor: palette.accent,
-    backgroundColor: 'rgba(82, 115, 168, 0.12)',
+    backgroundColor: 'rgba(37, 99, 235, 0.10)',
   },
   showMoreButton: {
     flexDirection: 'row',
