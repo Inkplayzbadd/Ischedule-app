@@ -583,6 +583,7 @@ export default function TodoCard({
         anchorRect={gearAnchor}
         onClose={() => setActionsOpen(false)}
         width={148}
+        solid
       >
         <Pressable
           onPress={handleEnterEdit}
