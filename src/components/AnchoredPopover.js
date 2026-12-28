@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { radius, shadow, spacing } from '../theme';
+import { palette, radius, shadow, spacing } from '../theme';
 
 /**
  * Small popover anchored to a tapped element: a rounded panel with an
@@ -140,8 +140,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.separator,
     overflow: 'hidden',
-    backgroundColor: 'rgba(44, 44, 46, 0.72)',
+    backgroundColor: palette.materialStrong,
   },
   content: {
     paddingVertical: spacing.md,
@@ -152,7 +154,7 @@ const styles = StyleSheet.create({
     top: -4,
     width: 8,
     height: 8,
-    backgroundColor: 'rgba(44, 44, 46, 0.72)',
+    backgroundColor: palette.materialStrong,
     borderRadius: 2,
     transform: [{ rotate: '45deg' }],
   },

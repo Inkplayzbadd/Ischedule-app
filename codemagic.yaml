@@ -9,6 +9,12 @@ workflows:
       # Swift compiler / iOS 27 SDK breaks ExpoModulesCore (SwiftCompile
       # dies importing Expo-umbrella.h). 26.6 is the stable SDK-54-era pin.
       xcode: "26.6"
+      # Signing (optional): set TEAM_ID (10-character Apple Developer Team
+      # ID) in Codemagic project variables and upload a development
+      # certificate + provisioning profile for com.ischedule.app under
+      # Code Signing. With both present, the workflow signs the archive
+      # and exportArchive produces a signed debugging IPA. Without them
+      # it exports an unsigned IPA (Payload zip) that can be signed later.
 
     scripts:
       - name: Install dependencies
@@ -23,11 +29,36 @@ workflows:
         script: |
           cd ios && sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '17.0'/" Podfile && find ../node_modules -name "*.podspec" -exec sed -i '' "s/deployment_target = '[0-9.]*'/deployment_target = '17.0'/g" {} \; && pod install
 
+      - name: Set up signing (if configured)
+        script: |
+          if [ -n "$TEAM_ID" ]; then
+            xcode-project use-profiles
+            mkdir -p build && echo configured > build/.signing-configured
+          else
+            echo "TEAM_ID not set — skipping signing setup (unsigned IPA)."
+          fi
+
       - name: Archive
         script: |
-          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/Schedule.xcarchive CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=17.0
+          SIGNING_ARGS="CODE_SIGNING_ALLOWED=NO"
+          if [ -f build/.signing-configured ]; then
+            SIGNING_ARGS=""
+            echo "Signing configured — building a signed archive."
+          fi
+          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/Schedule.xcarchive $SIGNING_ARGS IPHONEOS_DEPLOYMENT_TARGET=17.0
 
       - name: Export archive
         script: |
-          cp ExportOptions.plist build/ExportOptions.plist
-          xcodebuild -exportArchive -archivePath build/Schedule.xcarchive -exportOptionsPlist build/ExportOptions.plist -exportPath build/
+          if [ -f build/.signing-configured ]; then
+            cp ExportOptions.plist build/ExportOptions.plist
+            TEAM_ID="$TEAM_ID" python3 -c "import plistlib, os; path = 'build/ExportOptions.plist'; data = plistlib.load(open(path, 'rb')); data['teamID'] = os.environ['TEAM_ID']; plistlib.dump(data, open(path, 'wb'))"
+            xcodebuild -exportArchive -archivePath build/Schedule.xcarchive -exportOptionsPlist build/ExportOptions.plist -exportPath build/
+          else
+            echo "No signing configured — packaging unsigned IPA from the archived app."
+            mkdir -p build/Payload
+            cp -r build/Schedule.xcarchive/Products/Applications/Schedule.app build/Payload/
+            (cd build && zip -qr Schedule.ipa Payload && rm -rf Payload)
+          fi
+
+    artifacts:
+      - build/*.ipa

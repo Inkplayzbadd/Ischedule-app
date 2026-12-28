@@ -21,6 +21,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
@@ -1674,6 +1675,7 @@ function AppShell() {
             {/* ---------- to-do board ---------- */}
             {editMode || scopedEditKey ? (
               <View style={[styles.deleteModeBar, styles.editModeBar]}>
+                  <BlurView intensity={50} tint="dark" style={[styles.modeBlur, styles.modeBlurEdit]} pointerEvents="none" />
                 <Ionicons
                   name="pencil-outline"
                   size={16}
@@ -1698,6 +1700,7 @@ function AppShell() {
 
             {deleteMode || scopedDeleteKey ? (
               <View style={styles.deleteModeBar}>
+                  <BlurView intensity={50} tint="dark" style={[styles.modeBlur, styles.modeBlurDelete]} pointerEvents="none" />
                 <Ionicons
                   name="trash-outline"
                   size={16}
@@ -1793,6 +1796,7 @@ function AppShell() {
             }}
           >
             <View style={styles.menuCard}>
+              <BlurView intensity={50} tint="dark" style={styles.menuBlur} pointerEvents="none" />
               <Pressable
                 ref={settingsRowRef}
                 onPress={() => {
@@ -1877,6 +1881,7 @@ function AppShell() {
             { bottom: insets.bottom + spacing.xxl + 58, opacity: toastAnim },
           ]}
         >
+          <BlurView intensity={50} tint="dark" style={styles.toastBlur} pointerEvents="none" />
           <Text style={styles.toastText}>{toast}</Text>
         </Animated.View>
       ) : null}
@@ -2042,9 +2047,20 @@ const styles = StyleSheet.create({
   },
   menuCard: {
     borderRadius: 10,
-    backgroundColor: palette.surface2,
     padding: spacing.sm,
     overflow: 'hidden',
+  },
+  menuBlur: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.separator,
+    overflow: 'hidden',
+    backgroundColor: palette.materialStrong,
   },
   menuExpand: {
     overflow: 'hidden',
@@ -2207,7 +2223,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 12,
     borderRadius: 10,
-    backgroundColor: palette.dangerSoft,
     overflow: 'hidden',
   },
   deleteModeText: {
@@ -2307,8 +2322,24 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: palette.text,
   },
-  editModeBar: {
-    backgroundColor: 'rgba(37, 99, 235, 0.16)',
+  editModeBar: {},
+  modeBlur: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.separator,
+    overflow: 'hidden',
+    backgroundColor: palette.material,
+  },
+  modeBlurEdit: {
+    backgroundColor: 'rgba(82, 115, 168, 0.22)',
+  },
+  modeBlurDelete: {
+    backgroundColor: palette.dangerSoft,
   },
 
   /* toast */
@@ -2319,9 +2350,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: 12,
     borderRadius: radius.pill,
-    backgroundColor: palette.surface2,
     overflow: 'hidden',
     ...shadow.card,
+  },
+  toastBlur: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.separator,
+    overflow: 'hidden',
+    backgroundColor: palette.materialStrong,
   },
   toastText: {
     fontSize: 13,

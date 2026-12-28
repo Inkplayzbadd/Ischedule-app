@@ -4,6 +4,17 @@
  */
 
 export const palette = {
+  // Semantic colors (iOS-style names; dark-mode values — app is dark-only).
+  systemBackground: '#000000',
+  secondarySystemBackground: '#1C1C1E',
+  tertiarySystemBackground: '#2C2C2E',
+  quaternarySystemBackground: '#3A3A3C',
+  label: '#FFFFFF',
+  secondaryLabel: '#E8ECF3',
+  tertiaryLabel: '#C6CEDD',
+  separator: 'rgba(235, 235, 245, 0.15)',
+
+  // Legacy aliases with the same values (existing call sites).
   bg: '#000000',
   bgElevated: '#1C1C1E',
   surface: '#1C1C1E',
@@ -11,15 +22,14 @@ export const palette = {
   surface3: '#3A3A3C',
   border: '#38383A',
   borderStrong: '#48484A',
-
-  // Secondary text is intentionally close to white rather than grey.
   text: '#FFFFFF',
   textDim: '#E8ECF3',
   textFaint: '#C6CEDD',
 
-  accent: '#2563EB',
-  accentDeep: '#1E40AF',
-  accentText: '#8AB4FF',
+  // Muted, low-saturation steel-blue accent (not neon).
+  accent: '#5273A8',
+  accentDeep: '#3C587F',
+  accentText: '#9FB6DB',
   onAccent: '#FFFFFF',
 
   glass: '#1C1C1E',
@@ -27,6 +37,10 @@ export const palette = {
   glassBorder: '#38383A',
   sheetGlass: '#1C1C1E',
   sheetGlassSoft: '#2C2C2E',
+
+  // Frosted material tints, used under BlurView layers.
+  material: 'rgba(28, 28, 30, 0.72)',
+  materialStrong: 'rgba(44, 44, 46, 0.78)',
 
   danger: '#FF453A',
   dangerSoft: 'rgba(255, 69, 58, 0.16)',
@@ -114,19 +128,19 @@ export const type = {
 };
 
 export const shadow = {
-  // Native iOS grouped surfaces are flat: no drop shadows.
+  // Subtle elevation: a 1px-offset shadow — never a big drop shadow.
   card: {
     shadowColor: '#000',
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 0,
+    shadowOpacity: 0.22,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
   fab: {
     shadowColor: '#000',
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 0,
+    shadowOpacity: 0.25,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
   },
 };
