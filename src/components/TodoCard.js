@@ -464,7 +464,7 @@ export default function TodoCard({
         open={actionsOpen}
         anchorRect={gearAnchor}
         onClose={() => setActionsOpen(false)}
-        width={188}
+        width={148}
       >
         <Pressable
           onPress={handleEnterEdit}
@@ -853,8 +853,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
   },
   popRowPressed: {

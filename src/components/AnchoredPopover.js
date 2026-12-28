@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     backgroundColor: palette.surface2,
     borderRadius: radius.lg,
-    padding: spacing.sm,
+    padding: spacing.xs,
     ...shadow.card,
   },
   arrow: {

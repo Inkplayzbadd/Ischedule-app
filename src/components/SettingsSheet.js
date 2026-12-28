@@ -33,7 +33,7 @@ function FirstScreenSwitch({ on }) {
       useNativeDriver: true,
     }).start();
   }, [on, anim]);
-  const thumbX = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 22] });
+  const thumbX = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 20] });
   return (
     <View style={styles.switchTrack}>
       <Animated.View
@@ -268,7 +268,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           open={startingOpen}
           anchorRect={startingAnchor}
           onClose={() => setStartingOpen(false)}
-          width={260}
+          width={228}
         >
           {OPTIONS.map((option) => {
             const selected = startView === option.key;
@@ -284,17 +284,19 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
                 accessibilityState={{ selected }}
                 style={({ pressed }) => [
                   styles.optionRow,
+                  styles.popOptionRow,
                   pressed && styles.optionRowPressed,
                 ]}
               >
                 <Ionicons
                   name={option.icon}
-                  size={26}
+                  size={22}
                   color={selected ? palette.text : palette.textDim}
                 />
                 <Text
                   style={[
                     styles.optionText,
+                    styles.popOptionText,
                     selected ? styles.optionTextSelected : null,
                   ]}
                 >
@@ -370,6 +372,13 @@ const styles = StyleSheet.create({
   optionRowPressed: {
     opacity: 0.75,
   },
+  popOptionRow: {
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
+  },
+  popOptionText: {
+    fontSize: 16,
+  },
   optionText: {
     flex: 1,
     fontSize: 18,
@@ -380,9 +389,9 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   switchTrack: {
-    width: 58,
-    height: 36,
-    borderRadius: 18,
+    width: 51,
+    height: 31,
+    borderRadius: 16,
     backgroundColor: palette.surface3,
     justifyContent: 'center',
     overflow: 'hidden',
@@ -394,15 +403,15 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 18,
+    borderRadius: 16,
     backgroundColor: palette.accent,
   },
   switchThumb: {
     position: 'absolute',
     left: 3,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 25,
+    height: 25,
+    borderRadius: 13,
     backgroundColor: '#FFFFFF',
     ...shadow.card,
   },

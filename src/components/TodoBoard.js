@@ -294,7 +294,7 @@ export default function TodoBoard({
           open={emptyActionsOpen}
           anchorRect={emptyAnchor}
           onClose={() => setEmptyActionsOpen(false)}
-          width={188}
+          width={148}
         >
           <Pressable
             onPress={handleGlobalEdit}
@@ -419,8 +419,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
   },
   popRowPressed: {
