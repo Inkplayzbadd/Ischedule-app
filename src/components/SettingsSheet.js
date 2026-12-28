@@ -166,7 +166,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
               pressed && styles.closeButtonPressed,
             ]}
           >
-            <Ionicons name="close" size={20} color={palette.textDim} />
+            <Ionicons name="close" size={25} color={palette.textDim} />
           </Pressable>
         </View>
 
@@ -201,7 +201,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
                 </Text>
                 <View style={styles.optionCheck}>
                   {selected ? (
-                    <Ionicons name="checkmark" size={19} color={palette.accentText} />
+                    <Ionicons name="checkmark" size={23} color={palette.accentText} />
                   ) : null}
                 </View>
               </Pressable>
@@ -237,9 +237,9 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.glass,
@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   optionCheck: {
-    width: 22,
+    width: 26,
     alignItems: 'flex-end',
   },
 });

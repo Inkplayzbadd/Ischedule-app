@@ -266,7 +266,7 @@ export default function TodoBoard({
                 >
                   <Ionicons
                     name="settings-outline"
-                    size={20}
+                    size={24}
                     color={palette.textFaint}
                   />
                 </Animated.View>
@@ -283,7 +283,7 @@ export default function TodoBoard({
               >
                 <Ionicons
                   name="add"
-                  size={21}
+                  size={25}
                   color={palette.textFaint}
                 />
               </Pressable>
@@ -329,7 +329,7 @@ export default function TodoBoard({
                     pressed && styles.actionPillPressed,
                   ]}
                 >
-                  <Ionicons name="pencil-outline" size={17} color={palette.text} />
+                  <Ionicons name="pencil-outline" size={22} color={palette.text} />
                   <Text style={styles.actionText}>Edit</Text>
                 </Pressable>
                 <Pressable
@@ -342,7 +342,7 @@ export default function TodoBoard({
                     pressed && styles.actionPillPressed,
                   ]}
                 >
-                  <Ionicons name="trash-outline" size={17} color={palette.danger} />
+                  <Ionicons name="trash-outline" size={22} color={palette.danger} />
                   <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
                 </Pressable>
               </View>
@@ -428,9 +428,9 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   emptyArrowButton: {
-    width: 28,
-    height: 28,
-    borderRadius: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },

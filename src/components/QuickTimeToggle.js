@@ -210,7 +210,7 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
 
 const styles = StyleSheet.create({
   wrap: {
-    height: 40,
+    height: 46,
     flexDirection: 'row',
     padding: 4,
     marginTop: spacing.md,
@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
     opacity: 0.82,
   },
   label: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     color: palette.text,
   },

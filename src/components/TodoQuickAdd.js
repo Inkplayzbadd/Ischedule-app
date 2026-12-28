@@ -116,7 +116,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
                   pressed && styles.closeButtonPressed,
                 ]}
               >
-                <Ionicons name="close" size={22} color={palette.text} />
+                <Ionicons name="close" size={25} color={palette.text} />
               </Pressable>
             </View>
 
@@ -233,9 +233,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     paddingRight: spacing.lg,
   },
   chip: {
-    height: 38,
+    height: 44,
     paddingHorizontal: 16,
     borderRadius: radius.pill,
     borderWidth: 1.5,
@@ -263,7 +263,7 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   chipText: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.accentDeep,
   },
   addButtonText: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: palette.onAccent,
   },

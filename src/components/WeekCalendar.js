@@ -206,7 +206,7 @@ export default function WeekCalendar({
       >
         <Ionicons
           name={expanded ? 'chevron-up' : 'chevron-down'}
-          size={20}
+          size={24}
           color={palette.text}
         />
       </Pressable>
@@ -223,7 +223,7 @@ const styles = StyleSheet.create({
   },
   arrow: {
     marginTop: 4,
-    height: 40,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },

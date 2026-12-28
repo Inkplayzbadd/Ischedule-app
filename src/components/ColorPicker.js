@@ -32,7 +32,7 @@ export default function ColorPicker({ value, onChange }) {
                 pressed && styles.swatchPressed,
               ]}
             >
-              {selected ? <Ionicons name="checkmark" size={16} color="#0B0D12" /> : null}
+              {selected ? <Ionicons name="checkmark" size={19} color="#0B0D12" /> : null}
             </Pressable>
           );
         })}
@@ -54,9 +54,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   swatch: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },

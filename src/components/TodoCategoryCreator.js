@@ -112,7 +112,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                   pressed && styles.closeButtonPressed,
                 ]}
               >
-                <Ionicons name="close" size={22} color={palette.text} />
+                <Ionicons name="close" size={25} color={palette.text} />
               </Pressable>
             </View>
 
@@ -225,9 +225,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -244,9 +244,9 @@ const styles = StyleSheet.create({
     paddingRight: spacing.lg,
   },
   dot: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     overflow: 'hidden',
   },
   dotSelected: {
@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.accentDeep,
   },
   addButtonText: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: palette.onAccent,
   },

@@ -75,7 +75,7 @@ export default function EventCard({ event, onEdit, onDelete }) {
         {confirming ? (
           <Text style={styles.confirmText}>Sure?</Text>
         ) : (
-          <Ionicons name="trash-outline" size={16} color={palette.textDim} />
+          <Ionicons name="trash-outline" size={22} color={palette.textDim} />
         )}
       </Pressable>
     </Pressable>
@@ -130,9 +130,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   delete: {
-    minWidth: 34,
-    height: 34,
-    paddingHorizontal: 8,
+    minWidth: 44,
+    height: 44,
+    paddingHorizontal: 12,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   confirmText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
     color: palette.danger,
   },

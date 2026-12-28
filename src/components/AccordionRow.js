@@ -77,12 +77,12 @@ export default function AccordionRow({
         {chevronMode === 'vertical' ? (
           <Ionicons
             name={open ? 'chevron-up' : 'chevron-down'}
-            size={19}
+            size={23}
             color={palette.text}
           />
         ) : (
           <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
-            <Ionicons name="chevron-forward" size={19} color={palette.text} />
+            <Ionicons name="chevron-forward" size={23} color={palette.text} />
           </Animated.View>
         )}
       </Pressable>

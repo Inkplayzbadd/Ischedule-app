@@ -171,7 +171,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
               pressed && styles.closeButtonPressed,
             ]}
           >
-            <Ionicons name="close" size={20} color={palette.textDim} />
+            <Ionicons name="close" size={25} color={palette.textDim} />
           </Pressable>
         </View>
 
@@ -225,7 +225,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
               pressed && styles.shareButtonPressed,
             ]}
           >
-            <Ionicons name="share-outline" size={18} color={palette.onAccent} />
+            <Ionicons name="share-outline" size={22} color={palette.onAccent} />
             <Text style={styles.shareButtonText}>Share list</Text>
           </Pressable>
         ) : null}
@@ -258,9 +258,9 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.glass,

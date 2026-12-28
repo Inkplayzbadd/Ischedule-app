@@ -302,7 +302,7 @@ export default function EventEditor({
                   pressed && styles.iconButtonPressed,
                 ]}
               >
-                <Ionicons name="close" size={20} color={palette.text} />
+                <Ionicons name="close" size={25} color={palette.text} />
               </Pressable>
             </View>
 
@@ -523,9 +523,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   iconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.glass,
@@ -615,7 +615,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     marginTop: spacing.xl,
-    paddingVertical: 12,
+    paddingVertical: 16,
     borderRadius: radius.md,
     backgroundColor: palette.dangerSoft,
   },
@@ -623,7 +623,7 @@ const styles = StyleSheet.create({
     opacity: 0.75,
   },
   deleteButtonText: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: palette.danger,
   },

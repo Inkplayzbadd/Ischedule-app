@@ -10,7 +10,7 @@ import { palette } from '../theme';
 export default function IconButton({
   name,
   onPress,
-  size = 20,
+  size = 24,
   color = palette.text,
   style,
   disabled = false,
@@ -45,8 +45,8 @@ export default function IconButton({
 
 const styles = StyleSheet.create({
   base: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
