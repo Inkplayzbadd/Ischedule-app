@@ -2013,6 +2013,8 @@ function AppShell() {
         width={208}
         borderRadius={10}
         contentStyle={styles.menuPopContent}
+        solid
+        arrowOffset={16}
       >
         <Pressable
           ref={settingsRowRef}

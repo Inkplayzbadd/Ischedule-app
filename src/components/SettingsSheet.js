@@ -277,6 +277,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           anchorRect={startingAnchor}
           onClose={() => setStartingOpen(false)}
           width={232}
+          solid
         >
           {OPTIONS.map((option) => {
             const selected = startView === option.key;

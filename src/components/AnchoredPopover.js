@@ -22,6 +22,11 @@ import { palette, radius, shadow, spacing } from '../theme';
  * from measure()); the panel is centered under the trigger, clamped
  * to the screen edges. `open` drives visibility — the exit animation
  * runs before the modal unmounts.
+ *
+ * `solid` swaps the frosted BlurView fill for an opaque surface.
+ * `arrowOffset` (px from the panel's left edge to the arrow centre)
+ * shifts the panel so the arrow sits near its left edge while still
+ * pointing at the trigger — used by the hamburger menu.
  */
 export default function AnchoredPopover({
   open,
@@ -30,6 +35,8 @@ export default function AnchoredPopover({
   width = 208,
   borderRadius = radius.md,
   contentStyle,
+  solid = false,
+  arrowOffset,
   children,
 }) {
   const { width: windowWidth } = useWindowDimensions();
@@ -67,9 +74,11 @@ export default function AnchoredPopover({
 
   const popWidth = Math.min(width, 300, windowWidth - 16);
   const centerX = anchorRect.x + anchorRect.width / 2;
+  const desiredLeft =
+    arrowOffset != null ? centerX - arrowOffset : centerX - popWidth / 2;
   const left = Math.max(
     8,
-    Math.min(centerX - popWidth / 2, windowWidth - popWidth - 8),
+    Math.min(desiredLeft, windowWidth - popWidth - 8),
   );
   const arrowX = centerX - left;
   const arrowPct = (arrowX / popWidth) * 100;
@@ -102,14 +111,27 @@ export default function AnchoredPopover({
           ]}
           pointerEvents="box-none"
         >
-          <BlurView
-            intensity={55}
-            tint="dark"
-            style={[styles.blur, { borderRadius }]}
-            pointerEvents="none"
-          />
+          {solid ? (
+            <View
+              style={[styles.solidFill, { borderRadius }]}
+              pointerEvents="none"
+            />
+          ) : (
+            <BlurView
+              intensity={55}
+              tint="dark"
+              style={[styles.blur, { borderRadius }]}
+              pointerEvents="none"
+            />
+          )}
           <View
-            style={[styles.arrow, { left: arrowX - 4 }]}
+            style={[
+              styles.arrow,
+              {
+                left: arrowX - 4,
+                backgroundColor: solid ? palette.surface2 : palette.materialStrong,
+              },
+            ]}
             pointerEvents="none"
           />
           <View style={[styles.content, contentStyle]}>{children}</View>
@@ -147,6 +169,18 @@ const styles = StyleSheet.create({
     borderColor: palette.separator,
     overflow: 'hidden',
     backgroundColor: palette.materialStrong,
+  },
+  solidFill: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.separator,
+    overflow: 'hidden',
+    backgroundColor: palette.surface2,
   },
   content: {
     paddingVertical: spacing.md,
