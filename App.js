@@ -2136,13 +2136,12 @@ function AppShell() {
                             {result.title}
                           </Text>
                         </View>
-                        <View style={styles.searchResultDivider} />
                         <Text style={styles.searchResultSub} numberOfLines={1}>
                           {result.kind === 'event'
-                            ? `Schedule${result.dateISO ? ` \u00B7 ${formatDayHeading(result.dateISO)}` : ''}${result.start ? ` | ${result.start}` : ''}`
+                            ? `Schedule${result.dateISO ? ` ${formatDayHeading(result.dateISO)}` : ''}${result.start ? ` ${result.start}` : ''}`
                             : result.kind === 'category'
                               ? 'Assignments list'
-                              : `Assignments \u00B7 ${result.category || ''}${result.todo?.completed ? ' \u00B7 done' : ''}`}
+                              : `Assignments ${result.category || ''}${result.todo?.completed ? ' done' : ''}`}
                         </Text>
                         {index < searchResults.length - 1 ? (
                           <View style={styles.searchResultSeparator} />
@@ -2828,16 +2827,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.text,
   },
-  searchResultDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: palette.separator,
-    marginVertical: 5,
-    marginLeft: 24,
-  },
   searchResultSub: {
     fontSize: 12,
     color: palette.textDim,
     marginLeft: 24,
+    // Same gap the old in-row divider line occupied (its margins),
+    // now just empty spacing between title and sub-label.
+    marginTop: 10,
   },
   searchResultSeparator: {
     height: StyleSheet.hairlineWidth,
