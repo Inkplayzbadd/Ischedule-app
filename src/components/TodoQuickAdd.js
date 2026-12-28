@@ -111,22 +111,10 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
             </View>
-            <View style={styles.closeRow}>
-              <Pressable
-                onPress={onClose}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Close quick add"
-                style={({ pressed }) => [
-                  styles.closeButton,
-                  pressed && styles.closeButtonPressed,
-                ]}
-              >
-                <Ionicons name="close" size={25} color={palette.text} />
-              </Pressable>
-            </View>
-
-            {categories.length > 0 ? (
+            {/* Close X shares the category chips' line, at its right
+                end (previously it sat on its own line above them). */}
+            <View style={styles.categoryRow}>
+              {categories.length > 0 ? (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -163,7 +151,22 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
                   );
                 })}
               </ScrollView>
-            ) : null}
+              ) : (
+                <View style={styles.chipsSpacer} />
+              )}
+              <Pressable
+                onPress={onClose}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close quick add"
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  pressed && styles.closeButtonPressed,
+                ]}
+              >
+                <Ionicons name="close" size={25} color={palette.text} />
+              </Pressable>
+            </View>
 
             <View style={styles.inputRow}>
               <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
@@ -246,10 +249,14 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: palette.separator,
   },
-  closeRow: {
+  categoryRow: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginBottom: spacing.xs,
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  chipsSpacer: {
+    flex: 1,
   },
   closeButton: {
     width: 44,
@@ -262,8 +269,8 @@ const styles = StyleSheet.create({
     backgroundColor: palette.glass,
   },
   chipsScroller: {
+    flex: 1,
     flexGrow: 0,
-    marginBottom: spacing.md,
   },
   chipsRow: {
     gap: spacing.sm,

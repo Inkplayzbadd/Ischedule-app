@@ -73,11 +73,11 @@ function chunkRows(groups) {
   return rows;
 }
 
-function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAdd, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null }) {
+function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAdd, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
   const rows = useMemo(() => chunkRows(groups), [groups]);
 
   return (
-    <View style={styles.grid}>
+    <View style={[styles.grid, !noTopMargin && styles.gridTopMargin]}>
       {rows.map((row, rowIndex) => (
         <View key={rowIndex} style={styles.gridRow}>
           {row.map((group) => (
@@ -139,6 +139,12 @@ export default function TodoBoard({
   highlightedTodoId = null,
   highlightedCategoryKey = null,
 }) {
+  // Edit/delete mode bars render above the board (in App); when one
+  // is showing, the board sits right under it with no extra top gap.
+  const barActive = Boolean(
+    deleteMode || editMode || editCategoryKey || deleteCategoryKey,
+  );
+
   const allGroups = useMemo(
     () => groupTodos(todos, todoOrder),
     [todos, todoOrder],
@@ -216,7 +222,7 @@ export default function TodoBoard({
     // box — coloured dot + header row on top, empty body below. The
     // arrow opens a fresh assignment editor, like on a category card.
     return (
-      <View style={styles.gridRow}>
+      <View style={[styles.gridRow, !barActive && styles.gridTopMargin]}>
         <View style={styles.gridCell}>
           <View
             style={[
@@ -356,6 +362,7 @@ export default function TodoBoard({
       onMoveTodoToCategory={onMoveTodoToCategory}
       highlightedTodoId={highlightedTodoId}
       highlightedCategoryKey={highlightedCategoryKey}
+      noTopMargin={barActive}
     />
   );
 }
@@ -363,6 +370,12 @@ export default function TodoBoard({
 const styles = StyleSheet.create({
   grid: {
     gap: 10,
+  },
+  // Pushes the category boxes down from the top of the Tasks page
+  // (they sat flush under the header); skipped when a mode bar
+  // already occupies that space.
+  gridTopMargin: {
+    marginTop: spacing.xl,
   },
   gridRow: {
     flexDirection: 'row',
