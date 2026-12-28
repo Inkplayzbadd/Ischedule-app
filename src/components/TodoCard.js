@@ -499,7 +499,7 @@ export default function TodoCard({
                   pressed && styles.actionPillPressed,
                 ]}
               >
-                <Ionicons name="pencil-outline" size={17} color={palette.text} />
+                <Ionicons name="pencil-outline" size={22} color={palette.text} />
                 <Text style={styles.actionText}>Edit</Text>
               </Pressable>
               <Pressable
@@ -512,7 +512,7 @@ export default function TodoCard({
                   pressed && styles.actionPillPressed,
                 ]}
               >
-                <Ionicons name="trash-outline" size={17} color={palette.danger} />
+                <Ionicons name="trash-outline" size={22} color={palette.danger} />
                 <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
               </Pressable>
             </View>
@@ -575,7 +575,7 @@ export default function TodoCard({
             pressed && styles.emptyDeleteButtonPressed,
           ]}
         >
-          <Ionicons name="trash-outline" size={20} color={palette.danger} />
+          <Ionicons name="trash-outline" size={24} color={palette.danger} />
         </Pressable>
       ) : null}
     </View>
@@ -765,11 +765,11 @@ function TodoRow({
       >
         {deleteMode ? (
           <View style={styles.deleteCircle}>
-            <Ionicons name="trash-outline" size={13} color={palette.danger} />
+            <Ionicons name="trash-outline" size={16} color={palette.danger} />
           </View>
         ) : editMode ? (
           <View style={styles.editCircle}>
-            <Ionicons name="pencil-outline" size={13} color={palette.text} />
+            <Ionicons name="pencil-outline" size={16} color={palette.text} />
           </View>
         ) : (
           <View
@@ -781,7 +781,7 @@ function TodoRow({
             ]}
           >
             {completed ? (
-              <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+              <Ionicons name="checkmark" size={18} color="#FFFFFF" />
             ) : null}
           </View>
         )}
@@ -816,7 +816,7 @@ function TodoRow({
             transform: [{ scale: handleScale }],
           }}
         >
-          <Ionicons name="menu" size={20} color={palette.textFaint} />
+          <Ionicons name="menu" size={24} color={palette.textFaint} />
         </Animated.View>
       </View>
     </Animated.View>
@@ -893,7 +893,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    height: 40,
+    height: 48,
     paddingHorizontal: spacing.sm,
     borderRadius: radius.pill,
     overflow: 'hidden',
@@ -908,7 +908,7 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   actionText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
     color: palette.text,
   },
@@ -952,7 +952,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dragHandle: {
-    width: 32,
+    width: 36,
     alignSelf: 'stretch',
     alignItems: 'center',
     justifyContent: 'center',
@@ -985,9 +985,9 @@ const styles = StyleSheet.create({
     opacity: 0.72,
   },
   checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
@@ -997,9 +997,9 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   deleteCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: palette.dangerSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1007,9 +1007,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   editCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: palette.surface3,
     alignItems: 'center',
     justifyContent: 'center',

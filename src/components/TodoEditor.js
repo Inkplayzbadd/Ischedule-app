@@ -139,7 +139,7 @@ export default function TodoEditor({
                   pressed && styles.iconButtonPressed,
                 ]}
               >
-                <Ionicons name="close" size={20} color={palette.textDim} />
+                <Ionicons name="close" size={25} color={palette.textDim} />
               </Pressable>
             </View>
 
@@ -244,7 +244,7 @@ export default function TodoEditor({
                   pressed && styles.primaryButtonPressed,
                 ]}
               >
-                <Ionicons name="checkmark" size={16} color={palette.onAccent} />
+                <Ionicons name="checkmark" size={20} color={palette.onAccent} />
                 <Text style={styles.primaryButtonText}>{isEditing ? 'Save changes' : 'Add assignment'}</Text>
               </Pressable>
             </View>
@@ -299,9 +299,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   iconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.glass,

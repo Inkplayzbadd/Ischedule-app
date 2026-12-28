@@ -11,12 +11,39 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, shadow, spacing } from '../theme';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
   { key: 'todos', label: 'Assignments', icon: 'list-outline' },
 ];
+
+/** iOS-style switch shown on the right of each Starting screen row: blue
+ * track + thumb slid right when that screen opens first, grey +
+ * thumb left when it doesn't. Thumb (transform) and track fill
+ * (opacity) animate on the native driver. */
+function FirstScreenSwitch({ on }) {
+  const anim = useRef(new Animated.Value(on ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: on ? 1 : 0,
+      duration: 220,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [on, anim]);
+  const thumbX = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 22] });
+  return (
+    <View style={styles.switchTrack}>
+      <Animated.View
+        style={[styles.switchTrackFill, { opacity: anim }]}
+      />
+      <Animated.View
+        style={[styles.switchThumb, { transform: [{ translateX: thumbX }] }]}
+      />
+    </View>
+  );
+}
 
 /**
  * Main settings, presented full-screen with a shared-element morph: the
@@ -140,13 +167,13 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
             paddingTop: insets.top + spacing.lg,
             paddingBottom: insets.bottom + spacing.xl,
             opacity: progress.interpolate({
-              inputRange: [0.25, 1],
+              inputRange: [0.4, 1],
               outputRange: [0, 1],
             }),
             transform: [
               {
                 translateY: progress.interpolate({
-                  inputRange: [0.35, 1],
+                  inputRange: [0.45, 1],
                   outputRange: [12, 0],
                 }),
               },
@@ -166,11 +193,11 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
               pressed && styles.closeButtonPressed,
             ]}
           >
-            <Ionicons name="close" size={20} color={palette.textDim} />
+            <Ionicons name="close" size={25} color={palette.textDim} />
           </Pressable>
         </View>
 
-        <Text style={styles.label}>First screen</Text>
+        <Text style={styles.label}>Starting screen</Text>
         <View style={styles.optionsCard}>
           {OPTIONS.map((option) => {
             const selected = startView === option.key;
@@ -199,11 +226,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
                 >
                   {option.label}
                 </Text>
-                <View style={styles.optionCheck}>
-                  {selected ? (
-                    <Ionicons name="checkmark" size={19} color={palette.accentText} />
-                  ) : null}
-                </View>
+                <FirstScreenSwitch on={selected} />
               </Pressable>
             );
           })}
@@ -237,9 +260,9 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.glass,
@@ -254,10 +277,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: palette.textFaint,
-    marginTop: spacing.lg,
-    marginBottom: spacing.sm,
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
   },
   optionsCard: {
+    alignSelf: 'flex-start',
     borderRadius: radius.lg,
     backgroundColor: palette.surface2,
     overflow: 'hidden',
@@ -265,8 +289,8 @@ const styles = StyleSheet.create({
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 52,
+    gap: 8,
+    minHeight: 48,
     paddingHorizontal: spacing.md,
   },
   optionRowPressed: {
@@ -281,8 +305,31 @@ const styles = StyleSheet.create({
   optionTextSelected: {
     color: palette.text,
   },
-  optionCheck: {
-    width: 22,
-    alignItems: 'flex-end',
+  switchTrack: {
+    width: 58,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: palette.surface3,
+    justifyContent: 'center',
+    overflow: 'hidden',
+    flexShrink: 0,
+  },
+  switchTrackFill: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 18,
+    backgroundColor: palette.accent,
+  },
+  switchThumb: {
+    position: 'absolute',
+    left: 3,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#FFFFFF',
+    ...shadow.card,
   },
 });

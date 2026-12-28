@@ -1494,7 +1494,7 @@ function AppShell() {
             >
               <Ionicons
                 name="search-outline"
-                size={22}
+                size={26}
                 color={searchOpen ? palette.accentText : palette.text}
               />
             </Pressable>
@@ -1509,7 +1509,7 @@ function AppShell() {
                 pressed && styles.bareIconButtonPressed,
               ]}
             >
-              <Ionicons name="share-outline" size={21} color={palette.text} />
+              <Ionicons name="share-outline" size={25} color={palette.text} />
             </Pressable>
           </View>
 
@@ -1543,7 +1543,7 @@ function AppShell() {
                   accessibilityRole="button"
                   accessibilityLabel="Close search"
                 >
-                  <Ionicons name="close" size={19} color={palette.textFaint} />
+                  <Ionicons name="close" size={23} color={palette.textFaint} />
                 </Pressable>
               </Animated.View>
             </View>
@@ -1581,7 +1581,7 @@ function AppShell() {
                   name="chevron-back"
                   onPress={() => (calendarOpen ? goCalendarMonth(-1) : goWeek(-1))}
                   label={calendarOpen ? 'Previous month' : 'Previous week'}
-                  size={19}
+                  size={25}
                   style={styles.weekNavButton}
                 />
                 <View style={styles.weekNavCenter}>
@@ -1591,7 +1591,7 @@ function AppShell() {
                   name="chevron-forward"
                   onPress={() => (calendarOpen ? goCalendarMonth(1) : goWeek(1))}
                   label={calendarOpen ? 'Next month' : 'Next week'}
-                  size={19}
+                  size={25}
                   style={styles.weekNavButton}
                 />
               </View>
@@ -1630,7 +1630,7 @@ function AppShell() {
                   pressed && styles.chipPressed,
                 ]}
               >
-                <Ionicons name="add" size={14} color={palette.onAccent} />
+                <Ionicons name="add" size={18} color={palette.onAccent} />
                 <Text style={styles.addChipText}>Add event</Text>
               </Pressable>
             </View>
@@ -1826,7 +1826,7 @@ function AppShell() {
               >
                 <Ionicons
                   name="settings-outline"
-                  size={18}
+                  size={24}
                   color={palette.textDim}
                 />
                 <Text style={styles.menuRowText}>Settings</Text>
@@ -1872,7 +1872,7 @@ function AppShell() {
           pressed && styles.fabPressed,
         ]}
       >
-        <Ionicons name="add" size={27} color={palette.onAccent} />
+        <Ionicons name="add" size={32} color={palette.onAccent} />
       </Pressable>
 
       {/* ---------- toast ---------- */}
@@ -2010,14 +2010,14 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 5,
   },
   hamburgerButtonPressed: {
     opacity: 0.65,
   },
   hamburgerLine: {
-    width: 22,
-    height: 2,
+    width: 27,
+    height: 3,
     borderRadius: 1,
     backgroundColor: palette.text,
   },
@@ -2062,7 +2062,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 44,
+    minHeight: 52,
     paddingHorizontal: spacing.md,
     borderRadius: 10,
   },
@@ -2146,8 +2146,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   weekNavButton: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     flexShrink: 0,
   },
   weekNavCenter: {
@@ -2269,9 +2269,9 @@ const styles = StyleSheet.create({
   /* floating buttons */
   fab: {
     position: 'absolute',
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     backgroundColor: palette.accent,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2284,9 +2284,9 @@ const styles = StyleSheet.create({
   },
   newCategoryFab: {
     position: 'absolute',
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: palette.glass,

@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
   wrap: {
     flex: 2,
     maxWidth: 300,
-    height: 44,
+    height: 48,
     flexDirection: 'row',
     padding: 4,
     borderRadius: radius.pill,
