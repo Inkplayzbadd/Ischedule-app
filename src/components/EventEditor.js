@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import useInstantPress from '../utils/useInstantPress';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -190,6 +191,9 @@ export default function EventEditor({
   // Pencil beside the big time: enter preset-edit mode (starting from
   // whichever preset matches the current times, else the first), or
   // leave it and apply the edited preset to this event.
+  // Close/pencil icon buttons fire on press-in (no release delay).
+  const closePress = useInstantPress(onClose);
+
   const togglePresetEditing = () => {
     if (editingPresetIndex !== null) {
       const preset = presets[editingPresetIndex];
@@ -205,6 +209,7 @@ export default function EventEditor({
     );
     setEditingPresetIndex(match >= 0 ? match : 0);
   };
+  const pencilPress = useInstantPress(togglePresetEditing);
 
   const toggleTimeSection = (section) => {
     setOpenTimeSection((prev) => (prev === section ? null : section));
@@ -322,7 +327,7 @@ export default function EventEditor({
             <View style={styles.header}>
               <View style={{ flex: 1 }} />
               <Pressable
-                onPress={onClose}
+                {...closePress}
                 hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Close editor"
@@ -402,7 +407,7 @@ export default function EventEditor({
                   {formatTimeRange(sliderStart, sliderEnd)}
                 </Text>
                 <Pressable
-                  onPress={togglePresetEditing}
+                  {...pencilPress}
                   hitSlop={10}
                   accessibilityRole="button"
                   accessibilityLabel={

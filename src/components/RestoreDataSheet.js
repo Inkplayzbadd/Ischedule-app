@@ -22,6 +22,7 @@ import { palette, radius, spacing } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import { extractStructuredList } from '../services/visionExtraction';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+import useInstantPress from '../utils/useInstantPress';
 
 /**
  * Restore Data: turn a photo of a list into structured categories.
@@ -227,6 +228,7 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
       useNativeDriver: true,
     }).start();
   }, [sheetY, backdropAnim]);
+  const closePress = useInstantPress(animateClose);
 
   // Swipe-down on the header (above the drag indicator) dismisses.
   const headerPanHandlers = useMemo(
@@ -496,7 +498,7 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
               <View style={styles.titleRow}>
                 <Text style={styles.title}>Restore Data</Text>
                 <Pressable
-                  onPress={animateClose}
+                  {...closePress}
                   hitSlop={10}
                   accessibilityRole="button"
                   accessibilityLabel="Close restore data"

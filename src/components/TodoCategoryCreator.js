@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
+import useInstantPress from '../utils/useInstantPress';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
@@ -35,6 +36,7 @@ import useRecentColors from '../hooks/useRecentColors';
  * quick-add chips. Stays open (cleared) after each create.
  */
 export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
+  const closePress = useInstantPress(onClose);
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [color, setColor] = useState(DEFAULT_TODO_COLOR);
@@ -126,7 +128,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
             </View>
             <View style={styles.closeRow}>
               <Pressable
-                onPress={onClose}
+                {...closePress}
                 hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Close new category"

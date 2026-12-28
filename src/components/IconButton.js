@@ -2,10 +2,14 @@ import React from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { palette } from '../theme';
+import useInstantPress from '../utils/useInstantPress';
 
 /**
  * Flat circular icon button used throughout the header and week
- * navigation.
+ * navigation. Fires on press-in (no release delay) unless
+ * `immediate={false}` - buttons sitting inside a swipe zone (the
+ * week chevrons) keep release-based presses so a sideways swipe
+ * starting on them pages the month instead of also stepping.
  */
 export default function IconButton({
   name,
@@ -17,10 +21,12 @@ export default function IconButton({
   hitSlop = 8,
   label,
   active = false,
+  immediate = true,
 }) {
+  const instantPress = useInstantPress(onPress);
   return (
     <Pressable
-      onPress={onPress}
+      {...(immediate ? instantPress : { onPress })}
       disabled={disabled}
       hitSlop={hitSlop}
       accessibilityRole="button"

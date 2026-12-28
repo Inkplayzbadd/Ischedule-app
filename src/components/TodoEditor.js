@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
+import useInstantPress from '../utils/useInstantPress';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
@@ -32,6 +33,7 @@ export default function TodoEditor({
   onClose,
   onSave,
 }) {
+  const closePress = useInstantPress(onClose);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
   const [color, setColor] = useState(DEFAULT_TODO_COLOR);
@@ -138,7 +140,7 @@ export default function TodoEditor({
             <View style={styles.header}>
               <View style={{ flex: 1 }} />
               <Pressable
-                onPress={onClose}
+                {...closePress}
                 hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Close assignment editor"

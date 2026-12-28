@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+import useInstantPress from '../utils/useInstantPress';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -76,6 +77,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
       }
     });
   }, [progress]);
+  const closePress = useInstantPress(handleClose);
 
   const toggleStarting = () => {
     if (startingOpen) {
@@ -175,7 +177,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
         <View {...dragHandlers} style={styles.header}>
           <Text style={styles.heading}>Main Settings</Text>
           <Pressable
-            onPress={handleClose}
+            {...closePress}
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel="Close settings"

@@ -58,6 +58,7 @@ import {
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked } from './src/utils/pageDragLock';
+import useInstantPress from './src/utils/useInstantPress';
 import WeekCalendar from './src/components/WeekCalendar';
 import MonthLabel from './src/components/MonthLabel';
 import EventCard from './src/components/EventCard';
@@ -614,6 +615,25 @@ function AppShell() {
       openRestore({ x: 22, y: 120, width: 208, height: 36 });
     }
   }, [closeMenu]);
+  const restoreRowPress = useInstantPress(handlePressRestoreMenuRow);
+
+  const handlePressSettingsMenuRow = useCallback(() => {
+    const openSettings = () => {
+      closeMenu();
+      setSettingsOpen(true);
+    };
+    if (settingsRowRef.current?.measureInWindow) {
+      settingsRowRef.current.measureInWindow(
+        (x, y, width, height) => {
+          setSettingsOrigin({ x, y, width, height });
+          openSettings();
+        },
+      );
+    } else {
+      openSettings();
+    }
+  }, [closeMenu]);
+  const settingsRowPress = useInstantPress(handlePressSettingsMenuRow);
 
   const toggleMenu = useCallback(() => {
     if (menuOpen) {
@@ -641,6 +661,8 @@ function AppShell() {
       });
     }
   }, [menuOpen, insets.top, width]);
+  // Header/menu icon buttons fire on press-in - no release delay.
+  const hamburgerPress = useInstantPress(toggleMenu);
 
   const toggleSearch = useCallback(() => {
     if (searchOpen) {
@@ -660,6 +682,8 @@ function AppShell() {
       animateExpand(searchAnim, 1, { useNativeDriver: false }).start();
     }
   }, [searchOpen, searchAnim]);
+  const searchPress = useInstantPress(toggleSearch);
+  const closeSearchPress = useInstantPress(toggleSearch);
 
   const enableEditMode = useCallback(() => {
     setEditMode(true);
@@ -1899,6 +1923,7 @@ function AppShell() {
     });
     setOverviewOpen(true);
   }, [activateTodos]);
+  const overviewPress = useInstantPress(openAssignmentsOverview);
 
   const handleShareAssignments = useCallback(async () => {
     if (overviewGroups.length === 0) {
@@ -2127,7 +2152,7 @@ function AppShell() {
           <View style={styles.headerSideLeft}>
             <Pressable
               ref={menuButtonRef}
-              onPress={toggleMenu}
+              {...hamburgerPress}
               accessibilityRole="button"
               accessibilityLabel="Menu"
               accessibilityState={{ expanded: menuOpen }}
@@ -2147,7 +2172,7 @@ function AppShell() {
 
           <View style={styles.headerSideRight}>
             <Pressable
-              onPress={toggleSearch}
+              {...searchPress}
               accessibilityRole="button"
               accessibilityLabel="Search"
               accessibilityState={{ selected: searchOpen }}
@@ -2165,7 +2190,7 @@ function AppShell() {
             </Pressable>
             <Pressable
               ref={shareBtnRef}
-              onPress={openAssignmentsOverview}
+              {...overviewPress}
               accessibilityRole="button"
               accessibilityLabel="Assignments overview"
               hitSlop={8}
@@ -2203,7 +2228,7 @@ function AppShell() {
                   autoFocus={searchOpen}
                 />
                 <Pressable
-                  onPress={toggleSearch}
+                  {...closeSearchPress}
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Close search"
@@ -2357,6 +2382,7 @@ function AppShell() {
               <View style={styles.weekNav}>
                 <IconButton
                   name="chevron-back"
+                  immediate={false}
                   onPress={() => (calendarOpen ? goCalendarMonth(-1) : goWeek(-1))}
                   label={calendarOpen ? 'Previous month' : 'Previous week'}
                   size={25}
@@ -2382,6 +2408,7 @@ function AppShell() {
                 </View>
                 <IconButton
                   name="chevron-forward"
+                  immediate={false}
                   onPress={() => (calendarOpen ? goCalendarMonth(1) : goWeek(1))}
                   label={calendarOpen ? 'Next month' : 'Next week'}
                   size={25}
@@ -2602,22 +2629,7 @@ function AppShell() {
       >
         <Pressable
           ref={settingsRowRef}
-          onPress={() => {
-            const openSettings = () => {
-              closeMenu();
-              setSettingsOpen(true);
-            };
-            if (settingsRowRef.current?.measureInWindow) {
-              settingsRowRef.current.measureInWindow(
-                (x, y, width, height) => {
-                  setSettingsOrigin({ x, y, width, height });
-                  openSettings();
-                },
-              );
-            } else {
-              openSettings();
-            }
-          }}
+          {...settingsRowPress}
           accessibilityRole="button"
           accessibilityLabel="Settings"
           style={({ pressed }) => [
@@ -2630,7 +2642,7 @@ function AppShell() {
         </Pressable>
         <Pressable
           ref={menuRestoreRowRef}
-          onPress={handlePressRestoreMenuRow}
+          {...restoreRowPress}
           accessibilityRole="button"
           accessibilityLabel="Restore Data"
           style={({ pressed }) => [

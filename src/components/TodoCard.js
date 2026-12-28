@@ -8,6 +8,7 @@ import AnchoredPopover from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
 import AccentGlossFill from './AccentGlossFill';
 import { animateExpand } from '../utils/motion';
+import useInstantPress from '../utils/useInstantPress';
 import {
   clearTodoDragTarget,
   endTodoDrag,
@@ -60,20 +61,22 @@ export default function TodoCard({
     animateExpand(gearAnim, actionsOpen ? 1 : 0).start();
   }, [actionsOpen, gearAnim]);
 
+  // Cached gear rect (kept fresh on layout) so the settings
+  // popover opens on the press itself instead of waiting for a
+  // measureInWindow round-trip; the measure below then refines it.
+  const gearAnchorRef = useRef(null);
   const toggleActions = () => {
     if (actionsOpen) {
       setActionsOpen(false);
       return;
     }
-    const node = gearRef.current;
-    if (node) {
-      node.measureInWindow((px, py, w, h) => {
-        setGearAnchor({ x: px, y: py, width: w, height: h });
-        setActionsOpen(true);
-      });
-    } else {
-      setActionsOpen(true);
-    }
+    if (gearAnchorRef.current) setGearAnchor(gearAnchorRef.current);
+    setActionsOpen(true);
+    gearRef.current?.measureInWindow?.((px, py, w, h) => {
+      const rect = { x: px, y: py, width: w, height: h };
+      gearAnchorRef.current = rect;
+      setGearAnchor(rect);
+    });
   };
 
   // Edit-mode category rename: the pencil beside the category name
@@ -476,6 +479,13 @@ export default function TodoCard({
     if (onEnterDeleteMode) onEnterDeleteMode(group.key);
   };
 
+  // Icon buttons fire on press-in (no release delay).
+  const gearPress = useInstantPress(toggleActions);
+  const addPress = useInstantPress(() => onAdd(group));
+  const popEditPress = useInstantPress(handleEnterEdit);
+  const popDeletePress = useInstantPress(handleEnterDelete);
+  const emptyTrashPress = useInstantPress(() => onDeleteCategory(group));
+
   const sessionNow = getTodoDragSession();
   const isDropTarget =
     sessionNow.active &&
@@ -548,7 +558,14 @@ export default function TodoCard({
           <View style={styles.headerActions}>
             <Pressable
               ref={gearRef}
-              onPress={toggleActions}
+              {...gearPress}
+              onLayout={() => {
+                gearRef.current?.measureInWindow?.((px, py, w, h) => {
+                  if (w > 0 && h > 0) {
+                    gearAnchorRef.current = { x: px, y: py, width: w, height: h };
+                  }
+                });
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={
@@ -582,7 +599,7 @@ export default function TodoCard({
               </Animated.View>
             </Pressable>
             <Pressable
-              onPress={() => onAdd(group)}
+              {...addPress}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`Add task to ${group.category}`}
@@ -611,7 +628,7 @@ export default function TodoCard({
         solid
       >
         <Pressable
-          onPress={handleEnterEdit}
+          {...popEditPress}
           accessibilityRole="button"
           accessibilityLabel={`Edit ${group.category} assignments`}
           style={({ pressed }) => [
@@ -623,7 +640,7 @@ export default function TodoCard({
           <Text style={styles.actionText}>Edit</Text>
         </Pressable>
         <Pressable
-          onPress={handleEnterDelete}
+          {...popDeletePress}
           accessibilityRole="button"
           accessibilityLabel={`Delete ${group.category} assignments`}
           style={({ pressed }) => [
@@ -684,7 +701,7 @@ export default function TodoCard({
 
       {group.items.length === 0 && deleteMode && onDeleteCategory ? (
         <Pressable
-          onPress={() => onDeleteCategory(group)}
+          {...emptyTrashPress}
           accessibilityRole="button"
           accessibilityLabel={`Delete ${group.category} category`}
           style={({ pressed }) => [

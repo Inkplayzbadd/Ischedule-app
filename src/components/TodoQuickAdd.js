@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
+import useInstantPress from '../utils/useInstantPress';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
@@ -27,6 +28,7 @@ import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme
  * via a box's own + button.
  */
 export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd }) {
+  const closePress = useInstantPress(onClose);
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
   const [selectedKey, setSelectedKey] = useState(null);
@@ -155,7 +157,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
                 <View style={styles.chipsSpacer} />
               )}
               <Pressable
-                onPress={onClose}
+                {...closePress}
                 hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Close quick add"

@@ -56,7 +56,13 @@ export default function AnchoredPopover({
       // dead). JS animations cannot be stranded like that, and the
       // catch guarantees the panel still lands visible.
       try {
-        animateExpand(anim, 1, { useNativeDriver: false }).start();
+        // Snappier spring than the shared expand: the panel should
+        // be visibly there within a frame or two of the tap, not
+        // ease in over ~half a second.
+        animateExpand(anim, 1, {
+          useNativeDriver: false,
+          spring: { stiffness: 520, damping: 30, mass: 0.7 },
+        }).start();
       } catch (e) {
         anim.setValue(1);
       }
@@ -111,6 +117,7 @@ export default function AnchoredPopover({
       <View style={styles.root}>
         <Pressable
           style={styles.backdrop}
+          onPressIn={onClose}
           onPress={onClose}
           accessibilityRole="button"
           accessibilityLabel="Close popover"
