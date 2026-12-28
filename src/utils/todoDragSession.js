@@ -26,6 +26,10 @@ let session = {
   title: null,
   colorHex: null,
   fromKey: null,
+  // Set by the source card at drag start: cross-category drops are
+  // only accepted in edit mode; normal-mode drags reorder within
+  // their own category only.
+  allowCrossCategory: false,
   targetKey: null,
   targetIndex: null,
   targetCategory: null,
@@ -94,13 +98,20 @@ function measureAllCards() {
   });
 }
 
-export function startTodoDrag({ todoId, fromKey, title, colorHex }) {
+export function startTodoDrag({
+  todoId,
+  fromKey,
+  title,
+  colorHex,
+  allowCrossCategory = false,
+}) {
   session = {
     active: true,
     todoId: String(todoId),
     title: title || null,
     colorHex: colorHex || null,
     fromKey,
+    allowCrossCategory: Boolean(allowCrossCategory),
     targetKey: null,
     targetIndex: null,
     targetCategory: null,
@@ -222,6 +233,7 @@ export function endTodoDrag() {
     title: null,
     colorHex: null,
     fromKey: null,
+    allowCrossCategory: false,
     targetKey: null,
     targetIndex: null,
     targetCategory: null,

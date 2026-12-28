@@ -1,11 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Animated, Easing, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { colorFor, palette, radius, spacing } from '../theme';
+import { EVENT_COLORS, colorFor, palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
+import HighlightFlash from './HighlightFlash';
 import AccentGlossFill from './AccentGlossFill';
-import { animateExpand } from '../utils/motion';
+import { animateExpand, PANEL_EXPAND_SPRING } from '../utils/motion';
+import HsvColorPicker from './HsvColorPicker';
+import useRecentColors from '../hooks/useRecentColors';
+import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
 import {
   clearTodoDragTarget,
   endTodoDrag,
@@ -27,16 +37,18 @@ export default function TodoCard({
   deleteMode = false,
   editMode = false,
   onToggle,
-  onEdit,
+  onRenameTodo,
   onEnterEditMode,
   onEnterDeleteMode,
   onDelete,
   onDeleteCategory,
   onRenameCategory,
   onDropTodoOnDate,
-  onAdd,
+  onAddTodoToCategory,
   onReorderTodos,
   onMoveTodoToCategory,
+  highlightedTodoId = null,
+  highlighted = false,
 }) {
   const color = colorFor(group.colorKey);
 
@@ -56,20 +68,22 @@ export default function TodoCard({
     animateExpand(gearAnim, actionsOpen ? 1 : 0).start();
   }, [actionsOpen, gearAnim]);
 
+  // Cached gear rect (kept fresh on layout) so the settings
+  // popover opens on the press itself instead of waiting for a
+  // measureInWindow round-trip; the measure below then refines it.
+  const gearAnchorRef = useRef(null);
   const toggleActions = () => {
     if (actionsOpen) {
       setActionsOpen(false);
       return;
     }
-    const node = gearRef.current;
-    if (node) {
-      node.measureInWindow((px, py, w, h) => {
-        setGearAnchor({ x: px, y: py, width: w, height: h });
-        setActionsOpen(true);
-      });
-    } else {
-      setActionsOpen(true);
-    }
+    if (gearAnchorRef.current) setGearAnchor(gearAnchorRef.current);
+    setActionsOpen(true);
+    gearRef.current?.measureInWindow?.((px, py, w, h) => {
+      const rect = { x: px, y: py, width: w, height: h };
+      gearAnchorRef.current = rect;
+      setGearAnchor(rect);
+    });
   };
 
   // Edit-mode category rename: the pencil beside the category name
@@ -80,6 +94,22 @@ export default function TodoCard({
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [renameError, setRenameError] = useState('');
+  // Category colour is edited from this same panel (the category
+  // pencil is the only place colour changes; item pencils offer a
+  // name-only panel). Seeded from the group when the panel opens.
+  const [renameColorDraft, setRenameColorDraft] = useState(group.colorKey);
+  // Colour picking mirrors the new-category creator exactly: preset/
+  // recent dots record immediately, HSV drags record once settled.
+  const { recents: renameRecents, record: recordRenameColor } =
+    useRecentColors();
+  const handleRenameDotPress = (key) => {
+    recordRenameColor(key, { immediate: true });
+    setRenameColorDraft(key);
+  };
+  const handleRenameHsvChange = (next) => {
+    recordRenameColor(next);
+    setRenameColorDraft(next);
+  };
   const [pencilAnchor, setPencilAnchor] = useState(null);
   const pencilRef = useRef(null);
   const renameAnim = useRef(new Animated.Value(0)).current;
@@ -87,11 +117,12 @@ export default function TodoCard({
   useEffect(() => {
     if (!renameOpen) return;
     renameAnim.setValue(0);
-    animateExpand(renameAnim, 1).start();
+    animateExpand(renameAnim, 1, { spring: PANEL_EXPAND_SPRING }).start();
   }, [renameOpen, renameAnim]);
 
   const openRename = () => {
     setRenameDraft(group.category);
+    setRenameColorDraft(group.colorKey);
     setRenameError('');
     const node = pencilRef.current;
     if (node) {
@@ -107,20 +138,26 @@ export default function TodoCard({
   const closeRename = () => setRenameOpen(false);
 
   const trimmedRename = renameDraft.replace(/\s+/g, ' ').trim();
+  const renameColorChanged = renameColorDraft !== group.colorKey;
   const canSaveRename =
-    trimmedRename.length > 0 && trimmedRename !== group.category;
+    trimmedRename.length > 0 &&
+    (trimmedRename !== group.category || renameColorChanged);
 
   const handleSaveRename = async () => {
     if (!trimmedRename) {
       setRenameError('Give the category a name first.');
       return;
     }
-    if (trimmedRename === group.category) {
+    if (trimmedRename === group.category && !renameColorChanged) {
       setRenameOpen(false);
       return;
     }
     if (!onRenameCategory) return;
-    const result = await onRenameCategory(group, trimmedRename);
+    const result = await onRenameCategory(
+      group,
+      trimmedRename,
+      renameColorChanged ? renameColorDraft : undefined,
+    );
     if (result === true) {
       setRenameOpen(false);
     } else if (typeof result === 'string') {
@@ -128,10 +165,135 @@ export default function TodoCard({
     }
   };
 
+  // Edit-mode item rename: the pencil circle on a list item opens
+  // the same kind of small centred panel as the category rename
+  // (expanding out of the pencil), but with only one thing to
+  // change - the item's name. Colour/category stay untouched here;
+  // colour is changed from the category pencil panel only.
+  const [itemRenameOpen, setItemRenameOpen] = useState(false);
+  const [itemRenameTodo, setItemRenameTodo] = useState(null);
+  const [itemRenameDraft, setItemRenameDraft] = useState('');
+  const [itemRenameError, setItemRenameError] = useState('');
+  const [itemAnchor, setItemAnchor] = useState(null);
+  const itemRenameAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!itemRenameOpen) return;
+    itemRenameAnim.setValue(0);
+    animateExpand(itemRenameAnim, 1, { spring: PANEL_EXPAND_SPRING }).start();
+  }, [itemRenameOpen, itemRenameAnim]);
+
+  const openItemRename = (todo, anchor) => {
+    setItemRenameTodo(todo);
+    setItemRenameDraft(todo.title || '');
+    setItemRenameError('');
+    setItemAnchor(anchor);
+    setItemRenameOpen(true);
+  };
+
+  const closeItemRename = () => setItemRenameOpen(false);
+
+  const trimmedItemTitle = itemRenameDraft.replace(/\s+/g, ' ').trim();
+  const canSaveItemRename =
+    trimmedItemTitle.length > 0 &&
+    Boolean(itemRenameTodo) &&
+    trimmedItemTitle !== itemRenameTodo.title;
+
+  const handleSaveItemRename = async () => {
+    if (!trimmedItemTitle) {
+      setItemRenameError('Give the assignment a name first.');
+      return;
+    }
+    if (!itemRenameTodo || trimmedItemTitle === itemRenameTodo.title) {
+      setItemRenameOpen(false);
+      return;
+    }
+    if (!onRenameTodo) return;
+    const result = await onRenameTodo(itemRenameTodo, trimmedItemTitle);
+    if (result === true) {
+      setItemRenameOpen(false);
+    } else if (typeof result === 'string') {
+      setItemRenameError(result);
+    }
+  };
+
+  // Add-assignment panel: the header + button opens the same kind
+  // of simple panel as the item pencil rename (expanding out of
+  // the button to screen centre) with a single name field - the
+  // new item always lands in this card's category with its colour,
+  // so there is nothing else to choose here.
+  const [addOpen, setAddOpen] = useState(false);
+  const [addDraft, setAddDraft] = useState('');
+  const [addError, setAddError] = useState('');
+  const [addAnchor, setAddAnchor] = useState(null);
+  const addRef = useRef(null);
+  const addAnchorRef = useRef(null);
+  const addAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!addOpen) return;
+    addAnim.setValue(0);
+    animateExpand(addAnim, 1, { spring: PANEL_EXPAND_SPRING }).start();
+  }, [addOpen, addAnim]);
+
+  const openAddItem = () => {
+    setAddDraft('');
+    setAddError('');
+    // Open on the press itself from the layout-cached rect (like the
+    // gear popover), then refine it - no measure delay.
+    if (addAnchorRef.current) {
+      setAddAnchor(addAnchorRef.current);
+      setAddOpen(true);
+      addRef.current?.measureInWindow?.((px, py, w, h) => {
+        if (w > 0 && h > 0) {
+          const rect = { x: px, y: py, width: w, height: h };
+          addAnchorRef.current = rect;
+          setAddAnchor(rect);
+        }
+      });
+      return;
+    }
+    const node = addRef.current;
+    if (node) {
+      node.measureInWindow((px, py, w, h) => {
+        const rect = { x: px, y: py, width: w, height: h };
+        addAnchorRef.current = rect;
+        setAddAnchor(rect);
+        setAddOpen(true);
+      });
+    } else {
+      setAddOpen(true);
+    }
+  };
+
+  const closeAddItem = () => setAddOpen(false);
+
+  const trimmedAddTitle = addDraft.replace(/\s+/g, ' ').trim();
+  const canSaveAddItem = trimmedAddTitle.length > 0;
+
+  const handleSaveAddItem = async () => {
+    if (!trimmedAddTitle) {
+      setAddError('Give the assignment a name first.');
+      return;
+    }
+    if (!onAddTodoToCategory) return;
+    const result = await onAddTodoToCategory(group, trimmedAddTitle);
+    if (result === true) {
+      setAddOpen(false);
+    } else if (typeof result === 'string') {
+      setAddError(result);
+    }
+  };
+
   // Collapse long lists inside the square: show only as many rows as
   // fit above a white Show more button (edit/delete modes show all).
   const collapsedLimit = Math.max(2, Math.floor((cardWidth - 96) / 40));
-  const showAll = expanded || editMode || deleteMode;
+  // A search-highlighted task in this box forces it open so the
+  // flashed row is on screen even beyond the collapsed limit.
+  const hasHighlightedTodo =
+    highlightedTodoId != null &&
+    group.items.some((item) => String(item.id) === String(highlightedTodoId));
+  const showAll = expanded || editMode || deleteMode || hasHighlightedTodo;
   const visibleItems =
     showAll || group.items.length <= collapsedLimit
       ? group.items
@@ -208,6 +370,13 @@ export default function TodoCard({
       handleMove: (x, y, entry) => {
         const { cardRect, rowsRect } = entry;
         const info = dropInfoRef.current;
+        // Normal-mode drags reorder within their own category only:
+        // other cards never accept the row (the source card flags
+        // allowCrossCategory on the session when edit mode is on).
+        if (!getTodoDragSession().allowCrossCategory) {
+          clearTodoDragTarget(info.key);
+          return;
+        }
         const inside =
           cardRect &&
           x >= cardRect.x && x <= cardRect.x + cardRect.width &&
@@ -286,6 +455,10 @@ export default function TodoCard({
       fromKey: group.key,
       title: draggedTodo?.title || '',
       colorHex: draggedTodo ? colorFor(draggedTodo.color).hex : null,
+      // Only edit-mode drags may land in another category; normal
+      // drags stay on the within-category rail (but may still
+      // cross to Schedule - see handleDragEnd).
+      allowCrossCategory: editMode,
     });
     setDrag({
       id,
@@ -335,9 +508,13 @@ export default function TodoCard({
     const draggedTodo = visibleItems.find(
       (todo) => String(todo.id) === String(id),
     );
-    // Dropped on the blue + after crossing to Schedule: becomes an
-    // event on the date currently on screen (handled in App).
+    // Dropped on the blue + after crossing to Schedule: duplicated
+    // as an event on the date currently on screen (handled in App;
+    // the task stays in Tasks).
+    // Normal-mode only: edit-mode drags are for moving between
+    // categories, and App never flips the page mid-drag then.
     if (
+      !editMode &&
       dragSession &&
       dragSession.crossedPage === 'schedule' &&
       dragSession.hoverFab &&
@@ -349,8 +526,10 @@ export default function TodoCard({
       return;
     }
     // Dropped on a Schedule date after crossing pages: the assignment
-    // becomes an event on that day (handled in App).
+    // is duplicated as an event on that day (handled in App; the
+    // task itself stays in Tasks).
     if (
+      !editMode &&
       dragSession &&
       dragSession.crossedPage === 'schedule' &&
       dragSession.targetKey === '__schedule__' &&
@@ -361,7 +540,11 @@ export default function TodoCard({
       onDropTodoOnDate({ todo: draggedTodo, dateISO: dragSession.hoverDateISO });
       return;
     }
+    // Cross-category moves are edit-mode only (normal-mode drags
+    // never get a target here - other cards refuse them - and this
+    // guard keeps the drop a no-op if one somehow slips through).
     if (
+      editMode &&
       dragSession &&
       dragSession.targetKey &&
       dragSession.targetKey !== group.key &&
@@ -410,6 +593,7 @@ export default function TodoCard({
     // (both axes); inside its own card it stays on the clamped rail.
     const sessionNow = getTodoDragSession();
     const crossOver =
+      editMode &&
       sessionNow.active &&
       sessionNow.targetKey &&
       sessionNow.targetKey !== group.key;
@@ -467,6 +651,13 @@ export default function TodoCard({
     if (onEnterDeleteMode) onEnterDeleteMode(group.key);
   };
 
+  // Icon buttons fire on press-in (no release delay).
+  const gearPress = useInstantPress(toggleActions);
+  const addPress = useInstantPress(openAddItem);
+  const popEditPress = useInstantPress(handleEnterEdit);
+  const popDeletePress = useInstantPress(handleEnterDelete);
+  const emptyTrashPress = useInstantPress(() => onDeleteCategory(group));
+
   const sessionNow = getTodoDragSession();
   const isDropTarget =
     sessionNow.active &&
@@ -494,6 +685,47 @@ export default function TodoCard({
     outputRange: [0.35, 1],
   });
 
+  // The item rename panel expands out of the item's pencil circle
+  // exactly like the category panel expands out of its pencil.
+  const itemCenterX = itemAnchor
+    ? itemAnchor.x + itemAnchor.width / 2
+    : screenWidth / 2;
+  const itemCenterY = itemAnchor
+    ? itemAnchor.y + itemAnchor.height / 2
+    : screenHeight / 2;
+  const itemTranslateX = itemRenameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [itemCenterX - screenWidth / 2, 0],
+  });
+  const itemTranslateY = itemRenameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [itemCenterY - screenHeight / 2, 0],
+  });
+  const itemScale = itemRenameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.35, 1],
+  });
+
+  // The add panel expands out of the header + button the same way.
+  const addCenterX = addAnchor
+    ? addAnchor.x + addAnchor.width / 2
+    : screenWidth / 2;
+  const addCenterY = addAnchor
+    ? addAnchor.y + addAnchor.height / 2
+    : screenHeight / 2;
+  const addTranslateX = addAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [addCenterX - screenWidth / 2, 0],
+  });
+  const addTranslateY = addAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [addCenterY - screenHeight / 2, 0],
+  });
+  const addScale = addAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.35, 1],
+  });
+
   return (
     <>
     <View
@@ -507,6 +739,7 @@ export default function TodoCard({
       {isDropTarget ? (
         <View pointerEvents="none" style={styles.dropHighlight} />
       ) : null}
+      <HighlightFlash active={highlighted} borderRadius={10} />
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={[styles.dot, { backgroundColor: color.hex }]} />
@@ -538,7 +771,14 @@ export default function TodoCard({
           <View style={styles.headerActions}>
             <Pressable
               ref={gearRef}
-              onPress={toggleActions}
+              {...gearPress}
+              onLayout={() => {
+                gearRef.current?.measureInWindow?.((px, py, w, h) => {
+                  if (w > 0 && h > 0) {
+                    gearAnchorRef.current = { x: px, y: py, width: w, height: h };
+                  }
+                });
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={
@@ -572,7 +812,15 @@ export default function TodoCard({
               </Animated.View>
             </Pressable>
             <Pressable
-              onPress={() => onAdd(group)}
+              ref={addRef}
+              {...addPress}
+              onLayout={() => {
+                addRef.current?.measureInWindow?.((px, py, w, h) => {
+                  if (w > 0 && h > 0) {
+                    addAnchorRef.current = { x: px, y: py, width: w, height: h };
+                  }
+                });
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`Add task to ${group.category}`}
@@ -601,7 +849,7 @@ export default function TodoCard({
         solid
       >
         <Pressable
-          onPress={handleEnterEdit}
+          {...popEditPress}
           accessibilityRole="button"
           accessibilityLabel={`Edit ${group.category} assignments`}
           style={({ pressed }) => [
@@ -613,7 +861,7 @@ export default function TodoCard({
           <Text style={styles.actionText}>Edit</Text>
         </Pressable>
         <Pressable
-          onPress={handleEnterDelete}
+          {...popDeletePress}
           accessibilityRole="button"
           accessibilityLabel={`Delete ${group.category} assignments`}
           style={({ pressed }) => [
@@ -635,9 +883,12 @@ export default function TodoCard({
             deleteMode={deleteMode}
             editMode={editMode}
             onToggle={onToggle}
-            onEdit={onEdit}
+            onEditItem={openItemRename}
             onDelete={onDelete}
-            dragEnabled={!deleteMode && !editMode && Boolean(onReorderTodos)}
+            // Dragging works in normal mode (reorder within the
+            // category) and in edit mode (also between categories);
+            // delete mode keeps rows locked.
+            dragEnabled={!deleteMode && Boolean(onReorderTodos)}
             rowStyle={rowStyleForIndex(todo)}
             shiftY={shiftForIndex(todo, index)}
             dragActive={Boolean(drag)}
@@ -645,6 +896,7 @@ export default function TodoCard({
             onDragStart={handleDragStart}
             onDragMove={handleDragMove}
             onDragEnd={handleDragEnd}
+            highlighted={String(todo.id) === String(highlightedTodoId)}
           />
         ))}
       </View>
@@ -673,7 +925,7 @@ export default function TodoCard({
 
       {group.items.length === 0 && deleteMode && onDeleteCategory ? (
         <Pressable
-          onPress={() => onDeleteCategory(group)}
+          {...emptyTrashPress}
           accessibilityRole="button"
           accessibilityLabel={`Delete ${group.category} category`}
           style={({ pressed }) => [
@@ -727,13 +979,83 @@ export default function TodoCard({
                 <Text style={styles.renameTitle} numberOfLines={1}>
                   {`Edit mode - ${group.category}`}
                 </Text>
-                <TextInput
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.renameDotsRow}
+                  style={styles.renameDotsScroller}
+                >
+                  {EVENT_COLORS.map((item) => {
+                    const isSelected = renameColorDraft === item.key;
+                    return (
+                      <Pressable
+                        key={item.key}
+                        onPress={() => handleRenameDotPress(item.key)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${item.label} colour`}
+                        accessibilityState={{ selected: isSelected }}
+                        style={({ pressed }) => [
+                          styles.renameDot,
+                          { backgroundColor: item.hex },
+                          isSelected && styles.renameDotSelected,
+                          pressed && styles.renameDotPressed,
+                        ]}
+                      />
+                    );
+                  })}
+
+                  {renameRecents.length > 0 ? (
+                    <>
+                      <View style={styles.renameRecentDivider} />
+                      {renameRecents.map((recent) => {
+                        const recentColor = colorFor(recent);
+                        const isSelected = renameColorDraft === recent;
+                        return (
+                          <Pressable
+                            key={`recent-${recent}`}
+                            onPress={() => handleRenameDotPress(recent)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Recent colour ${recentColor.label}`}
+                            accessibilityState={{ selected: isSelected }}
+                            style={({ pressed }) => [
+                              styles.renameDot,
+                              styles.renameRecentDot,
+                              { backgroundColor: recentColor.hex },
+                              isSelected && styles.renameDotSelected,
+                              pressed && styles.renameDotPressed,
+                            ]}
+                          />
+                        );
+                      })}
+                    </>
+                  ) : null}
+                </ScrollView>
+
+                <View style={styles.renameHsvWrap}>
+                  <HsvColorPicker
+                    value={renameColorDraft}
+                    onChange={handleRenameHsvChange}
+                    squareHeight={144}
+                  />
+                </View>
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={renameDraft}
                   onChangeText={(text) => {
                     setRenameDraft(text);
                     if (renameError) setRenameError('');
+                    syncAccessoryFromField(text);
                   }}
+                  onFocus={() =>
+                    focusAccessoryTarget(
+                      (text) => {
+                        setRenameDraft(text);
+                        setRenameError('');
+                      },
+                      renameDraft,
+                    )
+                  }
+                  onBlur={blurAccessoryTarget}
                   placeholder={group.category}
                   placeholderTextColor={palette.textFaint}
                   autoFocus
@@ -776,6 +1098,211 @@ export default function TodoCard({
           </View>
         </Pressable>
       </Modal>
+
+      <Modal
+        visible={itemRenameOpen}
+        transparent
+        animationType="none"
+        onRequestClose={closeItemRename}
+      >
+        <Pressable
+          style={styles.renameBackdrop}
+          onPress={closeItemRename}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel renaming assignment"
+        >
+          <BlurView
+            intensity={55}
+            tint="dark"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+          <View style={styles.renameCenter} pointerEvents="box-none">
+            <Pressable
+              onPress={() => {}}
+              accessibilityRole="button"
+              accessibilityLabel={
+                itemRenameTodo ? `Rename ${itemRenameTodo.title}` : 'Rename assignment'
+              }
+              style={styles.renamePanelWrap}
+            >
+              <Animated.View
+                style={[
+                  styles.renamePanel,
+                  {
+                    opacity: itemRenameAnim,
+                    transform: [
+                      { translateX: itemTranslateX },
+                      { translateY: itemTranslateY },
+                      { scale: itemScale },
+                    ],
+                  },
+                ]}
+              >
+                <Text style={styles.renameTitle} numberOfLines={1}>
+                  {itemRenameTodo ? `Edit mode - ${itemRenameTodo.title}` : 'Edit mode'}
+                </Text>
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                  style={styles.renameInput}
+                  value={itemRenameDraft}
+                  onChangeText={(text) => {
+                    setItemRenameDraft(text);
+                    if (itemRenameError) setItemRenameError('');
+                    syncAccessoryFromField(text);
+                  }}
+                  onFocus={() =>
+                    focusAccessoryTarget(
+                      (text) => {
+                        setItemRenameDraft(text);
+                        setItemRenameError('');
+                      },
+                      itemRenameDraft,
+                    )
+                  }
+                  onBlur={blurAccessoryTarget}
+                  placeholder={itemRenameTodo?.title || 'Assignment name'}
+                  placeholderTextColor={palette.textFaint}
+                  autoFocus
+                  selectTextOnFocus
+                  returnKeyType="done"
+                  onSubmitEditing={handleSaveItemRename}
+                  accessibilityLabel="Assignment name"
+                />
+                {itemRenameError ? (
+                  <Text style={styles.renameError}>{itemRenameError}</Text>
+                ) : null}
+                <View style={styles.renameActions}>
+                  <Pressable
+                    onPress={closeItemRename}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel rename assignment"
+                    style={({ pressed }) => [
+                      styles.renameCancel,
+                      pressed && styles.renameCancelPressed,
+                    ]}
+                  >
+                    <Text style={styles.renameCancelText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleSaveItemRename}
+                    accessibilityRole="button"
+                    accessibilityLabel="Save assignment name"
+                    style={({ pressed }) => [
+                      styles.renameSave,
+                      !canSaveItemRename && styles.renameSaveDisabled,
+                      pressed && styles.renameSavePressed,
+                    ]}
+                  >
+                    <AccentGlossFill />
+                    <Text style={styles.renameSaveText}>Save</Text>
+                  </Pressable>
+                </View>
+              </Animated.View>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={addOpen}
+        transparent
+        animationType="none"
+        onRequestClose={closeAddItem}
+      >
+        <Pressable
+          style={styles.renameBackdrop}
+          onPress={closeAddItem}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel adding assignment"
+        >
+          <BlurView
+            intensity={55}
+            tint="dark"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+          <View style={styles.renameCenter} pointerEvents="box-none">
+            <Pressable
+              onPress={() => {}}
+              accessibilityRole="button"
+              accessibilityLabel={`Add assignment to ${group.category}`}
+              style={styles.renamePanelWrap}
+            >
+              <Animated.View
+                style={[
+                  styles.renamePanel,
+                  {
+                    opacity: addAnim,
+                    transform: [
+                      { translateX: addTranslateX },
+                      { translateY: addTranslateY },
+                      { scale: addScale },
+                    ],
+                  },
+                ]}
+              >
+                <Text style={styles.renameTitle} numberOfLines={1}>
+                  {group.category}
+                </Text>
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                  style={styles.renameInput}
+                  value={addDraft}
+                  onChangeText={(text) => {
+                    setAddDraft(text);
+                    if (addError) setAddError('');
+                    syncAccessoryFromField(text);
+                  }}
+                  onFocus={() =>
+                    focusAccessoryTarget(
+                      (text) => {
+                        setAddDraft(text);
+                        setAddError('');
+                      },
+                      addDraft,
+                    )
+                  }
+                  onBlur={blurAccessoryTarget}
+                  placeholder="New assignment"
+                  placeholderTextColor={palette.textFaint}
+                  autoFocus
+                  returnKeyType="done"
+                  onSubmitEditing={handleSaveAddItem}
+                  accessibilityLabel="New assignment name"
+                />
+                {addError ? (
+                  <Text style={styles.renameError}>{addError}</Text>
+                ) : null}
+                <View style={styles.renameActions}>
+                  <Pressable
+                    onPress={closeAddItem}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel adding assignment"
+                    style={({ pressed }) => [
+                      styles.renameCancel,
+                      pressed && styles.renameCancelPressed,
+                    ]}
+                  >
+                    <Text style={styles.renameCancelText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleSaveAddItem}
+                    accessibilityRole="button"
+                    accessibilityLabel="Add assignment"
+                    style={({ pressed }) => [
+                      styles.renameSave,
+                      !canSaveAddItem && styles.renameSaveDisabled,
+                      pressed && styles.renameSavePressed,
+                    ]}
+                  >
+                    <AccentGlossFill />
+                    <Text style={styles.renameSaveText}>Add</Text>
+                  </Pressable>
+                </View>
+              </Animated.View>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
     </>
   );
 }
@@ -786,7 +1313,7 @@ function TodoRow({
   deleteMode,
   editMode = false,
   onToggle,
-  onEdit,
+  onEditItem,
   onDelete,
   dragEnabled = false,
   rowStyle,
@@ -796,6 +1323,7 @@ function TodoRow({
   onDragStart,
   onDragMove,
   onDragEnd,
+  highlighted = false,
 }) {
   const completed = Boolean(todo.completed);
 
@@ -806,9 +1334,18 @@ function TodoRow({
   // claim), so the next genuine tap still works.
   const grabbedRef = useRef(false);
   const releaseTimerRef = useRef(null);
+  // The pencil circle pressable: measured on an edit tap so the
+  // rename panel can expand out of it (title taps share the anchor).
+  const editPencilRef = useRef(null);
+  // Press-and-hold gate: the row drag only engages after the handle
+  // has been held for 500ms. Before that, moves are ignored and a
+  // release ends the touch with no drag at all.
+  const dragReadyRef = useRef(false);
+  const holdTimerRef = useRef(null);
   useEffect(
     () => () => {
       if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current);
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     },
     [],
   );
@@ -825,7 +1362,23 @@ function TodoRow({
     if (deleteMode) {
       onDelete(todo);
     } else if (editMode) {
-      if (onEdit) onEdit(todo);
+      // Open the simple name-only rename panel, anchored on the
+      // pencil circle so it expands out of the pencil (same
+      // animation as the category rename panel).
+      if (onEditItem) {
+        const node = editPencilRef.current;
+        if (node?.measureInWindow) {
+          node.measureInWindow((x, y, w, h) => {
+            if (w > 0 && h > 0) {
+              onEditItem(todo, { x, y, width: w, height: h });
+            } else {
+              onEditItem(todo, null);
+            }
+          });
+        } else {
+          onEditItem(todo, null);
+        }
+      }
     } else {
       onToggle(todo);
     }
@@ -878,8 +1431,18 @@ function TodoRow({
   }, [shiftY, dragActive, shiftAnim]);
 
   const endGrab = (gesture) => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    const wasReady = dragReadyRef.current;
+    dragReadyRef.current = false;
     animateHandle(0);
-    dragCallbacksRef.current.onDragEnd?.(todo.id, gesture);
+    // Released before the 500ms hold completed: no drag ever
+    // started, so there is no drag to end.
+    if (wasReady) {
+      dragCallbacksRef.current.onDragEnd?.(todo.id, gesture);
+    }
     if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current);
     releaseTimerRef.current = setTimeout(() => {
       grabbedRef.current = false;
@@ -901,10 +1464,20 @@ function TodoRow({
             clearTimeout(releaseTimerRef.current);
             releaseTimerRef.current = null;
           }
-          animateHandle(1);
-          dragCallbacksRef.current.onDragStart?.(todo.id);
+          // Hold-to-drag: engage only after 500ms of holding. The
+          // handle's grab feedback and the drag start both wait for
+          // the hold to complete; releasing earlier does nothing.
+          dragReadyRef.current = false;
+          if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+          holdTimerRef.current = setTimeout(() => {
+            holdTimerRef.current = null;
+            dragReadyRef.current = true;
+            animateHandle(1);
+            dragCallbacksRef.current.onDragStart?.(todo.id);
+          }, 500);
         },
         onPanResponderMove: (_event, gesture) => {
+          if (!dragReadyRef.current) return;
           dragCallbacksRef.current.onDragMove?.(todo.id, gesture);
         },
         onPanResponderRelease: (event, gesture) => {
@@ -954,6 +1527,7 @@ function TodoRow({
       ]}
     >
       <Pressable
+        ref={editPencilRef}
         onPress={handlePress}
         hitSlop={8}
         accessibilityRole="button"
@@ -1006,7 +1580,7 @@ function TodoRow({
         {...panResponder.panHandlers}
         style={styles.dragHandle}
         accessibilityRole="button"
-        accessibilityLabel={`Drag to reorder ${todo.title}`}
+        accessibilityLabel={`Hold and drag to reorder ${todo.title}`}
       >
         <Animated.View
           style={{
@@ -1017,6 +1591,8 @@ function TodoRow({
           <Ionicons name="menu" size={24} color={palette.textFaint} />
         </Animated.View>
       </View>
+
+      <HighlightFlash active={highlighted} borderRadius={8} />
     </Animated.View>
   );
 }
@@ -1192,6 +1768,45 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.onAccent,
   },
+  // Colour dots + HSV square mirror the new-category creator's
+  // layout and metrics exactly (see TodoCategoryCreator styles).
+  renameDotsScroller: {
+    flexGrow: 0,
+    marginBottom: spacing.md,
+  },
+  renameDotsRow: {
+    gap: spacing.sm,
+    alignItems: 'center',
+    paddingRight: spacing.lg,
+  },
+  renameDot: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    overflow: 'hidden',
+  },
+  renameDotSelected: {
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
+  },
+  renameDotPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.92 }],
+  },
+  renameRecentDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 38,
+    backgroundColor: palette.separator,
+    marginHorizontal: spacing.xs,
+  },
+  renameRecentDot: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+  renameHsvWrap: {
+    marginBottom: spacing.md,
+  },
   items: {
     gap: 2,
   },
@@ -1233,6 +1848,9 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     alignItems: 'center',
     justifyContent: 'center',
+    // The only grab cursor in the app: shown when hovering a Tasks
+    // row's hamburger handle (web; native ignores it).
+    cursor: 'grab',
   },
   emptyDeleteButton: {
     alignSelf: 'center',

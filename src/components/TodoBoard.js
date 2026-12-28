@@ -6,6 +6,7 @@ import { categoryKey } from '../data/todosRepository';
 import TodoCard from './TodoCard';
 import AnchoredPopover from './AnchoredPopover';
 import { animateExpand } from '../utils/motion';
+import useInstantPress from '../utils/useInstantPress';
 
 /**
  * Groups todos by category while preserving first-appearance order.
@@ -73,11 +74,11 @@ function chunkRows(groups) {
   return rows;
 }
 
-function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAdd, onReorderTodos, onMoveTodoToCategory }) {
+function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onRenameTodo, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAddTodoToCategory, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
   const rows = useMemo(() => chunkRows(groups), [groups]);
 
   return (
-    <View style={styles.grid}>
+    <View style={[styles.grid, !noTopMargin && styles.gridTopMargin]}>
       {rows.map((row, rowIndex) => (
         <View key={rowIndex} style={styles.gridRow}>
           {row.map((group) => (
@@ -85,18 +86,24 @@ function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCatego
               <TodoCard
                 group={group}
                 deleteMode={deleteMode || deleteCategoryKey === group.key}
-                editMode={editMode || editCategoryKey === group.key}
+                // Editing is global: entering edit mode from any
+                // category's gear still lets you rename every
+                // category and edit every list item. (Delete stays
+                // scoped per category.)
+                editMode={editMode || Boolean(editCategoryKey)}
                 onToggle={onToggle}
-                onEdit={onEdit}
+                onRenameTodo={onRenameTodo}
                 onEnterEditMode={onEnterEditMode}
                 onEnterDeleteMode={onEnterDeleteMode}
                 onDelete={onDelete}
                 onDeleteCategory={onDeleteCategory}
                 onRenameCategory={onRenameCategory}
                 onDropTodoOnDate={onDropTodoOnDate}
-                onAdd={onAdd}
+                onAddTodoToCategory={onAddTodoToCategory}
                 onReorderTodos={onReorderTodos}
                 onMoveTodoToCategory={onMoveTodoToCategory}
+                highlightedTodoId={highlightedTodoId}
+                highlighted={group.key === highlightedCategoryKey}
               />
             </View>
           ))}
@@ -118,7 +125,7 @@ export default function TodoBoard({
   editMode = false,
   searchQuery = '',
   onToggle,
-  onEdit,
+  onRenameTodo,
   onEnterEditMode,
   onEnterDeleteMode,
   onGlobalEditMode,
@@ -134,7 +141,16 @@ export default function TodoBoard({
   onRenameCategory,
   onDropTodoOnDate,
   onAdd,
+  onAddTodoToCategory,
+  highlightedTodoId = null,
+  highlightedCategoryKey = null,
 }) {
+  // Edit/delete mode bars render above the board (in App); when one
+  // is showing, the board sits right under it with no extra top gap.
+  const barActive = Boolean(
+    deleteMode || editMode || editCategoryKey || deleteCategoryKey,
+  );
+
   const allGroups = useMemo(
     () => groupTodos(todos, todoOrder),
     [todos, todoOrder],
@@ -151,20 +167,21 @@ export default function TodoBoard({
     animateExpand(emptyGearAnim, emptyActionsOpen ? 1 : 0).start();
   }, [emptyActionsOpen, emptyGearAnim]);
 
+  // Cached gear rect (kept fresh on layout) so the popover opens
+  // on the press itself; the measure below then refines it.
+  const emptyAnchorRef = useRef(null);
   const toggleEmptyActions = () => {
     if (emptyActionsOpen) {
       setEmptyActionsOpen(false);
       return;
     }
-    const node = emptyGearRef.current;
-    if (node) {
-      node.measureInWindow((px, py, w, h) => {
-        setEmptyAnchor({ x: px, y: py, width: w, height: h });
-        setEmptyActionsOpen(true);
-      });
-    } else {
-      setEmptyActionsOpen(true);
-    }
+    if (emptyAnchorRef.current) setEmptyAnchor(emptyAnchorRef.current);
+    setEmptyActionsOpen(true);
+    emptyGearRef.current?.measureInWindow?.((px, py, w, h) => {
+      const rect = { x: px, y: py, width: w, height: h };
+      emptyAnchorRef.current = rect;
+      setEmptyAnchor(rect);
+    });
   };
 
   const handleGlobalEdit = () => {
@@ -176,6 +193,12 @@ export default function TodoBoard({
     setEmptyActionsOpen(false);
     if (onGlobalDeleteMode) onGlobalDeleteMode();
   };
+
+  // Icon buttons fire on press-in (no release delay).
+  const emptyGearPress = useInstantPress(toggleEmptyActions);
+  const emptyAddPress = useInstantPress(() => onAdd && onAdd());
+  const popEditPress = useInstantPress(handleGlobalEdit);
+  const popDeletePress = useInstantPress(handleGlobalDelete);
 
   // Saved categories never disappear: their boxes render in saved
   // order, and a saved category with no assignments at all still gets
@@ -212,7 +235,7 @@ export default function TodoBoard({
     // box — coloured dot + header row on top, empty body below. The
     // arrow opens a fresh assignment editor, like on a category card.
     return (
-      <View style={styles.gridRow}>
+      <View style={[styles.gridRow, !barActive && styles.gridTopMargin]}>
         <View style={styles.gridCell}>
           <View
             style={[
@@ -240,7 +263,21 @@ export default function TodoBoard({
             <View style={styles.emptyHeaderActions}>
               <Pressable
                 ref={emptyGearRef}
-                onPress={toggleEmptyActions}
+                {...emptyGearPress}
+                onLayout={() => {
+                  emptyGearRef.current?.measureInWindow?.(
+                    (px, py, w, h) => {
+                      if (w > 0 && h > 0) {
+                        emptyAnchorRef.current = {
+                          x: px,
+                          y: py,
+                          width: w,
+                          height: h,
+                        };
+                      }
+                    },
+                  );
+                }}
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -272,7 +309,7 @@ export default function TodoBoard({
                 </Animated.View>
               </Pressable>
               <Pressable
-                onPress={() => onAdd && onAdd()}
+                {...emptyAddPress}
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="Add assignment"
@@ -300,7 +337,7 @@ export default function TodoBoard({
           solid
         >
           <Pressable
-            onPress={handleGlobalEdit}
+            {...popEditPress}
             accessibilityRole="button"
             accessibilityLabel="Edit assignments"
             style={({ pressed }) => [
@@ -312,7 +349,7 @@ export default function TodoBoard({
             <Text style={styles.actionText}>Edit</Text>
           </Pressable>
           <Pressable
-            onPress={handleGlobalDelete}
+            {...popDeletePress}
             accessibilityRole="button"
             accessibilityLabel="Delete assignments"
             style={({ pressed }) => [
@@ -338,7 +375,7 @@ export default function TodoBoard({
       deleteMode={deleteMode}
       editMode={editMode}
       onToggle={onToggle}
-      onEdit={onEdit}
+      onRenameTodo={onRenameTodo}
       onEnterEditMode={onEnterEditMode}
       onEnterDeleteMode={onEnterDeleteMode}
       editCategoryKey={editCategoryKey}
@@ -347,9 +384,12 @@ export default function TodoBoard({
       onDeleteCategory={onDeleteCategory}
       onRenameCategory={onRenameCategory}
       onDropTodoOnDate={onDropTodoOnDate}
-      onAdd={onAdd}
+      onAddTodoToCategory={onAddTodoToCategory}
       onReorderTodos={onReorderTodos}
       onMoveTodoToCategory={onMoveTodoToCategory}
+      highlightedTodoId={highlightedTodoId}
+      highlightedCategoryKey={highlightedCategoryKey}
+      noTopMargin={barActive}
     />
   );
 }
@@ -357,6 +397,12 @@ export default function TodoBoard({
 const styles = StyleSheet.create({
   grid: {
     gap: 10,
+  },
+  // Pushes the category boxes down from the top of the Tasks page
+  // (they sat flush under the header); skipped when a mode bar
+  // already occupies that space.
+  gridTopMargin: {
+    marginTop: spacing.xl,
   },
   gridRow: {
     flexDirection: 'row',

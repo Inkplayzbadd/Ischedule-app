@@ -12,6 +12,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_EVENT_COLOR, palette, radius, spacing } from '../theme';
@@ -189,6 +196,9 @@ export default function EventEditor({
   // Pencil beside the big time: enter preset-edit mode (starting from
   // whichever preset matches the current times, else the first), or
   // leave it and apply the edited preset to this event.
+  // Close/pencil icon buttons fire on press-in (no release delay).
+  const closePress = useInstantPress(onClose);
+
   const togglePresetEditing = () => {
     if (editingPresetIndex !== null) {
       const preset = presets[editingPresetIndex];
@@ -204,6 +214,7 @@ export default function EventEditor({
     );
     setEditingPresetIndex(match >= 0 ? match : 0);
   };
+  const pencilPress = useInstantPress(togglePresetEditing);
 
   const toggleTimeSection = (section) => {
     setOpenTimeSection((prev) => (prev === section ? null : section));
@@ -321,7 +332,7 @@ export default function EventEditor({
             <View style={styles.header}>
               <View style={{ flex: 1 }} />
               <Pressable
-                onPress={onClose}
+                {...closePress}
                 hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Close editor"
@@ -342,9 +353,40 @@ export default function EventEditor({
               decelerationRate="normal"
               showsVerticalScrollIndicator={false}
             >
+              <View
+                style={[
+                  styles.fieldContainer,
+                  error ? styles.fieldContainerError : null,
+                ]}
+              >
+                <Text style={styles.fieldLabel}>Title</Text>
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                  value={title}
+                  onChangeText={(text) => {
+                    setTitle(text);
+                    if (error) setError('');
+                    syncAccessoryFromField(text);
+                  }}
+                  onFocus={() =>
+                    focusAccessoryTarget(
+                      (text) => {
+                        setTitle(text);
+                        setError('');
+                      },
+                      title,
+                      80,
+                    )
+                  }
+                  onBlur={blurAccessoryTarget}
+                  style={styles.fieldInput}
+                  accessibilityLabel="Title"
+                  returnKeyType="next"
+                  maxLength={80}
+                />
+              </View>
+
               <View style={styles.calendarCard}>
                 <MonthCalendar bare values={dates} onChange={setDates} />
-                <View style={styles.cardDivider} />
                 <AccordionRow
                   flat
                   title="Starts"
@@ -357,7 +399,6 @@ export default function EventEditor({
                     onChange={handleSliderStart}
                   />
                 </AccordionRow>
-                <View style={styles.cardDivider} />
                 <AccordionRow
                   flat
                   title="Ends"
@@ -383,7 +424,7 @@ export default function EventEditor({
                   {formatTimeRange(sliderStart, sliderEnd)}
                 </Text>
                 <Pressable
-                  onPress={togglePresetEditing}
+                  {...pencilPress}
                   hitSlop={10}
                   accessibilityRole="button"
                   accessibilityLabel={
@@ -406,33 +447,18 @@ export default function EventEditor({
               <Text style={styles.label}>Color</Text>
               <ColorPicker value={color} onChange={setColor} />
 
-              <View
-                style={[
-                  styles.fieldContainer,
-                  error ? styles.fieldContainerError : null,
-                ]}
-              >
-                <Text style={styles.fieldLabel}>Title</Text>
-                <TextInput
-                  value={title}
-                  onChangeText={(text) => {
-                    setTitle(text);
-                    if (error) setError('');
-                  }}
-                  style={styles.fieldInput}
-                  accessibilityLabel="Title"
-                  returnKeyType="next"
-                  maxLength={80}
-                />
-              </View>
-
               <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
-                <Text style={styles.fieldLabel}>Description</Text>
-                <TextInput
+                <Text style={styles.fieldLabel}>Description (optional)</Text>
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={notes}
-                  onChangeText={setNotes}
+                  onChangeText={(text) => {
+                    setNotes(text);
+                    syncAccessoryFromField(text);
+                  }}
+                  onFocus={() => focusAccessoryTarget(setNotes, notes, 200)}
+                  onBlur={blurAccessoryTarget}
                   style={[styles.fieldInput, styles.notesInput]}
-                  accessibilityLabel="Description"
+                  accessibilityLabel="Description (optional)"
                   multiline
                   maxLength={200}
                 />
@@ -638,18 +664,14 @@ const styles = StyleSheet.create({
     minHeight: 56,
     textAlignVertical: 'top',
   },
-  // Calendar + Starts + Ends joined into ONE card box, separated by
-  // inset hairlines (the calendar and accordion rows render flat
-  // inside it).
+  // Calendar + Starts + Ends joined into ONE card box with no
+  // dividing lines (the calendar and accordion rows render flat
+  // inside it, stacked directly).
   calendarCard: {
     borderRadius: radius.lg,
     backgroundColor: palette.bgElevated,
     overflow: 'hidden',
-  },
-  cardDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: palette.separator,
-    marginHorizontal: spacing.md,
+    marginTop: spacing.lg,
   },
   summaryRow: {
     flexDirection: 'row',

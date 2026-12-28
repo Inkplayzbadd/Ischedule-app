@@ -30,6 +30,15 @@ export const EXPAND_SPRING = FAB_SETTLE_SPRING;
 export const EXPAND_LAYOUT_SPRING = { stiffness: 260, damping: 30, mass: 0.9 };
 
 /**
+ * Pencil-panel expand (category/item rename panels in TodoCard):
+ * same family but well damped (zeta ~0.84) so the panel grows out
+ * of the pencil and settles without the FAB spring's overshoot pop
+ * — against the large translate-to-centre ranges, that overshoot
+ * flung the panel past centre and back, which read as too springy.
+ */
+export const PANEL_EXPAND_SPRING = { stiffness: 280, damping: 28, mass: 1 };
+
+/**
  * Build (but don't start) the shared expand spring for `anim`
  * towards `toValue`. Returns the animation so callers can start
  * it, chain a completion callback, or stop it in an effect

@@ -14,10 +14,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+import useInstantPress from '../utils/useInstantPress';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
-  { key: 'todos', label: 'Assignments', icon: 'list-outline' },
+  { key: 'todos', label: 'Tasks', icon: 'list-outline' },
 ];
 
 
@@ -27,7 +28,12 @@ const OPTIONS = [
  * surface grows out of the gear row that was pressed (`origin` rect in
  * window coordinates) until it covers the whole screen, and collapses
  * back into that spot on close. Dragging the header down also dismisses.
- * Lets the user choose which screen opens first: Schedule or Assignments.
+ * Lets the user choose which screen opens first: Schedule or Tasks.
+ * The choice also picks the page order: Tasks-first puts the Tasks
+ * page on the left of the carousel (Schedule on the right). Picking
+ * a different option only stages it - a dark-blue "Apply changes"
+ * label appears beside the selector, and pressing it commits the
+ * choice (persisted + layout swapped immediately) and closes.
  */
 export default function SettingsSheet({ visible, origin, startView, onSelect, onClose }) {
   const insets = useSafeAreaInsets();
@@ -40,6 +46,9 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   const [rendered, setRendered] = useState(false);
   const [startingOpen, setStartingOpen] = useState(false);
   const [startingAnchor, setStartingAnchor] = useState(null);
+  // Staged starting-screen choice: picking an option in the popover
+  // only moves this; it commits (and persists) on "Apply changes".
+  const [pendingView, setPendingView] = useState(startView);
   const startingTriggerRef = useRef(null);
   const chevronAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -49,6 +58,9 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   useEffect(() => {
     if (!visible) return;
     closingRef.current = false;
+    // Fresh staging each time the sheet opens: any unapplied pick
+    // from last time is discarded.
+    setPendingView(startView);
     setRendered(true);
     progress.setValue(0);
     dragY.setValue(0);
@@ -76,6 +88,18 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
       }
     });
   }, [progress]);
+  const closePress = useInstantPress(handleClose);
+
+  const hasPendingChange = pendingView !== startView;
+  const handleApplyChanges = () => {
+    if (pendingView === startView) return;
+    // Commit now: App persists the choice, swaps the carousel
+    // layout immediately (Tasks left / Schedule right, or back)
+    // and lands on the chosen page as this sheet closes.
+    onSelect(pendingView);
+    handleClose();
+  };
+  const applyPress = useInstantPress(handleApplyChanges);
 
   const toggleStarting = () => {
     if (startingOpen) {
@@ -129,7 +153,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
     width: 0,
     height: 0,
   };
-  const currentOption = OPTIONS.find((o) => o.key === startView) || OPTIONS[0];
+  const currentOption = OPTIONS.find((o) => o.key === pendingView) || OPTIONS[0];
   const morph = (from, to) =>
     progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
 
@@ -175,7 +199,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
         <View {...dragHandlers} style={styles.header}>
           <Text style={styles.heading}>Main Settings</Text>
           <Pressable
-            onPress={handleClose}
+            {...closePress}
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel="Close settings"
@@ -189,6 +213,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
         </View>
 
         <Text style={styles.label}>Starting screen</Text>
+        <View style={styles.startingRow}>
         <View style={styles.optionsCard}>
           <Pressable
             ref={startingTriggerRef}
@@ -225,6 +250,17 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
             </Animated.View>
           </Pressable>
         </View>
+        {hasPendingChange ? (
+          <Pressable
+            {...applyPress}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Apply changes"
+          >
+            <Text style={styles.applyChangesText}>Apply changes</Text>
+          </Pressable>
+        ) : null}
+        </View>
         <AnchoredPopover
           open={startingOpen}
           anchorRect={startingAnchor}
@@ -236,12 +272,14 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           arrowOffset={16}
         >
           {OPTIONS.map((option) => {
-            const selected = startView === option.key;
+            const selected = pendingView === option.key;
             return (
               <Pressable
                 key={option.key}
                 onPress={() => {
-                  onSelect(option.key);
+                  // Stage only - "Apply changes" beside the selector
+                  // commits it (and swaps the layout) for real.
+                  setPendingView(option.key);
                   setStartingOpen(false);
                 }}
                 accessibilityRole="button"
@@ -335,6 +373,18 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: palette.surface2,
     overflow: 'hidden',
+  },
+  // Selector container with the (pending only) "Apply changes"
+  // label beside it.
+  startingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  applyChangesText: {
+    color: palette.accent,
+    fontSize: 15,
+    fontWeight: '700',
   },
   optionRow: {
     flexDirection: 'row',

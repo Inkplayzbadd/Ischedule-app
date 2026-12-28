@@ -22,18 +22,19 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BlurView } from 'expo-blur';
-import AccentGlossFill, { GlossSheenFill } from './src/components/AccentGlossFill';
+import AccentGlossFill from './src/components/AccentGlossFill';
 import CrossPageDragGhost from './src/components/CrossPageDragGhost';
+import KeyboardDoneAccessory, {
+  KEYBOARD_DONE_ACCESSORY_ID,
+} from './src/components/KeyboardDoneAccessory';
 import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
-  addMonths,
   eventsOn,
   formatDayHeading,
   formatMinutes,
   formatWeekRange,
   fromISODate,
-  MONTHS_SHORT,
   startOfWeek,
   timeToMinutes,
   toISODate,
@@ -52,11 +53,19 @@ import {
   setTodoDragCrossPage,
   setTodoDragHoverFab,
   subscribeTodoDragPointer,
+  subscribeTodoDragSession,
 } from './src/utils/todoDragSession';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked } from './src/utils/pageDragLock';
+import useInstantPress from './src/utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from './src/utils/keyboardAccessoryStore';
 import WeekCalendar from './src/components/WeekCalendar';
+import MonthLabel from './src/components/MonthLabel';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
 import TodoBoard, { groupTodos } from './src/components/TodoBoard';
@@ -160,6 +169,13 @@ function AppShell() {
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
   const [startView, setStartView] = useState('schedule');
+  // Page order follows the starting-screen choice: Schedule-first
+  // (default) puts Schedule on the left and Tasks on the right;
+  // choosing Tasks in Main Settings swaps them. The ref mirrors it
+  // for the gesture handlers created once with useMemo/useCallback.
+  const scheduleFirst = startView !== 'todos';
+  const scheduleFirstRef = useRef(true);
+  scheduleFirstRef.current = scheduleFirst;
   const [startupViewLoaded, setStartupViewLoaded] = useState(false);
   const [settingsOrigin, setSettingsOrigin] = useState(null);
   const [savedCategories, setSavedCategories] = useState([]);
@@ -169,6 +185,13 @@ function AppShell() {
   const [todoPreset, setTodoPreset] = useState({ category: '', colorKey: undefined });
   const [toast, setToast] = useState('');
   const [showLiveUpdate, setShowLiveUpdate] = useState(false);
+  // Nonce for the "Assignment added" pill (same slide-up animation
+  // as the live-update pill, green tick instead of lime).
+  const [assignmentAddedNonce, setAssignmentAddedNonce] = useState(0);
+  // Search-tap target flashed white for ~1.5s on its page instead of
+  // opening its editor: { kind: 'event'|'todo'|'category', id?, key? }.
+  const [searchHighlight, setSearchHighlight] = useState(null);
+  const searchHighlightTimer = useRef(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -196,6 +219,25 @@ function AppShell() {
       useNativeDriver: true,
     }).start();
   }, [fabDragHover, fabHotAnim]);
+  // True while an assignment row drag is live. The inactive page
+  // stays mounted (invisible) during a drag so the dragged row's
+  // PanResponder and drop handlers survive a mid-drag page flip;
+  // at rest the inactive page also drops pointerEvents (below).
+  const [dragActive, setDragActive] = useState(false);
+  useEffect(
+    () =>
+      subscribeTodoDragSession(() => {
+        setDragActive(getTodoDragSession().active);
+      }),
+    [],
+  );
+  // Page swish state: true while the Schedule<->Tasks slide runs.
+  // The screen locks for the duration (switches and swipes are
+  // ignored) and both pages stay visible so the slide reads as one
+  // continuous move; at rest the inactive page hides again.
+  const [swishing, setSwishing] = useState(false);
+  const swishingRef = useRef(false);
+  const swishingTimeoutRef = useRef(null);
   const menuButtonRef = useRef(null);
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -207,6 +249,9 @@ function AppShell() {
   const toastTimer = useRef(null);
   const toastAnim = useRef(new Animated.Value(0)).current;
   // dragX = carousel row translateX: 0 = Schedule centred, -pageWidth = Assignments centred.
+  // View switches swish the row between these resting offsets
+  // (settleCarouselTo) with input locked during the slide; at rest
+  // the inactive page is hidden, so nothing peeks or overlaps.
   const dragX = useRef(new Animated.Value(0)).current;
   // Blue + FAB press feel: scale springs down to 0.92 on press
   // (low-damping spring), overshoots to 1.05 on release, then
@@ -262,22 +307,41 @@ function AppShell() {
         if (s.pointerX == null || s.pointerY == null) return;
         const topZone = insets.top + 96;
         // Dragging the row hamburger into the Schedule side flips the
-        // page mid-drag: reaching the left screen edge (or the old
-        // top-left zone) goes to Schedule, the right edge (or top-right
-        // zone) comes back — the finger never leaves the handle.
+        // page mid-drag: reaching the Schedule-side screen edge (or
+        // that side's top zone) goes to Schedule, the Tasks side
+        // comes back — the finger never leaves the handle. Which
+        // side Schedule is on follows the page order (Tasks-first
+        // puts Schedule on the right).
+        const scheduleOnRight = !scheduleFirstRef.current;
+        const inScheduleZone = scheduleOnRight
+          ? (s.pointerY <= topZone && s.pointerX >= width / 2) ||
+            s.pointerX >= width - 64
+          : (s.pointerY <= topZone && s.pointerX < width / 2) ||
+            s.pointerX <= 64;
+        const inTodosZone = scheduleOnRight
+          ? (s.pointerY <= topZone && s.pointerX < width / 2) ||
+            s.pointerX <= 64
+          : (s.pointerY <= topZone && s.pointerX >= width / 2) ||
+            s.pointerX >= width - 64;
+        // Edit-mode drags move between categories only, so the
+        // page never flips to Schedule mid-drag (matches the
+        // !editMode gates in TodoCard's drop handling).
+        const editDragActive =
+          !s.allowCrossCategory &&
+          (editModeRef.current || scopedEditKeyRef.current);
         if (
+          !editDragActive &&
           !s.crossedPage &&
           activeViewRef.current === 'todos' &&
-          ((s.pointerY <= topZone && s.pointerX < width / 2) ||
-            s.pointerX <= 64)
+          inScheduleZone
         ) {
           setTodoDragCrossPage('schedule');
           switchViewRef.current('schedule');
         } else if (
+          !editDragActive &&
           s.crossedPage === 'schedule' &&
           activeViewRef.current === 'schedule' &&
-          ((s.pointerY <= topZone && s.pointerX >= width / 2) ||
-            s.pointerX >= width - 64)
+          inTodosZone
         ) {
           setTodoDragCrossPage(null);
           switchViewRef.current('todos');
@@ -285,7 +349,7 @@ function AppShell() {
         // Blue + drop target while carrying the row over Schedule:
         // hovering it springs the FAB up and marks the drop, which
         // adds the event on the date currently on screen.
-        if (getTodoDragSession().crossedPage === 'schedule') {
+        if (!editDragActive && getTodoDragSession().crossedPage === 'schedule') {
           if (!fabRectRef.current) {
             fabRef.current?.measureInWindow?.((x, y, w, h) => {
               if (w > 0 && h > 0) {
@@ -316,10 +380,6 @@ function AppShell() {
     [insets.top, width],
   );
   const dragSwitchedRef = useRef(false);
-  // Set once a rightward swipe inside Schedule has jumped to the next
-  // week; locks the rest of that gesture so it cannot also page-swipe.
-  const weekSwipedRef = useRef(false);
-  const goWeekRef = useRef(null);
   // Week-change slide animation for the week card.
   const weekSlide = useRef(new Animated.Value(0)).current;
   const prevWeekStartRef = useRef(weekStart);
@@ -329,15 +389,86 @@ function AppShell() {
   const prevViewRef = useRef('schedule');
   const pendingEventIdRef = useRef(null);
   const touchStartRef = useRef(null);
+  // Month/year swipe: the label's window rect (cached via
+  // measureInWindow) decides whether a gesture that starts on it
+  // pages the month instead of switching Schedule<->Tasks. The
+  // page-swipe handlers check monthGestureRef before claiming.
+  const monthNavRef = useRef(null);
+  const monthNavRectRef = useRef(null);
+  // Month-swipe zone: only touches starting INSIDE the schedule
+  // calendar container (the week card holding the month label,
+  // week strip and month grid) page the month. Swipes starting
+  // anywhere else on Schedule (the day section below included)
+  // go to the Tasks page instead. The container tags its own
+  // physical touches during touch-start capture (markMonthGesture
+  // below), so a sideways swipe starting inside pages the month
+  // smoothly instead of being grabbed by the page swipe - no rect
+  // hit-testing needed on device. The rects remain as a web
+  // fallback for the label/container area.
+  const monthZoneStampRef = useRef(null);
+  const weekCardRef = useRef(null);
+  const weekCardRectRef = useRef(null);
+  const monthGestureRef = useRef(false);
+  // Set when the container PanResponder already paged the month
+  // during the swipe move, so the release handler doesn't page twice.
+  const monthPagedRef = useRef(false);
+  // True while the month label's swish slide runs (locked, like the
+  // page swish): month gestures are ignored until it lands.
+  const monthSwishRef = useRef(false);
+  // 0.3s dwell on the schedule dates arms month paging: pressing
+  // (or mouse-down) inside the container starts this timer; if
+  // the finger/button is still down when it fires, monthGestureRef
+  // arms and sideways swipes turn the month. Lifting first cancels
+  // it (clearMonthDelayTimer on release/up), and an immediate
+  // press-and-swipe before arming belongs to the page swipe
+  // instead and flips pages right away.
+  const monthDelayTimerRef = useRef(null);
+  const armMonthGesture = useCallback(() => {
+    if (monthDelayTimerRef.current) return;
+    monthDelayTimerRef.current = setTimeout(() => {
+      monthDelayTimerRef.current = null;
+      monthGestureRef.current = true;
+    }, 300);
+  }, []);
+  const clearMonthDelayTimer = useCallback(() => {
+    if (monthDelayTimerRef.current) {
+      clearTimeout(monthDelayTimerRef.current);
+      monthDelayTimerRef.current = null;
+    }
+  }, []);
+  const monthWheelAccRef = useRef(0);
+  const measureMonthNav = useCallback(() => {
+    const measure = (ref, store) => {
+      ref.current?.measureInWindow?.((x, y, w, h) => {
+        if (w > 0 && h > 0) {
+          store.current = { x, y, width: w, height: h };
+        }
+      });
+    };
+    measure(monthNavRef, monthNavRectRef);
+    measure(weekCardRef, weekCardRectRef);
+  }, []);
+  const pointInRect = (r, x, y) =>
+    !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
+  const pointInMonthNav = (x, y) =>
+    pointInRect(monthNavRectRef.current, x, y) ||
+    pointInRect(weekCardRectRef.current, x, y);
+  useEffect(() => {
+    measureMonthNav();
+  }, [measureMonthNav, pageInnerWidth, calendarOpen, activeView, scheduleFirst]);
   const pendingBuildRef = useRef(null);
   const reloadTimerRef = useRef(null);
   const eventEditorOpenRef = useRef(false);
+  const editModeRef = useRef(false);
+  const scopedEditKeyRef = useRef(null);
   const todoEditorOpenRef = useRef(false);
   const quickAddOpenRef = useRef(false);
   const newCategoryOpenRef = useRef(false);
   const settingsRowRef = useRef(null);
   const menuRestoreRowRef = useRef(null);
   eventEditorOpenRef.current = eventEditorOpen;
+  editModeRef.current = editMode;
+  scopedEditKeyRef.current = scopedEditKey;
   todoEditorOpenRef.current = todoEditorOpen;
   quickAddOpenRef.current = quickAddOpen;
   newCategoryOpenRef.current = newCategoryOpen;
@@ -366,7 +497,7 @@ function AppShell() {
   } = useTodos({ lazy: true });
 
   // Startup screen preference: applied once before the first paint
-  // settles, so choosing Assignments lands straight on that page
+  // settles, so choosing Tasks lands straight on that page
   // (carousel offset set directly, no slide-across flash).
   useEffect(() => {
     let cancelled = false;
@@ -376,9 +507,15 @@ function AppShell() {
         const pref = saved.startView === 'todos' ? 'todos' : 'schedule';
         setStartView(pref);
         if (pref === 'todos') {
+          // Tasks-first layout: flip the order ref synchronously so
+          // the resting offset computed below is already correct
+          // (the tasks page rests at 0 when it sits on the left).
+          scheduleFirstRef.current = false;
           activateTodos();
-          dragTargetRef.current = -pageWidthRef.current;
-          dragX.setValue(-pageWidthRef.current);
+          const rest = restingXFor('todos');
+          dragTargetRef.current = rest;
+          dragCurrentRef.current = rest;
+          dragX.setValue(rest);
           prevViewRef.current = 'todos';
           setActiveView('todos');
         }
@@ -486,7 +623,15 @@ function AppShell() {
 
   const switchView = useCallback(
     (view) => {
+      // Locked while a swish is running: no queueing page flips.
+      if (swishingRef.current) return;
       if (view === 'todos') activateTodos();
+      if (view !== activeView) {
+        // Start the lock in this same tick so both pages render
+        // visible for the slide (no blank frame before it begins).
+        swishingRef.current = true;
+        setSwishing(true);
+      }
       setActiveView(view);
       closeMenu();
       setSearchQuery('');
@@ -522,28 +667,54 @@ function AppShell() {
       openRestore({ x: 22, y: 120, width: 208, height: 36 });
     }
   }, [closeMenu]);
+  const restoreRowPress = useInstantPress(handlePressRestoreMenuRow);
+
+  const handlePressSettingsMenuRow = useCallback(() => {
+    const openSettings = () => {
+      closeMenu();
+      setSettingsOpen(true);
+    };
+    if (settingsRowRef.current?.measureInWindow) {
+      settingsRowRef.current.measureInWindow(
+        (x, y, width, height) => {
+          setSettingsOrigin({ x, y, width, height });
+          openSettings();
+        },
+      );
+    } else {
+      openSettings();
+    }
+  }, [closeMenu]);
+  const settingsRowPress = useInstantPress(handlePressSettingsMenuRow);
 
   const toggleMenu = useCallback(() => {
     if (menuOpen) {
       setMenuOpen(false);
       return;
     }
+    // Open immediately at the hamburger's known geometry, then
+    // refine the anchor when measureInWindow answers. Waiting only
+    // on the measurement left the button dead on iOS (bridgeless),
+    // where the callback may never fire.
+    const columnLeft = Math.max(0, (width - Math.min(width, 640)) / 2);
+    setMenuAnchor({
+      x: columnLeft + spacing.lg,
+      y: insets.top + spacing.md,
+      width: 44,
+      height: 44,
+    });
+    setMenuOpen(true);
     const node = menuButtonRef.current;
     if (node?.measureInWindow) {
-      node.measureInWindow((x, y, width, height) => {
-        setMenuAnchor({ x, y, width, height });
-        setMenuOpen(true);
+      node.measureInWindow((x, y, w, h) => {
+        if (w > 0 && h > 0) {
+          setMenuAnchor({ x, y, width: w, height: h });
+        }
       });
-    } else {
-      setMenuAnchor({
-        x: spacing.md,
-        y: insets.top + spacing.md,
-        width: 44,
-        height: 44,
-      });
-      setMenuOpen(true);
     }
-  }, [menuOpen, insets.top]);
+  }, [menuOpen, insets.top, width]);
+  // Header/menu icon buttons fire on press-in - no release delay.
+  const hamburgerPress = useInstantPress(toggleMenu);
 
   const toggleSearch = useCallback(() => {
     if (searchOpen) {
@@ -563,6 +734,8 @@ function AppShell() {
       animateExpand(searchAnim, 1, { useNativeDriver: false }).start();
     }
   }, [searchOpen, searchAnim]);
+  const searchPress = useInstantPress(toggleSearch);
+  const closeSearchPress = useInstantPress(toggleSearch);
 
   const enableEditMode = useCallback(() => {
     setEditMode(true);
@@ -753,18 +926,47 @@ function AppShell() {
     const touch =
       event.nativeEvent.touches?.[0] || event.nativeEvent.changedTouches?.[0];
     if (touch) {
-      touchStartRef.current = {
-        x: touch.pageX ?? touch.locationX ?? 0,
-        y: touch.pageY ?? touch.locationY ?? 0,
-      };
+      const x = touch.pageX ?? touch.locationX ?? 0;
+      const y = touch.pageY ?? touch.locationY ?? 0;
+      touchStartRef.current = { x, y };
+      monthPagedRef.current = false;
+      // A gesture on the month/year label pages months, not views
+      // (the PanResponder handlers check this flag). Keep a flag
+      // the label container set during touch-start capture for
+      // this touch (same-timestamp stamp; the flag is cleared on
+      // every touch end, so a set flag here came from this touch's
+      // capture). Dates elsewhere in the container do NOT adopt
+      // the flag here - they arm via the 0.3s dwell timer
+      // (markMonthGesture, started in capture above), so an
+      // immediate press-and-swipe flips pages instead.
+      const ts = event.nativeEvent.timestamp;
+      monthGestureRef.current =
+        monthGestureRef.current ||
+        (ts != null && monthZoneStampRef.current === ts);
+      // Refresh the cached rects for the next gesture either way.
+      measureMonthNav();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleViewTouchEnd = useCallback(
     (event) => {
       const start = touchStartRef.current;
       touchStartRef.current = null;
-      if (!start || dragSwitchedRef.current) return;
+      const wasMonthGesture = monthGestureRef.current;
+      monthGestureRef.current = false;
+      monthZoneStampRef.current = null;
+      clearMonthDelayTimer();
+      // The month responder already flipped to Tasks when the
+      // finger slid out of the container mid-swipe; the page
+      // responder never claimed this gesture, so its release
+      // handler won't clear dragSwitchedRef - stand it down here.
+      if (wasMonthGesture && dragSwitchedRef.current) {
+        dragSwitchedRef.current = false;
+        monthPagedRef.current = false;
+        return;
+      }
+      if (!start || dragSwitchedRef.current || swishingRef.current) return;
 
       const touch =
         event.nativeEvent.changedTouches?.[0] || event.nativeEvent.touches?.[0];
@@ -772,9 +974,57 @@ function AppShell() {
 
       const dx = (touch.pageX ?? touch.locationX ?? start.x) - start.x;
       const dy = (touch.pageY ?? touch.locationY ?? start.y) - start.y;
+      // Swiping on the month/year label pages the month (the label
+      // swishes to it, locked while sliding); never a page switch.
+      if (wasMonthGesture) {
+        if (
+          !monthPagedRef.current &&
+          !monthSwishRef.current &&
+          Math.abs(dx) > 28 &&
+          Math.abs(dx) > Math.abs(dy) * 1.5
+        ) {
+          // Released while armed but before the move threshold
+          // paged: finger still inside the container pays out
+          // the month page; already outside it goes to Tasks.
+          const releaseX = touch.pageX ?? touch.locationX ?? start.x;
+          const releaseY = touch.pageY ?? touch.locationY ?? start.y;
+          if (pointInMonthNav(releaseX, releaseY)) {
+            goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
+          } else {
+            switchView('todos');
+          }
+        }
+        monthPagedRef.current = false;
+        return;
+      }
       if (Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
 
-      switchView(dx < 0 ? 'todos' : 'schedule');
+      // Swipe left brings in the page on the right, swipe right the
+      // page on the left (order follows the starting-screen choice).
+      // Month gestures already returned above: a swipe starting
+      // OUTSIDE the schedule container on Schedule always goes to
+      // the Tasks page, whichever direction it travelled.
+      const currentView = activeViewRef.current;
+      const scheduleFirstNow = scheduleFirstRef.current;
+      const onRight =
+        currentView === 'schedule'
+          ? scheduleFirstNow
+            ? 'todos'
+            : null
+          : scheduleFirstNow
+            ? null
+            : 'schedule';
+      const onLeft =
+        currentView === 'todos'
+          ? scheduleFirstNow
+            ? 'schedule'
+            : null
+          : scheduleFirstNow
+            ? null
+            : 'todos';
+      const swipeTarget =
+        currentView === 'schedule' ? 'todos' : dx < 0 ? onRight : onLeft;
+      switchView(swipeTarget || currentView);
     },
     [switchView],
   );
@@ -789,8 +1039,62 @@ function AppShell() {
     activeViewRef.current = activeView;
   }, [activeView]);
 
+  // Physical-touch month tagging: the schedule calendar container
+  // and the selected-day/"Nothing scheduled" section tag touches
+  // that start inside them during the capture phase, before any
+  // move negotiation - so a left/right swipe there pages the month
+  // on release (handled in handleViewTouchEnd / the mouse-drag
+  // path), and nothing inside those containers treats the swipe as
+  // a grab. The timestamp stamp lets the root touch handler match
+  // the capture to its own touch-start for the same gesture.
+  const markMonthGesture = useCallback(() => {
+    if (activeViewRef.current !== 'schedule') return;
+    // Dwell on the dates: arm month paging after 0.3s (cleared on
+    // release if the finger lifts first). Until armed, an
+    // immediate press-and-swipe belongs to the page swipe and
+    // flips pages right away.
+    armMonthGesture();
+  }, [armMonthGesture]);
+
+  // The month/year label is the exception: swiping it pages the
+  // month immediately, no dwell needed (tags this touch via the
+  // timestamp stamp so the root touch handler adopts the flag).
+  const markMonthLabelGesture = useCallback((event) => {
+    if (activeViewRef.current !== 'schedule') return;
+    monthGestureRef.current = true;
+    monthZoneStampRef.current =
+      event?.nativeEvent?.timestamp ?? event?.timeStamp ?? null;
+  }, []);
+
+  // Neighbouring pages in the current order (Schedule-first by
+  // default; Tasks-first when that is the starting screen). Swipe
+  // left (dx < 0) brings in the page on the right; swipe right
+  // brings in the page on the left.
+  const pageOnRight = (view) =>
+    scheduleFirstRef.current
+      ? view === 'schedule'
+        ? 'todos'
+        : null
+      : view === 'todos'
+        ? 'schedule'
+        : null;
+  const pageOnLeft = (view) =>
+    scheduleFirstRef.current
+      ? view === 'todos'
+        ? 'schedule'
+        : null
+      : view === 'schedule'
+        ? 'todos'
+        : null;
+
   const restingXFor = useCallback(
-    (view) => (view === 'todos' ? -pageWidthRef.current : 0),
+    // Rounded to whole pixels: a fractional page width left a
+    // sub-pixel sliver of the other page visible at the edge.
+    // The first page in the current order rests at 0.
+    (view) =>
+      view === (scheduleFirstRef.current ? 'schedule' : 'todos')
+        ? 0
+        : -Math.round(pageWidthRef.current),
     [],
   );
 
@@ -801,18 +1105,44 @@ function AppShell() {
     dragRafRef.current = null;
   }, []);
 
+  // Smooth swish to a resting offset, with the screen locked while
+  // it runs: switchView and the swipe handlers ignore input until
+  // the slide lands (see the swishing guards). A safety timeout
+  // releases the lock even if the animation is interrupted.
   const settleCarouselTo = useCallback(
-    (targetX, duration = 300) => {
+    (targetX, duration = 320) => {
       stopDragSmoothing();
       dragTargetRef.current = targetX;
+      if (dragCurrentRef.current === targetX && !swishingRef.current) {
+        dragX.setValue(targetX);
+        return;
+      }
+      if (swishingTimeoutRef.current) {
+        clearTimeout(swishingTimeoutRef.current);
+        swishingTimeoutRef.current = null;
+      }
+      swishingRef.current = true;
+      setSwishing(true);
+      const endSwish = () => {
+        if (swishingTimeoutRef.current) {
+          clearTimeout(swishingTimeoutRef.current);
+          swishingTimeoutRef.current = null;
+        }
+        swishingRef.current = false;
+        setSwishing(false);
+      };
       Animated.timing(dragX, {
         toValue: targetX,
         duration,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: false,
       }).start(({ finished }) => {
-        if (finished) dragCurrentRef.current = targetX;
+        if (finished) {
+          dragCurrentRef.current = targetX;
+          endSwish();
+        }
       });
+      swishingTimeoutRef.current = setTimeout(endSwish, duration + 250);
     },
     [dragX, stopDragSmoothing],
   );
@@ -824,64 +1154,27 @@ function AppShell() {
 
   const springDragBack = settleDragToCenter;
 
-  const applyPageDrag = useCallback(
-    (dx) => {
-      const current = activeViewRef.current;
-      // Schedule -> swipe LEFT goes to Assignments (page sits to the right).
-      // Assignments -> swipe RIGHT goes to Schedule (page sits to the left).
-      const towardOther =
-        (current === 'schedule' && dx < 0) || (current === 'todos' && dx > 0);
-      let effectiveDx;
-      if (towardOther) {
-        effectiveDx = dx; // both pages follow the pointer/finger 1:1
-      } else {
-        // Rubber-band resistance the wrong way: smooth curve that
-        // gradually stiffens instead of an abrupt scaled jump.
-        const sign = Math.sign(dx) || 0;
-        const mag = Math.abs(dx);
-        effectiveDx = sign * 70 * (1 - Math.exp(-mag / 70));
-      }
-      effectiveDx = Math.max(-420, Math.min(420, effectiveDx));
-      dragTargetRef.current = restingXFor(current) + effectiveDx;
-
-      if (typeof requestAnimationFrame === 'undefined') {
-        dragCurrentRef.current = dragTargetRef.current;
-        dragX.setValue(dragCurrentRef.current);
-        return;
-      }
-      if (dragRafRef.current != null) return; // smoothing loop already running
-      const step = () => {
-        dragRafRef.current = null;
-        const targetValue = dragTargetRef.current;
-        const diff = targetValue - dragCurrentRef.current;
-        if (Math.abs(diff) < 0.5) {
-          dragCurrentRef.current = targetValue;
-          dragX.setValue(targetValue);
-          return;
-        }
-        // Lerp toward the pointer each frame: filters event jitter
-        // while staying responsive, for a buttery live drag.
-        dragCurrentRef.current += diff * 0.45;
-        dragX.setValue(dragCurrentRef.current);
-        dragRafRef.current = requestAnimationFrame(step);
-      };
-      dragRafRef.current = requestAnimationFrame(step);
-    },
-    [dragX, restingXFor],
-  );
-
   const finishPageDrag = useCallback(
     (dx, dy, vx = 0) => {
       const current = activeViewRef.current;
       let target = current;
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
       if (horizontal) {
-        if (dx < -64 || (dx < -36 && vx < -0.6)) target = 'todos';
-        else if (dx > 64 || (dx > 36 && vx > 0.6)) target = 'schedule';
+        // Leftward flick -> page on the right; rightward -> page
+        // on the left. On Schedule (outside the month container -
+        // month gestures return earlier), either direction lands
+        // on Tasks, the only other page.
+        if (dx < -64 || (dx < -36 && vx < -0.6)) {
+          target =
+            current === 'schedule' ? 'todos' : pageOnRight(current) || current;
+        } else if (dx > 64 || (dx > 36 && vx > 0.6)) {
+          target =
+            current === 'schedule' ? 'todos' : pageOnLeft(current) || current;
+        }
       }
       if (target !== current) {
         stopDragSmoothing();
-        switchViewRef.current(target); // carousel effect glides to the new page
+        switchViewRef.current(target); // swishes to the new page
       } else {
         settleDragToCenter();
       }
@@ -891,8 +1184,8 @@ function AppShell() {
 
   // Switch immediately when a held drag crosses the threshold, then stop
   // holding the slider: further movement is ignored until the next press.
-  // The carousel effect below completes the slide from the dragged
-  // position, so the incoming page glides in from its side.
+  // The view-change effect above then swishes the row to the new page
+  // (input locked during the slide).
   const switchViaDrag = useCallback(
     (target) => {
       if (target === activeViewRef.current) return false;
@@ -904,16 +1197,14 @@ function AppShell() {
     [stopDragSmoothing],
   );
 
-  /* Carousel slide whenever the view changes: Schedule rests at 0 and
-     Assignments at -pageWidth (sitting to the right of Schedule). So
-     switching to Assignments slides everything left and Assignments
-     enters from the right; switching back enters Schedule from the left.
-     Drag switches start from the current dragged position, keeping the
-     motion continuous, then lock as described above. */
+  /* View changes swish the row to the new resting offset (screen
+     locked during the slide, see settleCarouselTo). The startup
+     preference path syncs prevViewRef itself, so first load still
+     lands directly on its page with no slide. */
   useEffect(() => {
     if (prevViewRef.current === activeView) return;
     prevViewRef.current = activeView;
-    settleCarouselTo(restingXFor(activeView), 330);
+    settleCarouselTo(restingXFor(activeView));
   }, [activeView, restingXFor, settleCarouselTo]);
 
   /* Keep the resting offset correct after a resize/rotation. */
@@ -924,7 +1215,27 @@ function AppShell() {
     dragX.setValue(rest);
     dragCurrentRef.current = rest;
     dragTargetRef.current = rest;
+    // A snap mid-swish (resize) ends the slide: release the lock.
+    if (swishingTimeoutRef.current) {
+      clearTimeout(swishingTimeoutRef.current);
+      swishingTimeoutRef.current = null;
+    }
+    swishingRef.current = false;
+    setSwishing(false);
   }, [pageInnerWidth, dragX, restingXFor]);
+
+  /* When the starting-screen choice flips the page order (in Main
+     Settings), snap the row to the active page's new resting
+     offset so the layout swaps with the active page staying put. */
+  useEffect(() => {
+    if (dragRafRef.current != null || dragSwitchedRef.current) return;
+    if (swishingRef.current) return;
+    const rest = restingXFor(activeViewRef.current);
+    dragX.stopAnimation();
+    dragX.setValue(rest);
+    dragCurrentRef.current = rest;
+    dragTargetRef.current = rest;
+  }, [scheduleFirst, dragX, restingXFor]);
 
   const swipePanResponder = useMemo(
     () =>
@@ -934,11 +1245,12 @@ function AppShell() {
         // vertical scrolling keeps working as normal.
         onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
           !isPageDragLocked() &&
+          !swishingRef.current &&
+          !monthGestureRef.current &&
           Math.abs(gestureState.dx) > 14 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
         onPanResponderGrant: () => {
           dragSwitchedRef.current = false;
-          weekSwipedRef.current = false;
           stopDragSmoothing();
           dragX.stopAnimation();
           const rest = restingXFor(activeViewRef.current);
@@ -948,23 +1260,25 @@ function AppShell() {
         },
         onPanResponderMove: (_event, gestureState) => {
           if (isPageDragLocked()) return;
-          if (dragSwitchedRef.current || weekSwipedRef.current) return;
+          if (dragSwitchedRef.current) return;
           const current = activeViewRef.current;
-          // Inside Schedule, swiping RIGHT locks the gesture to the
-          // schedule itself and jumps to the next 7 days instead of
-          // page-switching.
-          if (current === 'schedule' && gestureState.dx > 72) {
-            weekSwipedRef.current = true;
-            stopDragSmoothing();
-            settleDragToCenter();
-            goWeekRef.current?.(1);
-            return;
-          }
-          applyPageDrag(gestureState.dx);
-          if (current === 'schedule' && gestureState.dx < -72) {
-            switchViaDrag('todos');
-          } else if (current === 'todos' && gestureState.dx > 72) {
-            switchViaDrag('schedule');
+          // No live follow: at the threshold the view flips and the
+          // row swishes to the new page (locked while it slides).
+          // Leftward brings in the right-hand page, rightward the
+          // left-hand one (order follows the starting screen). On
+          // Schedule, outside the month container (its own
+          // responder claims month swipes there), either direction
+          // lands on Tasks - the only other page.
+          if (gestureState.dx < -72) {
+            const rightPage = pageOnRight(current);
+            if (rightPage || current === 'schedule') {
+              switchViaDrag(rightPage || 'todos');
+            }
+          } else if (gestureState.dx > 72) {
+            const leftPage = pageOnLeft(current);
+            if (leftPage || current === 'schedule') {
+              switchViaDrag(leftPage || 'todos');
+            }
           }
         },
         onPanResponderRelease: (_event, gestureState) => {
@@ -972,20 +1286,67 @@ function AppShell() {
             dragSwitchedRef.current = false;
             return; // settle animation from the switch is already running
           }
-          if (weekSwipedRef.current) {
-            weekSwipedRef.current = false;
-            settleDragToCenter();
-            return; // week already changed mid-gesture
-          }
           finishPageDrag(gestureState.dx, gestureState.dy, gestureState.vx);
         },
         onPanResponderTerminate: () => {
           dragSwitchedRef.current = false;
-          weekSwipedRef.current = false;
           springDragBack();
         },
       }),
-    [applyPageDrag, dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
+    [dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
+  );
+
+  // Physical-touch month swipe inside the schedule container
+  // (week card): only engages once month paging is ARMED - by the
+  // 0.3s dwell on the dates (markMonthGesture) or immediately on
+  // the month/year label. Armed + sideways past the threshold
+  // pages the month (still inside) or goes to the Tasks page
+  // (slid out of the container first; the release handler in
+  // handleViewTouchEnd sees monthPagedRef and does not page a
+  // second time). Unarmed press-and-swipe is claimed by the page
+  // swipe instead and flips pages at once. Native only - web
+  // uses mouse/wheel paths.
+  const monthSwipePanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+          Platform.OS !== 'web' &&
+          activeViewRef.current === 'schedule' &&
+          !monthSwishRef.current &&
+          !monthPagedRef.current &&
+          Math.abs(gestureState.dx) > 12 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
+        onPanResponderGrant: () => {
+          monthGestureRef.current = true;
+        },
+        onPanResponderMove: (_event, gestureState) => {
+          if (monthPagedRef.current || monthSwishRef.current) return;
+          if (
+            Math.abs(gestureState.dx) <= 28 ||
+            Math.abs(gestureState.dx) <= Math.abs(gestureState.dy) * 1.5
+          ) {
+            return;
+          }
+          // Armed by the dwell (or the label): still inside the
+          // container pays out the month page now; slid out of
+          // it goes to the Tasks page instead. (monthPagedRef
+          // suppresses the release handler's month page;
+          // handleViewTouchEnd stands the gesture down and clears
+          // dragSwitchedRef, since the page responder never
+          // claimed this gesture.)
+          if (!pointInMonthNav(gestureState.moveX, gestureState.moveY)) {
+            monthPagedRef.current = true;
+            dragSwitchedRef.current = true;
+            switchViewRef.current?.('todos');
+            return;
+          }
+          monthPagedRef.current = true;
+          goCalendarMonthRef.current?.(gestureState.dx < 0 ? 1 : -1);
+        },
+        onPanResponderRelease: () => clearMonthDelayTimer(),
+        onPanResponderTerminate: () => clearMonthDelayTimer(),
+      }),
+    [],
   );
 
   /* Mouse (web): press-hold-drag with the cursor anywhere on the page. */
@@ -994,10 +1355,26 @@ function AppShell() {
     (event) => {
       if (Platform.OS !== 'web' || typeof window === 'undefined') return;
       if (isPageDragLocked()) return;
+      if (swishingRef.current) return;
       const nativeEvent = event?.nativeEvent || event;
       const startX = nativeEvent?.clientX;
       const startY = nativeEvent?.clientY;
       if (startX == null || startY == null) return;
+      // Starting on the month/year label pages months on swipe
+      // immediately; starting elsewhere in the container only
+      // ARMS month paging after a 0.3s dwell (the mouse-down
+      // capture above already started that timer; the cached
+      // rects are the fallback if it missed). A label capture
+      // may already have flagged this press - keep it.
+      if (activeViewRef.current === 'schedule') {
+        if (pointInRect(monthNavRectRef.current, startX, startY)) {
+          monthGestureRef.current = true;
+        } else if (pointInRect(weekCardRectRef.current, startX, startY)) {
+          armMonthGesture();
+        }
+      }
+      // Refresh the cached rects for the next gesture either way.
+      measureMonthNav();
 
       mouseDragRef.current = { startX, startY, claimed: false };
       dragSwitchedRef.current = false;
@@ -1009,6 +1386,7 @@ function AppShell() {
       dragTargetRef.current = restX;
 
       const cleanup = () => {
+        clearMonthDelayTimer();
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
         window.removeEventListener('blur', onBlur);
@@ -1034,6 +1412,30 @@ function AppShell() {
           drag.claimed = false;
           return;
         }
+        // Armed month dragging (0.3s dwell on the dates, or the
+        // label): still inside the container pages the month;
+        // slid out of it goes to the Tasks page (cleanup clears
+        // any pending dwell timer, mouseup then stands down via
+        // dragSwitchedRef). Unarmed press-and-drag falls through
+        // to the page drag below and flips pages at once.
+        if (monthGestureRef.current) {
+          if (monthSwishRef.current) return;
+          const mdx = moveEvent.clientX - drag.startX;
+          const mdy = moveEvent.clientY - drag.startY;
+          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
+            if (!pointInMonthNav(moveEvent.clientX, moveEvent.clientY)) {
+              switchViaDrag('todos');
+              mouseDragRef.current = null;
+              cleanup();
+              return;
+            }
+            monthGestureRef.current = false;
+            goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            mouseDragRef.current = null;
+            cleanup();
+          }
+          return;
+        }
 
         const dx = moveEvent.clientX - drag.startX;
         const dy = moveEvent.clientY - drag.startY;
@@ -1047,24 +1449,27 @@ function AppShell() {
         if (!drag.claimed) return;
 
         const current = activeViewRef.current;
-        if (current === 'schedule' && dx > 72 && !weekSwipedRef.current) {
-          weekSwipedRef.current = true;
-          stopDragSmoothing();
-          springDragBack();
-          goWeekRef.current?.(1);
-          mouseDragRef.current = null;
-          cleanup();
-          return;
-        }
-        if (weekSwipedRef.current) return;
-        applyPageDrag(dx);
-        if (current === 'schedule' && dx < -72) {
-          if (switchViaDrag('todos')) {
+        // Flip at the threshold; the row then swishes (locked).
+        // Leftward brings in the right-hand page, rightward the
+        // left-hand one (order follows the starting screen). On
+        // Schedule, outside the month container (mouse-downs there
+        // flag monthGestureRef above), either direction lands on
+        // Tasks - the only other page.
+        if (dx < -72) {
+          const rightPage = pageOnRight(current);
+          if (
+            (rightPage || current === 'schedule') &&
+            switchViaDrag(rightPage || 'todos')
+          ) {
             mouseDragRef.current = null;
             cleanup();
           }
-        } else if (current === 'todos' && dx > 72) {
-          if (switchViaDrag('schedule')) {
+        } else if (dx > 72) {
+          const leftPage = pageOnLeft(current);
+          if (
+            (leftPage || current === 'schedule') &&
+            switchViaDrag(leftPage || 'todos')
+          ) {
             mouseDragRef.current = null;
             cleanup();
           }
@@ -1073,10 +1478,29 @@ function AppShell() {
 
       const onMouseUp = (upEvent) => {
         const drag = mouseDragRef.current;
+        const wasMonthGesture = Boolean(drag) && monthGestureRef.current;
         mouseDragRef.current = null;
         cleanup();
-        if (weekSwipedRef.current) {
-          weekSwipedRef.current = false;
+        monthGestureRef.current = false;
+        monthZoneStampRef.current = null;
+        monthPagedRef.current = false;
+        // Released while armed but before the move threshold
+        // paged: still inside the container pays out the month
+        // page; already outside it goes to the Tasks page.
+        if (
+          wasMonthGesture &&
+          !dragSwitchedRef.current &&
+          !monthSwishRef.current
+        ) {
+          const mdx = upEvent.clientX - drag.startX;
+          const mdy = upEvent.clientY - drag.startY;
+          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
+            if (pointInMonthNav(upEvent.clientX, upEvent.clientY)) {
+              goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            } else {
+              switchViewRef.current?.('todos');
+            }
+          }
           return;
         }
         if (dragSwitchedRef.current) {
@@ -1095,6 +1519,9 @@ function AppShell() {
         const drag = mouseDragRef.current;
         mouseDragRef.current = null;
         cleanup();
+        monthGestureRef.current = false;
+        monthZoneStampRef.current = null;
+        monthPagedRef.current = false;
         if (drag?.claimed && !dragSwitchedRef.current) springDragBack();
         dragSwitchedRef.current = false;
       };
@@ -1103,7 +1530,7 @@ function AppShell() {
       window.addEventListener('mouseup', onMouseUp);
       window.addEventListener('blur', onBlur);
     },
-    [applyPageDrag, dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
+    [dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
   );
 
   /* ---------------- week navigation ---------------- */
@@ -1112,7 +1539,6 @@ function AppShell() {
     setWeekStart((prev) => addDays(prev, delta * 7));
     setSelectedISO((prev) => toISODate(addDays(fromISODate(prev), delta * 7)));
   }, []);
-  goWeekRef.current = goWeek;
 
   // Slide/fade the week card whenever the displayed week changes.
   useEffect(() => {
@@ -1133,14 +1559,45 @@ function AppShell() {
 
   // While the calendar is expanded the header arrows step months;
   // collapsed they step weeks (goWeek).
+  // Month paging lands on the 1st of the target month, so the
+  // collapsed strip shows that month's first week - e.g. paging
+  // into January shows Mon Dec 28 - Sun Jan 3 ("28-3") with Jan 1
+  // selected, not the week containing the same day-of-month.
   const goCalendarMonth = useCallback(
     (delta) => {
-      const next = addMonths(fromISODate(selectedISO), delta);
+      const cur = fromISODate(selectedISO);
+      const next = new Date(cur.getFullYear(), cur.getMonth() + delta, 1);
       setSelectedISO(toISODate(next));
       setWeekStart(startOfWeek(next));
     },
     [selectedISO],
   );
+  // Month-label swipe handlers are registered earlier in the file;
+  // they reach the latest goCalendarMonth through this ref.
+  const goCalendarMonthRef = useRef(goCalendarMonth);
+  goCalendarMonthRef.current = goCalendarMonth;
+
+  // Web: scrolling (wheel/trackpad) while over the month/year label
+  // pages months; the label then swishes like the page switch.
+  const handleMonthWheel = useCallback((event) => {
+    if (activeViewRef.current !== 'schedule' || monthSwishRef.current) return;
+    const native = event?.nativeEvent || {};
+    const delta = (native.deltaX || 0) + (native.deltaY || 0);
+    if (!delta) return;
+    if (
+      monthWheelAccRef.current !== 0 &&
+      Math.sign(monthWheelAccRef.current) !== Math.sign(delta)
+    ) {
+      monthWheelAccRef.current = delta;
+      return;
+    }
+    monthWheelAccRef.current += delta;
+    if (Math.abs(monthWheelAccRef.current) > 24) {
+      const dir = monthWheelAccRef.current > 0 ? 1 : -1;
+      monthWheelAccRef.current = 0;
+      goCalendarMonthRef.current?.(dir);
+    }
+  }, []);
 
   /* ---------------- event editor ---------------- */
 
@@ -1271,12 +1728,12 @@ function AppShell() {
     closeMenu();
   }, []);
 
-  const openEditTodo = useCallback((todo) => {
-    setEditingTodo(todo);
-    setEditMode(false);
-    setScopedEditKey(null);
-    setTodoEditorOpen(true);
-  }, []);
+  // Note: neither tapping an item's pencil in edit mode nor a
+  // category card's + button opens TodoEditor any more - TodoCard
+  // shows its simple name-only panels for both (handleRenameTodo /
+  // handleAddTodoToCategory above). The full editor now opens only
+  // from the blank-state box's + (no category exists yet there),
+  // so editingTodo stays null.
 
   const closeTodoEditor = useCallback(() => {
     setTodoEditorOpen(false);
@@ -1301,7 +1758,7 @@ function AppShell() {
         } else {
           await addTodo(payloadWithColor);
           setTodoEditorOpen(false);
-          showToast('Assignment added');
+          setAssignmentAddedNonce((n) => n + 1);
         }
       } catch (error) {
         setTodoEditorOpen(false);
@@ -1409,9 +1866,11 @@ function AppShell() {
   // assignment in it adopts the new name, and the saved-category entry
   // (key derived from the name), the saved row order, and any scoped
   // edit/delete key follow it. Returns true on success, or an error
-  // string for the rename panel to show.
+  // string for the rename panel to show. The same panel is also the
+  // only place a category's colour is changed: when a colourKey is
+  // passed and differs, every assignment adopts it too.
   const handleRenameCategory = useCallback(
-    async (group, rawName) => {
+    async (group, rawName, colorKey) => {
       const category = String(rawName || '').replace(/\s+/g, ' ').trim();
       if (!category) return 'Give the category a name first.';
       if (!group?.key) return 'Category not found.';
@@ -1423,24 +1882,43 @@ function AppShell() {
       ) {
         return 'That category already exists.';
       }
-      if (newKey === oldKey && category === group.category) return true;
+      const nameChanged = !(newKey === oldKey && category === group.category);
+      const colorChanged = Boolean(colorKey) && colorKey !== group.colorKey;
+      if (!nameChanged && !colorChanged) return true;
       try {
         for (const todo of group.items || []) {
-          await editTodo(todo, { ...todo, category });
+          await editTodo(todo, {
+            ...todo,
+            category,
+            ...(colorChanged ? { color: colorKey } : null),
+          });
         }
       } catch (error) {
         showToast(describeTodoError(error));
-        return 'Could not rename the category.';
+        return 'Could not update the category.';
       }
       setSavedCategories((prev) => {
         if (prev.some((item) => item.key === oldKey)) {
           return prev.map((item) =>
-            item.key === oldKey ? { ...item, key: newKey, category } : item,
+            item.key === oldKey
+              ? {
+                  ...item,
+                  key: newKey,
+                  category,
+                  ...(colorChanged ? { colorKey } : null),
+                }
+              : item,
           );
         }
         return [
           ...prev,
-          { key: newKey, category, colorKey: group.colorKey || DEFAULT_TODO_COLOR },
+          {
+            key: newKey,
+            category,
+            colorKey: colorChanged
+              ? colorKey
+              : group.colorKey || DEFAULT_TODO_COLOR,
+          },
         ];
       });
       setTodoOrder((prev) => {
@@ -1450,16 +1928,71 @@ function AppShell() {
       });
       setScopedEditKey((prev) => (prev === oldKey ? newKey : prev));
       setScopedDeleteKey((prev) => (prev === oldKey ? newKey : prev));
-      showToast('Category renamed');
+      showToast(nameChanged ? 'Category renamed' : 'Category colour updated');
       return true;
     },
     [editTodo, savedCategories, showToast],
+  );
+
+  // Rename a single assignment from edit mode (pencil circle on the
+  // item): the simple name-only panel, mirroring the category rename
+  // panel. Only the title changes - category, colour, and done state
+  // are kept as they are. Returns true on success, or an error string
+  // for the panel to show.
+  const handleRenameTodo = useCallback(
+    async (todo, rawTitle) => {
+      const title = String(rawTitle || '').replace(/\s+/g, ' ').trim();
+      if (!title) return 'Give the assignment a name first.';
+      if (!todo) return 'Assignment not found.';
+      if (title === todo.title) return true;
+      try {
+        await editTodo(todo, { ...todo, title });
+      } catch (error) {
+        showToast(describeTodoError(error));
+        return 'Could not rename the assignment.';
+      }
+      showToast('Assignment renamed');
+      return true;
+    },
+    [editTodo, showToast],
+  );
+
+  // Add an assignment from a category card's + button: the simple
+  // name-only panel (same UI as the item pencil rename). The new
+  // assignment lands in that card's category with its colour, and
+  // the green "Assignment added" pill confirms it. Returns true on
+  // success, or an error string for the panel to show.
+  const handleAddTodoToCategory = useCallback(
+    async (group, rawTitle) => {
+      const title = String(rawTitle || '').replace(/\s+/g, ' ').trim();
+      if (!title) return 'Give the assignment a name first.';
+      if (!group?.category) return 'Category not found.';
+      try {
+        await addTodo({
+          title,
+          category: group.category,
+          color: group.colorKey || DEFAULT_TODO_COLOR,
+          completed: false,
+        });
+      } catch (error) {
+        showToast(describeTodoError(error));
+        return 'Could not add the assignment.';
+      }
+      setAssignmentAddedNonce((n) => n + 1);
+      return true;
+    },
+    [addTodo, showToast],
   );
 
   const handleSelectStartView = useCallback((view) => {
     const pref = view === 'todos' ? 'todos' : 'schedule';
     setStartView(pref);
     writeAppSettings({ startView: pref });
+    // Land on the chosen page right away: the pages legitimately
+    // swap sides (chosen page first/on the left, the other on its
+    // right) and the user sees their pick in place as settings
+    // closes - not just on the next launch.
+    switchViewRef.current?.(pref);
   }, []);
 
   const handleQuickAddTodo = useCallback(
@@ -1513,9 +2046,10 @@ function AppShell() {
     [editTodo, showToast],
   );
 
-  // Assignment dragged onto a Schedule date: it becomes an event on
-  // that day (same title/colour, default 9-10am slot like a new event)
-  // and leaves Assignments.
+  // Assignment dragged onto a Schedule date: it is duplicated onto
+  // the calendar as an event on that day (same title/colour, default
+  // 9-10am slot like a new event). The assignment itself stays in
+  // Tasks - dropping on Schedule copies, it does not move.
   const handleDropTodoOnDate = useCallback(
     async ({ todo, dateISO }) => {
       if (!todo || !dateISO) return;
@@ -1531,14 +2065,9 @@ function AppShell() {
         showToast(describeError(error));
         return;
       }
-      try {
-        await removeTodo(todo.id);
-      } catch (error) {
-        showToast(describeTodoError(error));
-      }
       showToast(`Added to ${formatDayHeading(dateISO)}`);
     },
-    [addEvent, removeTodo, showToast],
+    [addEvent, showToast],
   );
 
   const handleToggleTodo = useCallback(
@@ -1565,13 +2094,20 @@ function AppShell() {
   );
 
   const openCreateForActiveView = useCallback(() => {
+    // The FAB floats above the search backdrop, so a tap on it while
+    // searching counts as a tap outside the search bar: exit search
+    // first (a second tap then opens the editor).
+    if (searchOpen) {
+      toggleSearch();
+      return;
+    }
     if (activeView === 'todos') {
       closeMenu();
       setQuickAddOpen(true);
     } else {
       openCreateEvent();
     }
-  }, [activeView, openCreateEvent, closeMenu]);
+  }, [activeView, openCreateEvent, closeMenu, searchOpen, toggleSearch]);
 
   /* ---------------- sharing ---------------- */
 
@@ -1667,6 +2203,7 @@ function AppShell() {
     });
     setOverviewOpen(true);
   }, [activateTodos]);
+  const overviewPress = useInstantPress(openAssignmentsOverview);
 
   const handleShareAssignments = useCallback(async () => {
     if (overviewGroups.length === 0) {
@@ -1797,22 +2334,36 @@ function AppShell() {
     (result) => {
       if (!result) return;
       toggleSearch();
+      // Just go to the result and flash it white for ~1.5s — no
+      // editor opens. The matching card/row/box keyed by this state
+      // renders HighlightFlash while it is set.
+      const flash = (next) => {
+        if (searchHighlightTimer.current) {
+          clearTimeout(searchHighlightTimer.current);
+        }
+        setSearchHighlight(next);
+        searchHighlightTimer.current = setTimeout(() => {
+          setSearchHighlight(null);
+        }, 1500);
+      };
       if (result.kind === 'event' && result.event) {
         switchView('schedule');
         if (result.dateISO) {
           setSelectedISO(result.dateISO);
           setWeekStart(startOfWeek(fromISODate(result.dateISO)));
         }
-        openEditEvent(result.event);
+        setShowAllDayEvents(true);
+        flash({ kind: 'event', id: result.event.id });
       } else if (result.kind === 'todo' && result.todo) {
         switchView('todos');
-        openEditTodo(result.todo);
+        flash({ kind: 'todo', id: result.todo.id });
       } else if (result.kind === 'category') {
         switchView('todos');
         setSearchQuery(result.category || '');
+        flash({ kind: 'category', key: categoryKey(result.category || '') });
       }
     },
-    [toggleSearch, switchView, openEditEvent, openEditTodo],
+    [toggleSearch, switchView],
   );
 
   // Dropdown entrance: quick fade + rise whenever it (re)appears or
@@ -1833,8 +2384,6 @@ function AppShell() {
     activeView === 'todos' ? todoStatus === 'loading' : eventStatus === 'loading';
   const activeEmpty = activeView === 'todos' ? todos.length === 0 : events.length === 0;
 
-  const selectedDate = fromISODate(selectedISO);
-  const monthLabel = `${MONTHS_SHORT[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
   const contentWidth = Math.min(width, 640);
   const fabInset = Math.max(
     spacing.xl,
@@ -1883,7 +2432,7 @@ function AppShell() {
           <View style={styles.headerSideLeft}>
             <Pressable
               ref={menuButtonRef}
-              onPress={toggleMenu}
+              {...hamburgerPress}
               accessibilityRole="button"
               accessibilityLabel="Menu"
               accessibilityState={{ expanded: menuOpen }}
@@ -1899,11 +2448,15 @@ function AppShell() {
             </Pressable>
           </View>
 
-          <ViewToggle value={activeView} onChange={switchView} />
+          <ViewToggle
+            value={activeView}
+            onChange={switchView}
+            reversed={!scheduleFirst}
+          />
 
           <View style={styles.headerSideRight}>
             <Pressable
-              onPress={toggleSearch}
+              {...searchPress}
               accessibilityRole="button"
               accessibilityLabel="Search"
               accessibilityState={{ selected: searchOpen }}
@@ -1921,7 +2474,7 @@ function AppShell() {
             </Pressable>
             <Pressable
               ref={shareBtnRef}
-              onPress={openAssignmentsOverview}
+              {...overviewPress}
               accessibilityRole="button"
               accessibilityLabel="Assignments overview"
               hitSlop={8}
@@ -1949,9 +2502,16 @@ function AppShell() {
                 ]}
               >
                 <Ionicons name="search-outline" size={18} color={palette.textFaint} />
-                <TextInput
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={searchQuery}
-                  onChangeText={setSearchQuery}
+                  onChangeText={(text) => {
+                    setSearchQuery(text);
+                    syncAccessoryFromField(text);
+                  }}
+                  onFocus={() =>
+                    focusAccessoryTarget(setSearchQuery, searchQuery)
+                  }
+                  onBlur={blurAccessoryTarget}
                   placeholder={activeView === 'schedule' ? 'Search events' : 'Search tasks'}
                   placeholderTextColor={palette.textFaint}
                   style={styles.searchInput}
@@ -1959,7 +2519,7 @@ function AppShell() {
                   autoFocus={searchOpen}
                 />
                 <Pressable
-                  onPress={toggleSearch}
+                  {...closeSearchPress}
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Close search"
@@ -1988,7 +2548,7 @@ function AppShell() {
                   {searchResults.length === 0 ? (
                     <View style={styles.searchResultRow}>
                       <Text style={styles.searchResultSub} numberOfLines={1}>
-                        No results for \u201C{searchQuery.trim()}\u201D
+                        No results
                       </Text>
                     </View>
                   ) : (
@@ -2023,13 +2583,12 @@ function AppShell() {
                             {result.title}
                           </Text>
                         </View>
-                        <View style={styles.searchResultDivider} />
                         <Text style={styles.searchResultSub} numberOfLines={1}>
                           {result.kind === 'event'
-                            ? `Schedule \u00B7 ${result.dateISO ? formatDayHeading(result.dateISO) : ''}${result.start ? ` \u00B7 ${result.start}` : ''}`
+                            ? `Schedule${result.dateISO ? ` ${formatDayHeading(result.dateISO)}` : ''}${result.start ? ` ${result.start}` : ''}`
                             : result.kind === 'category'
                               ? 'Assignments list'
-                              : `Assignments \u00B7 ${result.category || ''}${result.todo?.completed ? ' \u00B7 done' : ''}`}
+                              : `Assignments ${result.category || ''}${result.todo?.completed ? ' done' : ''}`}
                         </Text>
                         {index < searchResults.length - 1 ? (
                           <View style={styles.searchResultSeparator} />
@@ -2047,6 +2606,19 @@ function AppShell() {
           <Banner tone="warn" icon="cloud-offline-outline" message={activeNotice} />
         ) : null}
 
+        {/* Tap anywhere outside the search bar/results exits search.
+            Sits above the page (zIndex 80) but below the header
+            (zIndex 90), so the input, results and header buttons
+            keep working while every page tap just closes search. */}
+        {searchOpen ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close search"
+            onPress={toggleSearch}
+            style={styles.searchBackdrop}
+          />
+        ) : null}
+
         <Animated.View
           {...swipePanResponder.panHandlers}
           {...(Platform.OS === 'web' ? { onMouseDown: handlePageMouseDown } : {})}
@@ -2055,9 +2627,41 @@ function AppShell() {
           <Animated.View
             style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 2 }]}
           >
-            <View style={[styles.carouselPage, { width: pageInnerWidth }]}>
+            <View
+              style={[
+                styles.carouselPage,
+                {
+                  width: pageInnerWidth,
+                  // Page order follows the starting-screen choice:
+                  // Schedule-first (default) or Tasks-first.
+                  order: scheduleFirst ? 0 : 1,
+                  // At rest the inactive page is fully invisible and
+                  // untouchable (locked on the active page). During
+                  // the swish both pages show so the slide reads as
+                  // one move, but touches lock; pointerEvents stay
+                  // auto during a row drag so the dragged row's
+                  // responder survives a mid-drag page flip.
+                  opacity: swishing || activeView === 'schedule' ? 1 : 0,
+                },
+              ]}
+              pointerEvents={
+                dragActive || (!swishing && activeView === 'schedule')
+                  ? 'auto'
+                  : 'none'
+              }
+            >
             {/* ---------- week calendar ---------- */}
             <Animated.View
+              ref={weekCardRef}
+              onLayout={measureMonthNav}
+              onTouchStartCapture={markMonthGesture}
+              {...monthSwipePanResponder.panHandlers}
+              {...(Platform.OS === 'web'
+                ? {
+                    onMouseDownCapture: markMonthGesture,
+                    onWheel: handleMonthWheel,
+                  }
+                : {})}
               style={[
                 styles.weekCard,
                 {
@@ -2072,16 +2676,37 @@ function AppShell() {
               <View style={styles.weekNav}>
                 <IconButton
                   name="chevron-back"
+                  immediate={false}
                   onPress={() => (calendarOpen ? goCalendarMonth(-1) : goWeek(-1))}
                   label={calendarOpen ? 'Previous month' : 'Previous week'}
                   size={25}
                   style={styles.weekNavButton}
                 />
-                <View style={styles.weekNavCenter}>
-                  <Text style={styles.monthLabel}>{monthLabel}</Text>
+                <View
+                  ref={monthNavRef}
+                  onLayout={measureMonthNav}
+                  onTouchStartCapture={markMonthLabelGesture}
+                  style={styles.weekNavCenter}
+                  {...(Platform.OS === 'web'
+                    ? {
+                        onMouseDownCapture: markMonthLabelGesture,
+                        onWheel: handleMonthWheel,
+                      }
+                    : {})}
+                >
+                  <MonthLabel
+                    currentMonthKey={selectedISO.slice(0, 7)}
+                    onSwishStart={() => {
+                      monthSwishRef.current = true;
+                    }}
+                    onSwishEnd={() => {
+                      monthSwishRef.current = false;
+                    }}
+                  />
                 </View>
                 <IconButton
                   name="chevron-forward"
+                  immediate={false}
                   onPress={() => (calendarOpen ? goCalendarMonth(1) : goWeek(1))}
                   label={calendarOpen ? 'Next month' : 'Next week'}
                   size={25}
@@ -2100,6 +2725,12 @@ function AppShell() {
             </Animated.View>
 
             {/* ---------- selected day ---------- */}
+            {/* Day section (heading + event cards / "Nothing
+                scheduled"): OUTSIDE the schedule container, so
+                sideways swipes here go to the Tasks page - only
+                swipes starting inside the week card above page
+                the month. */}
+            <View>
             <View style={styles.dayHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.dayTitle}>
@@ -2150,6 +2781,10 @@ function AppShell() {
                     event={event}
                     onEdit={openEditEvent}
                     onDelete={handleDeleteEvent}
+                    highlighted={
+                      searchHighlight?.kind === 'event' &&
+                      String(searchHighlight.id) === String(event.id)
+                    }
                   />
                 ))}
                 {visibleDayEvents.length > 6 && !showAllDayEvents ? (
@@ -2170,16 +2805,27 @@ function AppShell() {
               </View>
             )}
             </View>
-            <View style={[styles.carouselPage, { width: pageInnerWidth }]}>
+            </View>
+            <View
+              style={[
+                styles.carouselPage,
+                {
+                  width: pageInnerWidth,
+                  order: scheduleFirst ? 1 : 0,
+                  opacity: swishing || activeView === 'todos' ? 1 : 0,
+                },
+              ]}
+              pointerEvents={
+                dragActive || (!swishing && activeView === 'todos')
+                  ? 'auto'
+                  : 'none'
+              }
+            >
             {/* ---------- to-do board ---------- */}
             {editMode || scopedEditKey ? (
               <View style={[styles.deleteModeBar, styles.editModeBar]}>
                   <BlurView intensity={50} tint="dark" style={[styles.modeBlur, styles.modeBlurEdit]} pointerEvents="none" />
-                <Ionicons
-                  name="pencil-outline"
-                  size={16}
-                  color={palette.accentText}
-                />
+                <Text style={styles.deleteModeText}>Edit mode enabled</Text>
                 <Pressable
                   onPress={() => {
                     setEditMode(false);
@@ -2233,7 +2879,7 @@ function AppShell() {
                 editMode={editMode}
                 searchQuery={searchQuery}
                 onToggle={handleToggleTodo}
-                onEdit={openEditTodo}
+                onRenameTodo={handleRenameTodo}
                 onEnterEditMode={enterScopedEdit}
                 onEnterDeleteMode={enterScopedDelete}
                 onGlobalEditMode={enableEditMode}
@@ -2249,6 +2895,15 @@ function AppShell() {
                 onRenameCategory={handleRenameCategory}
                 onDropTodoOnDate={handleDropTodoOnDate}
                 onAdd={openCreateTodo}
+                onAddTodoToCategory={handleAddTodoToCategory}
+                highlightedTodoId={
+                  searchHighlight?.kind === 'todo' ? searchHighlight.id : null
+                }
+                highlightedCategoryKey={
+                  searchHighlight?.kind === 'category'
+                    ? searchHighlight.key
+                    : null
+                }
               />
             )}
             </View>
@@ -2268,22 +2923,7 @@ function AppShell() {
       >
         <Pressable
           ref={settingsRowRef}
-          onPress={() => {
-            const openSettings = () => {
-              closeMenu();
-              setSettingsOpen(true);
-            };
-            if (settingsRowRef.current?.measureInWindow) {
-              settingsRowRef.current.measureInWindow(
-                (x, y, width, height) => {
-                  setSettingsOrigin({ x, y, width, height });
-                  openSettings();
-                },
-              );
-            } else {
-              openSettings();
-            }
-          }}
+          {...settingsRowPress}
           accessibilityRole="button"
           accessibilityLabel="Settings"
           style={({ pressed }) => [
@@ -2296,7 +2936,7 @@ function AppShell() {
         </Pressable>
         <Pressable
           ref={menuRestoreRowRef}
-          onPress={handlePressRestoreMenuRow}
+          {...restoreRowPress}
           accessibilityRole="button"
           accessibilityLabel="Restore Data"
           style={({ pressed }) => [
@@ -2318,6 +2958,9 @@ function AppShell() {
 
       <CrossPageDragGhost />
 
+      {/* iOS keyboard accessory (Done button); null on web/Android. */}
+      <KeyboardDoneAccessory />
+
       {/* ---------- toast ---------- */}
       {toast ? (
         <Animated.View
@@ -2336,6 +2979,18 @@ function AppShell() {
           buildLabel={BUILD_LABEL}
           bottom={insets.bottom + spacing.xl}
           onDismiss={dismissLiveUpdate}
+        />
+      ) : null}
+
+      {assignmentAddedNonce > 0 ? (
+        <LiveUpdateBanner
+          key={assignmentAddedNonce}
+          message="Assignment added"
+          badgeColor={palette.success}
+          iconColor="#FFFFFF"
+          accessibilityLabel="Assignment added. Tap to dismiss."
+          bottom={insets.bottom + spacing.xl}
+          onDismiss={() => setAssignmentAddedNonce(0)}
         />
       ) : null}
 
@@ -2400,6 +3055,10 @@ function AppShell() {
       {activeView === 'todos' ? (
         <Pressable
           onPress={() => {
+            if (searchOpen) {
+              toggleSearch();
+              return;
+            }
             closeMenu();
             setNewCategoryOpen(true);
           }}
@@ -2412,7 +3071,6 @@ function AppShell() {
             pressed && styles.fabPressed,
           ]}
         >
-          <GlossSheenFill />
           <View style={styles.categoryIcon}>
             {[0, 1, 2].map((row) => (
               <View key={row} style={styles.categoryIconLineRow}>
@@ -2497,6 +3155,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+    // Above the page carousel: the search dropdown overflows the
+    // header, and without this the later carousel sibling paints
+    // over it on iOS (nested zIndex cannot lift it across).
+    position: 'relative',
+    zIndex: 90,
   },
   headerSideLeft: {
     flex: 1,
@@ -2579,6 +3242,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingRight: 100,
   },
+  searchBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 80,
+  },
   searchExpanding: {
     height: 40,
     flexDirection: 'row',
@@ -2628,16 +3299,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.text,
   },
-  searchResultDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: palette.separator,
-    marginVertical: 5,
-    marginLeft: 24,
-  },
   searchResultSub: {
     fontSize: 12,
     color: palette.textDim,
     marginLeft: 24,
+    // Same gap the old in-row divider line occupied (its margins),
+    // now just empty spacing between title and sub-label.
+    marginTop: 10,
   },
   searchResultSeparator: {
     height: StyleSheet.hairlineWidth,
@@ -2695,14 +3363,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 1,
   },
-  monthLabel: {
-    fontSize: 17,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-    color: palette.text,
-    textAlign: 'center',
-  },
-
 
   /* day section */
   dayHeader: {
@@ -2798,12 +3458,19 @@ const styles = StyleSheet.create({
   carouselClip: {
     width: '100%',
     overflow: 'hidden',
-    cursor: 'grab',
+    // No grab cursor over the pages: the hand only shows when
+    // hovering an actual drag handle (Tasks row hamburgers).
   },
   carouselRow: {
     flexDirection: 'row',
   },
-  carouselPage: {},
+  carouselPage: {
+    // Never let the flex row shrink a page to fit: pages must stay
+    // exactly one window wide so the resting offset lines them up
+    // edge-to-edge with no overlap.
+    flexShrink: 0,
+    flexGrow: 0,
+  },
   /* floating buttons */
   fab: {
     width: 68,
@@ -2826,7 +3493,8 @@ const styles = StyleSheet.create({
     borderRadius: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.glass,
+    // Matte grey, no gloss sheen (unlike the blue +).
+    backgroundColor: palette.surface3,
     overflow: 'hidden',
     ...shadow.card,
   },
@@ -2842,13 +3510,13 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: palette.text,
+    backgroundColor: palette.textFaint,
   },
   categoryIconBar: {
     width: 23,
     height: 6,
     borderRadius: 3,
-    backgroundColor: palette.text,
+    backgroundColor: palette.textFaint,
   },
   editModeBar: {},
   modeBlur: {

@@ -12,7 +12,15 @@ const LIME = '#B8F135';
  * Slides up, lingers a few seconds, then glides back down on its own.
  * Tapping it dismisses it early.
  */
-export default function LiveUpdateBanner({ buildLabel, bottom, onDismiss }) {
+export default function LiveUpdateBanner({
+  buildLabel,
+  message = 'Changes applied',
+  badgeColor = LIME,
+  iconColor = '#14240A',
+  accessibilityLabel,
+  bottom,
+  onDismiss,
+}) {
   const anim = useRef(new Animated.Value(0)).current;
   const dismissedRef = useRef(false);
   const timerRef = useRef(null);
@@ -60,14 +68,17 @@ export default function LiveUpdateBanner({ buildLabel, bottom, onDismiss }) {
         <Pressable
           onPress={dismiss}
           accessibilityRole="alert"
-          accessibilityLabel={`Changes applied. Live build ${buildLabel}. Tap to dismiss.`}
+          accessibilityLabel={
+            accessibilityLabel ||
+            `Changes applied. Live build ${buildLabel}. Tap to dismiss.`
+          }
           style={styles.content}
         >
-          <View style={styles.limeBadge}>
-            <Ionicons name="checkmark" size={13} color="#14240A" />
+          <View style={[styles.limeBadge, { backgroundColor: badgeColor }]}>
+            <Ionicons name="checkmark" size={13} color={iconColor} />
           </View>
           <Text style={styles.text} numberOfLines={1}>
-            Changes applied
+            {message}
           </Text>
         </Pressable>
       </Animated.View>

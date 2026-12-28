@@ -212,6 +212,12 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
+        // iOS: the editor sheet is a ScrollView whose native pan
+        // recognizer would otherwise steal the wheel drag the
+        // moment it starts (the wheel appeared broken in the iOS
+        // build while web worked). Once the wheel claims a drag,
+        // refuse termination so the sheet stays put.
+        onPanResponderTerminationRequest: () => false,
         onMoveShouldSetPanResponderCapture: (_event, gesture) =>
           Math.abs(gesture.dy) > 3,
         onMoveShouldSetPanResponder: (_event, gesture) =>

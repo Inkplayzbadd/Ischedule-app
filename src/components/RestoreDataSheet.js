@@ -14,6 +14,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -21,6 +22,12 @@ import { palette, radius, spacing } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import { extractStructuredList } from '../services/visionExtraction';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
 
 /**
  * Restore Data: turn a photo of a list into structured categories.
@@ -226,6 +233,7 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
       useNativeDriver: true,
     }).start();
   }, [sheetY, backdropAnim]);
+  const closePress = useInstantPress(animateClose);
 
   // Swipe-down on the header (above the drag indicator) dismisses.
   const headerPanHandlers = useMemo(
@@ -495,7 +503,7 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
               <View style={styles.titleRow}>
                 <Text style={styles.title}>Restore Data</Text>
                 <Pressable
-                  onPress={animateClose}
+                  {...closePress}
                   hitSlop={10}
                   accessibilityRole="button"
                   accessibilityLabel="Close restore data"
@@ -578,17 +586,30 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
                               ]}
                             />
                             {isEditing ? (
-                              <TextInput
+                              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                                 style={styles.renameInput}
                                 value={renameDraft}
-                                onChangeText={setRenameDraft}
+                                onChangeText={(text) => {
+                                  setRenameDraft(text);
+                                  syncAccessoryFromField(text);
+                                }}
+                                onFocus={() =>
+                                  focusAccessoryTarget(
+                                    setRenameDraft,
+                                    renameDraft,
+                                    60,
+                                  )
+                                }
                                 autoFocus
                                 selectTextOnFocus
                                 returnKeyType="done"
                                 maxLength={60}
                                 accessibilityLabel="Category name"
                                 onSubmitEditing={() => commitRename(category.id)}
-                                onBlur={() => commitRename(category.id)}
+                                onBlur={() => {
+                                  blurAccessoryTarget();
+                                  commitRename(category.id);
+                                }}
                               />
                             ) : (
                               <Pressable

@@ -11,6 +11,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
+import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
@@ -34,6 +41,7 @@ import useRecentColors from '../hooks/useRecentColors';
  * quick-add chips. Stays open (cleared) after each create.
  */
 export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
+  const closePress = useInstantPress(onClose);
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [color, setColor] = useState(DEFAULT_TODO_COLOR);
@@ -125,7 +133,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
             </View>
             <View style={styles.closeRow}>
               <Pressable
-                onPress={onClose}
+                {...closePress}
                 hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Close new category"
@@ -195,12 +203,24 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
             </View>
 
             <View style={styles.inputRow}>
-              <TextInput
+              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={name}
                 onChangeText={(text) => {
                   setName(text);
                   if (error) setError('');
+                  syncAccessoryFromField(text);
                 }}
+                onFocus={() =>
+                  focusAccessoryTarget(
+                    (text) => {
+                      setName(text);
+                      setError('');
+                    },
+                    name,
+                    40,
+                  )
+                }
+                onBlur={blurAccessoryTarget}
                 placeholder="New category"
                 placeholderTextColor={palette.textFaint}
                 style={styles.input}

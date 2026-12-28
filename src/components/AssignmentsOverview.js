@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colorFor, palette, radius, spacing } from '../theme';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+import useInstantPress from '../utils/useInstantPress';
 
 /**
  * Assignments overview, presented full-screen with the same
@@ -66,6 +67,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
       }
     });
   }, [progress]);
+  const closePress = useInstantPress(handleClose);
 
   const dragHandlers = useMemo(
     () =>
@@ -153,7 +155,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
         <View {...dragHandlers} style={styles.header}>
           <Text style={styles.heading}>Ink's list</Text>
           <Pressable
-            onPress={handleClose}
+            {...closePress}
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel="Close assignments overview"

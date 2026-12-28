@@ -11,6 +11,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
+import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
@@ -18,14 +25,16 @@ import { BlurView } from 'expo-blur';
 import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
 
 /**
- * Quick-add panel that expands from the bottom blue + button: a row of
- * colour-coded category chips (selected one filled), then an input row
- * with an Add button. Adding keeps the panel open with a cleared input
- * so several assignments can be entered in a row; the X or a tap outside
- * dismisses it. New categories/colours still go through the full editor
- * via a box's own + button.
+ * Quick-add panel that expands from the bottom blue + button: a row
+ * of squircle category chips filled with their category colour (the
+ * selected one wears a white outline outside it) with the close X
+ * pinned to the right end in the selected category's colour, then an
+ * input row with an Add button. Adding keeps the panel open with a
+ * cleared input so several assignments can be entered in a row; the
+ * X or a tap outside dismisses it.
  */
 export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd }) {
+  const closePress = useInstantPress(onClose);
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
   const [selectedKey, setSelectedKey] = useState(null);
@@ -43,6 +52,11 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   }
 
   const selected = categories.find((item) => item.key === selectedKey) || null;
+  // The close X takes the selected category's colour, like the
+  // chips take their own (blue fallback when nothing is selected).
+  const selectedHex = colorFor(
+    selected?.colorKey || DEFAULT_TODO_COLOR,
+  ).hex;
   const canAdd = Boolean(title.trim());
 
   const handleAdd = async () => {
@@ -110,22 +124,10 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
             </View>
-            <View style={styles.closeRow}>
-              <Pressable
-                onPress={onClose}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Close quick add"
-                style={({ pressed }) => [
-                  styles.closeButton,
-                  pressed && styles.closeButtonPressed,
-                ]}
-              >
-                <Ionicons name="close" size={25} color={palette.text} />
-              </Pressable>
-            </View>
-
-            {categories.length > 0 ? (
+            {/* Close X shares the category chips' line, at its right
+                end (previously it sat on its own line above them). */}
+            <View style={styles.categoryRow}>
+              {categories.length > 0 ? (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -136,38 +138,59 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
                   const hex = colorFor(item.colorKey || DEFAULT_TODO_COLOR).hex;
                   const isSelected = selectedKey === item.key;
                   return (
-                    <Pressable
+                    <View
                       key={item.key}
-                      onPress={() => setSelectedKey(item.key)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Add to ${item.category}`}
-                      accessibilityState={{ selected: isSelected }}
-                      style={({ pressed }) => [
-                        styles.chip,
-                        { borderColor: hex },
-                        isSelected && { backgroundColor: hex },
-                        pressed && styles.chipPressed,
+                      style={[
+                        styles.chipRing,
+                        isSelected && styles.chipRingSelected,
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: isSelected ? '#FFFFFF' : hex },
+                      <Pressable
+                        onPress={() => setSelectedKey(item.key)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Add to ${item.category}`}
+                        accessibilityState={{ selected: isSelected }}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          { backgroundColor: hex },
+                          pressed && styles.chipPressed,
                         ]}
-                        numberOfLines={1}
                       >
-                        {item.category}
-                      </Text>
-                    </Pressable>
+                        <Text style={styles.chipText} numberOfLines={1}>
+                          {item.category}
+                        </Text>
+                      </Pressable>
+                    </View>
                   );
                 })}
               </ScrollView>
-            ) : null}
+              ) : (
+                <View style={styles.chipsSpacer} />
+              )}
+              <Pressable
+                {...closePress}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close quick add"
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  { backgroundColor: selectedHex },
+                  pressed && styles.closeButtonPressed,
+                ]}
+              >
+                <Ionicons name="close" size={25} color="#FFFFFF" />
+              </Pressable>
+            </View>
 
             <View style={styles.inputRow}>
-              <TextInput
+              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={title}
-                onChangeText={setTitle}
+                onChangeText={(text) => {
+                  setTitle(text);
+                  syncAccessoryFromField(text);
+                }}
+                onFocus={() => focusAccessoryTarget(setTitle, title, 120)}
+                onBlur={blurAccessoryTarget}
                 placeholder="New assignment"
                 placeholderTextColor={palette.textFaint}
                 style={styles.input}
@@ -245,34 +268,50 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: palette.separator,
   },
-  closeRow: {
+  categoryRow: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginBottom: spacing.xs,
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  chipsSpacer: {
+    flex: 1,
   },
   closeButton: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   closeButtonPressed: {
-    backgroundColor: palette.glass,
+    opacity: 0.8,
+    transform: [{ scale: 0.92 }],
   },
   chipsScroller: {
+    flex: 1,
     flexGrow: 0,
-    marginBottom: spacing.md,
   },
   chipsRow: {
     gap: spacing.sm,
     paddingRight: spacing.lg,
   },
+  // Squircle chips filled with their category colour; the selected
+  // chip wears a white outline just outside the squircle (the ring
+  // wrapper keeps its size whether selected or not).
+  chipRing: {
+    padding: 2,
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  chipRingSelected: {
+    borderColor: '#FFFFFF',
+  },
   chip: {
-    height: 44,
+    height: 40,
     paddingHorizontal: 16,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -285,6 +324,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
+    color: '#FFFFFF',
   },
   inputRow: {
     flexDirection: 'row',

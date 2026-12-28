@@ -7,7 +7,7 @@ import AccentGlossFill from './AccentGlossFill';
 
 const OPTIONS = [
   { value: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
-  { value: 'todos', label: 'Assignments', icon: 'checkmark-done-outline' },
+  { value: 'todos', label: 'Tasks', icon: 'checkmark-done-outline' },
 ];
 
 /**
@@ -15,12 +15,20 @@ const OPTIONS = [
  * The solid dark-blue pill can be tapped, or held and dragged either
  * way; it snaps to the nearest segment on release and the view follows.
  * The whole control is centred at the top by the header layout.
+ * `reversed` (Tasks is the starting screen) swaps the segments to
+ * match the swapped carousel pages: Tasks on the left, Schedule on
+ * the right - same as the pages themselves.
  */
-export default function ViewToggle({ value, onChange }) {
+export default function ViewToggle({ value, onChange, reversed = false }) {
   const [trackWidth, setTrackWidth] = useState(0);
-  const progress = useRef(new Animated.Value(value === 'todos' ? 1 : 0)).current;
+  // Progress 1 = right-hand segment, whatever view sits there.
+  const isRightSegment = (view) =>
+    reversed ? view === 'schedule' : view === 'todos';
+  const progress = useRef(
+    new Animated.Value(isRightSegment(value) ? 1 : 0),
+  ).current;
   const squash = useRef(new Animated.Value(0)).current;
-  const progressValueRef = useRef(value === 'todos' ? 1 : 0);
+  const progressValueRef = useRef(isRightSegment(value) ? 1 : 0);
   const dragStartProgressRef = useRef(0);
   const squashHeldRef = useRef(false);
 
@@ -62,14 +70,14 @@ export default function ViewToggle({ value, onChange }) {
     // Smooth eased slide (no spring overshoot), plus a noticeable
     // squash-and-stretch pulse on the pill as it travels.
     Animated.timing(progress, {
-      toValue: value === 'todos' ? 1 : 0,
+      toValue: isRightSegment(value) ? 1 : 0,
       duration: 300,
       easing: Easing.inOut(Easing.cubic),
       useNativeDriver: true,
     }).start();
     pulseSquash();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progress, squash, value]);
+  }, [progress, squash, value, reversed]);
 
   const segmentWidth = Math.max(0, (trackWidth - 8) / 2);
   const compact = trackWidth > 0 && trackWidth < 220;
@@ -92,9 +100,17 @@ export default function ViewToggle({ value, onChange }) {
   // and snaps to the nearest segment (changing the view) on release.
   const sliderPanResponder = useMemo(() => {
     const settle = () => {
-      const target = progressValueRef.current > 0.5 ? 'todos' : 'schedule';
+      // Right-hand segment is Tasks normally, Schedule when reversed.
+      const target =
+        progressValueRef.current > 0.5
+          ? reversed
+            ? 'schedule'
+            : 'todos'
+          : reversed
+            ? 'todos'
+            : 'schedule';
       Animated.timing(progress, {
-        toValue: target === 'todos' ? 1 : 0,
+        toValue: progressValueRef.current > 0.5 ? 1 : 0,
         duration: 220,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
@@ -139,7 +155,7 @@ export default function ViewToggle({ value, onChange }) {
       onPanResponderTerminate: settle,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onChange, progress, segmentWidth]);
+  }, [onChange, progress, segmentWidth, reversed]);
 
   return (
     <View
@@ -161,7 +177,7 @@ export default function ViewToggle({ value, onChange }) {
         </Animated.View>
       ) : null}
 
-      {OPTIONS.map((option) => {
+      {(reversed ? [OPTIONS[1], OPTIONS[0]] : OPTIONS).map((option) => {
         const selected = value === option.value;
         return (
           <Pressable

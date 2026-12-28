@@ -50,20 +50,49 @@ export default function AnchoredPopover({
       mountedRef.current = true;
       setMounted(true);
       anim.setValue(0);
-      animateExpand(anim, 1).start();
+      // JS driver on purpose: a native-driver spring that fails to
+      // connect on iOS leaves this at opacity 0 — an invisible modal
+      // whose backdrop swallows every tap (the hamburger looked
+      // dead). JS animations cannot be stranded like that, and the
+      // catch guarantees the panel still lands visible.
+      try {
+        // Snappier spring than the shared expand: the panel should
+        // be visibly there within a frame or two of the tap, not
+        // ease in over ~half a second.
+        animateExpand(anim, 1, {
+          useNativeDriver: false,
+          spring: { stiffness: 520, damping: 30, mass: 0.7 },
+        }).start();
+      } catch (e) {
+        anim.setValue(1);
+      }
     } else if (mountedRef.current) {
+      let cancelled = false;
       Animated.timing(anim, {
         toValue: 0,
         duration: 150,
         easing: Easing.in(Easing.cubic),
-        useNativeDriver: true,
+        useNativeDriver: false,
       }).start(({ finished }) => {
-        if (finished) {
+        if (finished && !cancelled) {
           mountedRef.current = false;
           setMounted(false);
         }
       });
+      // Safety: never leave the modal mounted (invisible but still
+      // intercepting touches) if the exit animation is interrupted.
+      const safety = setTimeout(() => {
+        if (!cancelled && mountedRef.current) {
+          mountedRef.current = false;
+          setMounted(false);
+        }
+      }, 350);
+      return () => {
+        cancelled = true;
+        clearTimeout(safety);
+      };
     }
+    return undefined;
   }, [open, anim]);
 
   if (!mounted || !anchorRect) return null;
@@ -88,6 +117,7 @@ export default function AnchoredPopover({
       <View style={styles.root}>
         <Pressable
           style={styles.backdrop}
+          onPressIn={onClose}
           onPress={onClose}
           accessibilityRole="button"
           accessibilityLabel="Close popover"
