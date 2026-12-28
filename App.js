@@ -59,6 +59,7 @@ import TodoEditor from './src/components/TodoEditor';
 import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
+import AnchoredPopover from './src/components/AnchoredPopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
 import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
@@ -163,11 +164,9 @@ function AppShell() {
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
-  const [menuMounted, setMenuMounted] = useState(false);
-  const [menuHeight, setMenuHeight] = useState(0);
+  const [menuAnchor, setMenuAnchor] = useState(null);
   const searchAnim = useRef(new Animated.Value(0)).current;
-  const menuAnim = useRef(new Animated.Value(0)).current;
-  const menuAnimTargetRef = useRef(0);
+  const menuButtonRef = useRef(null);
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [scopedEditKey, setScopedEditKey] = useState(null);
@@ -454,34 +453,34 @@ function AppShell() {
     [activeView, activateTodos],
   );
 
-  const animateMenu = (to) => {
-    menuAnimTargetRef.current = to;
-    Animated.timing(menuAnim, {
-      toValue: to,
-      duration: 260,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start(({ finished }) => {
-      if (finished && to === 0) setMenuMounted(false);
-    });
-  };
-
+  // The hamburger menu is a compact popover anchored to the button
+  // (same treatment as Restore Data): measure the button, then let
+  // AnchoredPopover scale/fade it in from that spot.
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
-    animateMenu(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menuAnim]);
+  }, []);
 
   const toggleMenu = useCallback(() => {
     if (menuOpen) {
-      closeMenu();
-    } else {
-      setMenuOpen(true);
-      setMenuMounted(true);
-      if (menuHeight > 0) animateMenu(1);
+      setMenuOpen(false);
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menuOpen, menuHeight, closeMenu, menuAnim]);
+    const node = menuButtonRef.current;
+    if (node?.measureInWindow) {
+      node.measureInWindow((x, y, width, height) => {
+        setMenuAnchor({ x, y, width, height });
+        setMenuOpen(true);
+      });
+    } else {
+      setMenuAnchor({
+        x: spacing.md,
+        y: insets.top + spacing.md,
+        width: 44,
+        height: 44,
+      });
+      setMenuOpen(true);
+    }
+  }, [menuOpen, insets.top]);
 
   const toggleSearch = useCallback(() => {
     if (searchOpen) {
@@ -1660,7 +1659,6 @@ function AppShell() {
   const selectedDate = fromISODate(selectedISO);
   const monthLabel = `${MONTHS_SHORT[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
   const contentWidth = Math.min(width, 640);
-  const contentLeftInset = (width - contentWidth) / 2 + spacing.lg;
   const fabInset = Math.max(
     spacing.xl,
     (width - contentWidth) / 2 + spacing.xl,
@@ -1706,10 +1704,11 @@ function AppShell() {
         <View style={styles.headerRow}>
           <View style={styles.headerSideLeft}>
             <Pressable
+              ref={menuButtonRef}
               onPress={toggleMenu}
               accessibilityRole="button"
               accessibilityLabel="Menu"
-              accessibilityState={{ selected: menuOpen }}
+              accessibilityState={{ expanded: menuOpen }}
               hitSlop={8}
               style={({ pressed }) => [
                 styles.hamburgerButton,
@@ -2007,84 +2006,43 @@ function AppShell() {
         </Animated.View>
       </ScrollView>
 
-      {menuMounted ? (
+      <AnchoredPopover
+        open={menuOpen}
+        anchorRect={menuAnchor}
+        onClose={closeMenu}
+        width={208}
+        borderRadius={10}
+        contentStyle={styles.menuPopContent}
+      >
         <Pressable
-          style={styles.menuBackdrop}
-          onPress={closeMenu}
+          ref={settingsRowRef}
+          onPress={() => {
+            const openSettings = () => {
+              closeMenu();
+              setSettingsOpen(true);
+            };
+            if (settingsRowRef.current?.measureInWindow) {
+              settingsRowRef.current.measureInWindow(
+                (x, y, width, height) => {
+                  setSettingsOrigin({ x, y, width, height });
+                  openSettings();
+                },
+              );
+            } else {
+              openSettings();
+            }
+          }}
           accessibilityRole="button"
-          accessibilityLabel="Close menu"
-        />
-      ) : null}
-
-      {menuMounted ? (
-        <Animated.View
-          style={[
-            styles.menuOverlay,
-            styles.menuExpand,
-            {
-              top: insets.top + spacing.md + 44 + spacing.sm,
-              left: contentLeftInset,
-              height: menuAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, menuHeight],
-              }),
-              opacity: menuAnim.interpolate({
-                inputRange: [0, 0.5, 1],
-                outputRange: [0, 1, 1],
-              }),
-            },
+          accessibilityLabel="Settings"
+          style={({ pressed }) => [
+            styles.menuRow,
+            pressed && styles.menuRowPressed,
           ]}
         >
-          <View
-            style={styles.menuCardWrap}
-            onLayout={(event) => {
-              const h = event.nativeEvent.layout.height;
-              if (Math.abs(h - menuHeight) > 0.5) {
-                setMenuHeight(h);
-                if (menuOpen && menuAnimTargetRef.current !== 1) {
-                  animateMenu(1);
-                }
-              }
-            }}
-          >
-            <View style={styles.menuCard}>
-              <BlurView intensity={50} tint="dark" style={styles.menuBlur} pointerEvents="none" />
-              <Pressable
-                ref={settingsRowRef}
-                onPress={() => {
-                  const openSettings = () => {
-                    closeMenu();
-                    setSettingsOpen(true);
-                  };
-                  if (settingsRowRef.current?.measureInWindow) {
-                    settingsRowRef.current.measureInWindow(
-                      (x, y, width, height) => {
-                        setSettingsOrigin({ x, y, width, height });
-                        openSettings();
-                      },
-                    );
-                  } else {
-                    openSettings();
-                  }
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Settings"
-                style={({ pressed }) => [
-                  styles.menuRow,
-                  pressed && styles.menuRowPressed,
-                ]}
-              >
-                <Ionicons
-                  name="settings-outline"
-                  size={24}
-                  color={palette.textDim}
-                />
-                <Text style={styles.menuRowText}>Settings</Text>
-              </Pressable>
-            </View>
-          </View>
-        </Animated.View>
-      ) : null}
+          <Ionicons name="settings-outline" size={20} color={palette.text} />
+          <Text style={styles.menuRowText}>Settings</Text>
+        </Pressable>
+      </AnchoredPopover>
 
       {/* ---------- floating buttons ---------- */}
       {activeView === 'todos' ? (
@@ -2310,48 +2268,18 @@ const styles = StyleSheet.create({
   bareIconButtonPressed: {
     opacity: 0.65,
   },
-  menuBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 20,
-  },
-  menuOverlay: {
-    position: 'absolute',
-    zIndex: 30,
-  },
-  menuCard: {
-    borderRadius: 10,
-    padding: spacing.sm,
-    overflow: 'hidden',
-  },
-  menuBlur: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.separator,
-    overflow: 'hidden',
-    backgroundColor: palette.materialStrong,
-  },
-  menuExpand: {
-    overflow: 'hidden',
-  },
-  menuCardWrap: {
-    alignSelf: 'flex-start',
+  menuPopContent: {
+    paddingVertical: spacing.xs,
+    paddingHorizontal: 0,
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 52,
+    gap: spacing.sm,
+    minHeight: 36,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 10,
+    borderRadius: 8,
   },
   menuRowPressed: {
     backgroundColor: palette.glassStrong,
@@ -2360,8 +2288,8 @@ const styles = StyleSheet.create({
     opacity: 0.42,
   },
   menuRowText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '500',
     color: palette.text,
   },
   searchOverlay: {
