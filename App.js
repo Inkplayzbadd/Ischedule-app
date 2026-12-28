@@ -45,7 +45,6 @@ import { isPageDragLocked } from './src/utils/pageDragLock';
 import WeekCalendar from './src/components/WeekCalendar';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
-import { syncNextEventWidget } from './src/widget/syncNextEventWidget';
 import TodoBoard, { groupTodos } from './src/components/TodoBoard';
 import AssignmentsOverview from './src/components/AssignmentsOverview';
 import TodoEditor from './src/components/TodoEditor';
@@ -998,12 +997,7 @@ function AppShell() {
     setEditingEvent(null);
   }, []);
 
-  /* ---------------- home-screen widget + deep links ---------------- */
-
-  // Keep the iOS "next event" widget's timeline in step with events.
-  useEffect(() => {
-    syncNextEventWidget(events);
-  }, [events]);
+  /* ---------------- deep links ---------------- */
 
   // Widget taps arrive as ischedule://event/<id> — stash the id and
   // open that event's editor as soon as the event list contains it

@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, shadow, spacing } from '../theme';
+import { palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 
 const OPTIONS = [
@@ -19,32 +19,6 @@ const OPTIONS = [
   { key: 'todos', label: 'Assignments', icon: 'list-outline' },
 ];
 
-/** iOS-style switch shown on the right of each Starting screen row: blue
- * track + thumb slid right when that screen opens first, grey +
- * thumb left when it doesn't. Thumb (transform) and track fill
- * (opacity) animate on the native driver. */
-function FirstScreenSwitch({ on }) {
-  const anim = useRef(new Animated.Value(on ? 1 : 0)).current;
-  useEffect(() => {
-    Animated.timing(anim, {
-      toValue: on ? 1 : 0,
-      duration: 220,
-      easing: Easing.inOut(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [on, anim]);
-  const thumbX = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 20] });
-  return (
-    <View style={styles.switchTrack}>
-      <Animated.View
-        style={[styles.switchTrackFill, { opacity: anim }]}
-      />
-      <Animated.View
-        style={[styles.switchThumb, { transform: [{ translateX: thumbX }] }]}
-      />
-    </View>
-  );
-}
 
 /**
  * Main settings, presented full-screen with a shared-element morph: the
@@ -268,7 +242,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           open={startingOpen}
           anchorRect={startingAnchor}
           onClose={() => setStartingOpen(false)}
-          width={248}
+          width={232}
         >
           {OPTIONS.map((option) => {
             const selected = startView === option.key;
@@ -302,7 +276,15 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
                 >
                   {option.label}
                 </Text>
-                <FirstScreenSwitch on={selected} />
+                <View style={styles.checkSlot}>
+                  {selected ? (
+                    <Ionicons
+                      name="checkmark"
+                      size={22}
+                      color={palette.accentText}
+                    />
+                  ) : null}
+                </View>
               </Pressable>
             );
           })}
@@ -381,6 +363,11 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     lineHeight: 22,
   },
+  checkSlot: {
+    width: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   optionText: {
     flex: 1,
     fontSize: 18,
@@ -389,32 +376,5 @@ const styles = StyleSheet.create({
   },
   optionTextSelected: {
     color: palette.text,
-  },
-  switchTrack: {
-    width: 51,
-    height: 31,
-    borderRadius: 16,
-    backgroundColor: palette.surface3,
-    justifyContent: 'center',
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  switchTrackFill: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 16,
-    backgroundColor: palette.accent,
-  },
-  switchThumb: {
-    position: 'absolute',
-    left: 3,
-    width: 25,
-    height: 25,
-    borderRadius: 13,
-    backgroundColor: '#FFFFFF',
-    ...shadow.card,
   },
 });
