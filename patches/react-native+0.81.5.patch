@@ -1,8 +1,35 @@
 diff --git a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm b/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
-index 2a67797..23f87be 100644
+index 2a67797..aae48a9 100644
 --- a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
 +++ b/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
-@@ -435,7 +435,24 @@ void ObjCTurboModule::performVoidMethodInvocation(
+@@ -371,7 +371,25 @@ id ObjCTurboModule::performMethodInvocation(
+         // See https://github.com/reactwg/react-native-new-architecture/discussions/276#discussioncomment-12567155
+         throw convertNSExceptionToJSError(runtime, exception, std::string{moduleName}, methodNameStr);
+       } else {
+-        @throw exception;
++        // Async methods run on a native module queue, concurrently with
++        // the JS thread. Rethrowing the NSException here (the old
++        // behaviour) unwinds uncaught out of the dispatch block and
++        // terminates the app; converting it to a JSError off-thread
++        // corrupts the Hermes heap (see performVoidMethodInvocation).
++        // Log it and settle the promise instead: for PromiseKind
++        // methods the reject block is the last retained object
++        // (invokeObjCMethod appends resolve, then reject, before
++        // calling us), and calling it schedules the rejection on the
++        // JS thread via the jsInvoker, so this is thread-safe.
++        RCTLogError(@"Exception thrown while invoking async method %s.%s: %@", moduleName, methodNameStr.c_str(), exception);
++        if (retainedObjectsForInvocation.count >= 2) {
++          id rejectCandidate = retainedObjectsForInvocation.lastObject;
++          const char *rejectClassName = object_getClassName(rejectCandidate);
++          if (rejectCandidate != nil && rejectClassName != nullptr && [[NSString stringWithUTF8String:rejectClassName] containsString:@"Block"]) {
++            RCTPromiseRejectBlock rejectBlock = (RCTPromiseRejectBlock)rejectCandidate;
++            rejectBlock(exception.name ?: @"Error", exception.reason ?: exception.description, nil);
++          }
++        }
+       }
+     } @finally {
+       [retainedObjectsForInvocation removeAllObjects];
+@@ -435,7 +453,24 @@ void ObjCTurboModule::performVoidMethodInvocation(
      @try {
        [inv invokeWithTarget:strongModule];
      } @catch (NSException *exception) {
@@ -24,7 +51,7 @@ index 2a67797..23f87be 100644
 +      // module and method) instead of converting/throwing it.
 +      // Backport of facebook/react-native#55390 (fixed upstream in
 +      // 0.85 via #56265; not present in 0.81.x, incl. 0.81.6).
-+      RCTLogError(@"Exception thrown while invoking async method %s.%s: %@", moduleName, methodNameStr.c_str(), exception);
++      RCTLogError(@"Exception thrown while invoking async void method %s.%s: %@", moduleName, methodNameStr.c_str(), exception);
      } @finally {
        [retainedObjectsForInvocation removeAllObjects];
      }
