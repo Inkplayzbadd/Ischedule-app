@@ -50,20 +50,43 @@ export default function AnchoredPopover({
       mountedRef.current = true;
       setMounted(true);
       anim.setValue(0);
-      animateExpand(anim, 1).start();
+      // JS driver on purpose: a native-driver spring that fails to
+      // connect on iOS leaves this at opacity 0 — an invisible modal
+      // whose backdrop swallows every tap (the hamburger looked
+      // dead). JS animations cannot be stranded like that, and the
+      // catch guarantees the panel still lands visible.
+      try {
+        animateExpand(anim, 1, { useNativeDriver: false }).start();
+      } catch (e) {
+        anim.setValue(1);
+      }
     } else if (mountedRef.current) {
+      let cancelled = false;
       Animated.timing(anim, {
         toValue: 0,
         duration: 150,
         easing: Easing.in(Easing.cubic),
-        useNativeDriver: true,
+        useNativeDriver: false,
       }).start(({ finished }) => {
-        if (finished) {
+        if (finished && !cancelled) {
           mountedRef.current = false;
           setMounted(false);
         }
       });
+      // Safety: never leave the modal mounted (invisible but still
+      // intercepting touches) if the exit animation is interrupted.
+      const safety = setTimeout(() => {
+        if (!cancelled && mountedRef.current) {
+          mountedRef.current = false;
+          setMounted(false);
+        }
+      }, 350);
+      return () => {
+        cancelled = true;
+        clearTimeout(safety);
+      };
     }
+    return undefined;
   }, [open, anim]);
 
   if (!mounted || !anchorRect) return null;

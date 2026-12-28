@@ -7,7 +7,7 @@ import AccentGlossFill from './AccentGlossFill';
 
 const OPTIONS = [
   { value: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
-  { value: 'todos', label: 'Assignments', icon: 'checkmark-done-outline' },
+  { value: 'todos', label: 'Tasks', icon: 'checkmark-done-outline' },
 ];
 
 /**

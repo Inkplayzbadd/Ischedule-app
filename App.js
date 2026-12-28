@@ -545,22 +545,27 @@ function AppShell() {
       setMenuOpen(false);
       return;
     }
+    // Open immediately at the hamburger's known geometry, then
+    // refine the anchor when measureInWindow answers. Waiting only
+    // on the measurement left the button dead on iOS (bridgeless),
+    // where the callback may never fire.
+    const columnLeft = Math.max(0, (width - Math.min(width, 640)) / 2);
+    setMenuAnchor({
+      x: columnLeft + spacing.lg,
+      y: insets.top + spacing.md,
+      width: 44,
+      height: 44,
+    });
+    setMenuOpen(true);
     const node = menuButtonRef.current;
     if (node?.measureInWindow) {
-      node.measureInWindow((x, y, width, height) => {
-        setMenuAnchor({ x, y, width, height });
-        setMenuOpen(true);
+      node.measureInWindow((x, y, w, h) => {
+        if (w > 0 && h > 0) {
+          setMenuAnchor({ x, y, width: w, height: h });
+        }
       });
-    } else {
-      setMenuAnchor({
-        x: spacing.md,
-        y: insets.top + spacing.md,
-        width: 44,
-        height: 44,
-      });
-      setMenuOpen(true);
     }
-  }, [menuOpen, insets.top]);
+  }, [menuOpen, insets.top, width]);
 
   const toggleSearch = useCallback(() => {
     if (searchOpen) {
@@ -1530,13 +1535,20 @@ function AppShell() {
   );
 
   const openCreateForActiveView = useCallback(() => {
+    // The FAB floats above the search backdrop, so a tap on it while
+    // searching counts as a tap outside the search bar: exit search
+    // first (a second tap then opens the editor).
+    if (searchOpen) {
+      toggleSearch();
+      return;
+    }
     if (activeView === 'todos') {
       closeMenu();
       setQuickAddOpen(true);
     } else {
       openCreateEvent();
     }
-  }, [activeView, openCreateEvent, closeMenu]);
+  }, [activeView, openCreateEvent, closeMenu, searchOpen, toggleSearch]);
 
   /* ---------------- sharing ---------------- */
 
@@ -1966,7 +1978,7 @@ function AppShell() {
                   {searchResults.length === 0 ? (
                     <View style={styles.searchResultRow}>
                       <Text style={styles.searchResultSub} numberOfLines={1}>
-                        No results for \u201C{searchQuery.trim()}\u201D
+                        No results
                       </Text>
                     </View>
                   ) : (
@@ -2023,6 +2035,19 @@ function AppShell() {
 
         {activeNotice ? (
           <Banner tone="warn" icon="cloud-offline-outline" message={activeNotice} />
+        ) : null}
+
+        {/* Tap anywhere outside the search bar/results exits search.
+            Sits above the page (zIndex 80) but below the header
+            (zIndex 90), so the input, results and header buttons
+            keep working while every page tap just closes search. */}
+        {searchOpen ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close search"
+            onPress={toggleSearch}
+            style={styles.searchBackdrop}
+          />
         ) : null}
 
         <Animated.View
@@ -2405,6 +2430,10 @@ function AppShell() {
       {activeView === 'todos' ? (
         <Pressable
           onPress={() => {
+            if (searchOpen) {
+              toggleSearch();
+              return;
+            }
             closeMenu();
             setNewCategoryOpen(true);
           }}
@@ -2502,6 +2531,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+    // Above the page carousel: the search dropdown overflows the
+    // header, and without this the later carousel sibling paints
+    // over it on iOS (nested zIndex cannot lift it across).
+    position: 'relative',
+    zIndex: 90,
   },
   headerSideLeft: {
     flex: 1,
@@ -2583,6 +2617,14 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignItems: 'center',
     paddingRight: 100,
+  },
+  searchBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 80,
   },
   searchExpanding: {
     height: 40,
