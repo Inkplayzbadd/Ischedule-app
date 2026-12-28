@@ -28,6 +28,8 @@ export default function AnchoredPopover({
   anchorRect,
   onClose,
   width = 208,
+  borderRadius = radius.md,
+  contentStyle,
   children,
 }) {
   const { width: windowWidth } = useWindowDimensions();
@@ -92,6 +94,7 @@ export default function AnchoredPopover({
               left,
               top: anchorRect.y + anchorRect.height + 8,
               width: popWidth,
+              borderRadius,
               opacity: anim,
               transform: [{ scale }],
               transformOrigin: `${arrowPct}% 0%`,
@@ -102,14 +105,14 @@ export default function AnchoredPopover({
           <BlurView
             intensity={55}
             tint="dark"
-            style={styles.blur}
+            style={[styles.blur, { borderRadius }]}
             pointerEvents="none"
           />
           <View
             style={[styles.arrow, { left: arrowX - 4 }]}
             pointerEvents="none"
           />
-          <View style={styles.content}>{children}</View>
+          <View style={[styles.content, contentStyle]}>{children}</View>
         </Animated.View>
       </View>
     </Modal>

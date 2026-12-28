@@ -60,6 +60,7 @@ import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
+import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
 import EmptyState from './src/components/EmptyState';
@@ -145,6 +146,9 @@ function AppShell() {
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoreAsset, setRestoreAsset] = useState(null);
+  const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
+  const [restorePopoverRequest, setRestorePopoverRequest] = useState(0);
   const [startView, setStartView] = useState('schedule');
   const [startupViewLoaded, setStartupViewLoaded] = useState(false);
   const [settingsOrigin, setSettingsOrigin] = useState(null);
@@ -1253,6 +1257,35 @@ function AppShell() {
 
   // Restore Data save: the reviewed photo extraction becomes real
   // assignments, category by category, in order.
+  // The Settings popover picked a source: collect the image first
+  // (cancelling the picker opens nothing), then present the sheet.
+  const handleRestoreSource = useCallback(
+    async (kind) => {
+      try {
+        const picker =
+          kind === 'camera'
+            ? pickFromCamera
+            : kind === 'library'
+              ? pickFromLibrary
+              : pickFromFiles;
+        const asset = await picker();
+        if (!asset) return;
+        setRestoreAsset(asset);
+        setRestoreAssetNonce((n) => n + 1);
+        setRestoreOpen(true);
+      } catch (error) {
+        showToast(error?.message || 'Could not open that photo source.');
+      }
+    },
+    [showToast],
+  );
+
+  // Failed extraction -> close the sheet and reopen the source popover.
+  const handleRetryRestoreSource = useCallback(() => {
+    setRestoreOpen(false);
+    setRestorePopoverRequest((n) => n + 1);
+  }, []);
+
   const handleSaveRestoreData = useCallback(
     async (categories) => {
       let count = 0;
@@ -2165,13 +2198,17 @@ function AppShell() {
         startView={startView}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
-        onRestoreData={() => setRestoreOpen(true)}
+        onRestoreSource={handleRestoreSource}
+        restorePopoverRequest={restorePopoverRequest}
       />
 
       <RestoreDataSheet
         visible={restoreOpen}
+        imageAsset={restoreAsset}
+        assetNonce={restoreAssetNonce}
         onClose={() => setRestoreOpen(false)}
         onSave={handleSaveRestoreData}
+        onRetrySource={handleRetryRestoreSource}
       />
 
       <AssignmentsOverview

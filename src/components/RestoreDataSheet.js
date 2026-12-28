@@ -19,25 +19,20 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { palette, radius, spacing } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
-import { pickFromCamera, pickFromFiles, pickFromLibrary } from '../utils/pickImage';
 import { extractStructuredList } from '../services/visionExtraction';
 
 /**
  * Restore Data: turn a photo of a list into structured categories.
  *
- * Bottom sheet (spring slide-up, drag-indicator header, swipe-down to
- * dismiss) with three source rows. Picking an image sends it to the
- * vision model; while that runs, pulsing skeleton bars stand in for the
- * results. The extracted categories are then editable — drag items
- * between categories by their handle, tap a category name to rename it,
- * trash items — before Save hands them to App (haptic on save).
+ * The image source is chosen first in the compact popover anchored
+ * to the Restore Data row in Main Settings; this sheet opens once a
+ * photo has been picked. It sends the image to the vision model —
+ * pulsing skeleton bars stand in for the results while it runs — then
+ * shows the extracted categories as an editable list: drag items
+ * between categories by their handle, tap a category name to rename
+ * it, trash items, before Save hands them to App (haptic on save).
+ * Spring slide-up, drag-indicator header, swipe-down to dismiss.
  */
-
-const SOURCE_ROWS = [
-  { key: 'camera', label: 'Take Photo', icon: 'camera' },
-  { key: 'library', label: 'Choose from Library', icon: 'images' },
-  { key: 'files', label: 'Choose from Files', icon: 'folder-open' },
-];
 
 // Muted dot colours assigned per extracted category, in order.
 const MUTED_DOTS = ['#8D99AE', '#93A29B', '#A79B8A', '#9B8FA6', '#8FA0B5', '#A69A90'];
@@ -99,14 +94,13 @@ function RestoreItemRow({ item, sectionId, isDragSource, registerNode, onDelete,
   );
 }
 
-export default function RestoreDataSheet({ visible, onClose, onSave }) {
+export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onClose, onSave, onRetrySource }) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const windowHeightRef = useRef(windowHeight);
   windowHeightRef.current = windowHeight;
 
-  const [stage, setStage] = useState('source');
-  const [busyKind, setBusyKind] = useState(null);
+  const [stage, setStage] = useState('loading');
   const [errorMessage, setErrorMessage] = useState('');
   const [categories, setCategories] = useState([]);
   const [editingCategoryId, setEditingCategoryId] = useState(null);
@@ -151,7 +145,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
       case 'editing':
         return Math.round(windowHeight * 0.88);
       default:
-        return 264 + insets.bottom;
+        return 300 + insets.bottom;
     }
   };
 
@@ -159,8 +153,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
   useEffect(() => {
     if (!visible) return;
     closingRef.current = false;
-    setStage('source');
-    setBusyKind(null);
+    setStage('loading');
     setErrorMessage('');
     setCategories([]);
     setEditingCategoryId(null);
@@ -171,7 +164,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
     itemNodesRef.current = {};
     abortRef.current?.abort?.();
     abortRef.current = null;
-    const startHeight = targetHeightFor('source');
+    const startHeight = targetHeightFor('loading');
     currentHeightRef.current = startHeight;
     sheetY.setValue(windowHeightRef.current);
     heightAnim.setValue(startHeight);
@@ -284,39 +277,36 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
     [sheetY, animateClose],
   );
 
-  const handlePick = async (kind) => {
-    if (busyKind || saving) return;
-    setBusyKind(kind);
-    try {
-      const picker =
-        kind === 'camera' ? pickFromCamera : kind === 'library' ? pickFromLibrary : pickFromFiles;
-      const asset = await picker();
-      if (!asset) {
-        setBusyKind(null);
-        return;
+  // The Settings popover has already collected the image; opening the
+  // sheet with a fresh asset (assetNonce changes per pick) runs the
+  // vision extraction, aborting it if the sheet closes meanwhile.
+  useEffect(() => {
+    if (!visible || !imageAsset) return undefined;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setErrorMessage('');
+    setStage('loading');
+    (async () => {
+      try {
+        const extracted = await extractStructuredList(imageAsset, { signal: controller.signal });
+        setCategories(
+          extracted.map((category) => ({
+            id: nextId('cat'),
+            name: category.name,
+            items: category.items.map((text) => ({ id: nextId('item'), text })),
+          })),
+        );
+        setStage('editing');
+      } catch (error) {
+        if (error?.name !== 'AbortError') {
+          setErrorMessage(error?.message || 'Something went wrong reading that photo. Try again.');
+          setStage('error');
+        }
       }
-      const controller = new AbortController();
-      abortRef.current = controller;
-      setErrorMessage('');
-      setStage('loading');
-      const extracted = await extractStructuredList(asset, { signal: controller.signal });
-      setCategories(
-        extracted.map((category) => ({
-          id: nextId('cat'),
-          name: category.name,
-          items: category.items.map((text) => ({ id: nextId('item'), text })),
-        })),
-      );
-      setStage('editing');
-    } catch (error) {
-      if (error?.name !== 'AbortError') {
-        setErrorMessage(error?.message || 'Something went wrong reading that photo. Try again.');
-        setStage('error');
-      }
-    } finally {
-      setBusyKind(null);
-    }
-  };
+    })();
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, assetNonce]);
 
   // ---- editor: measuring, dragging, renaming, deleting ----
 
@@ -559,37 +549,6 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
                 },
               ]}
             >
-              {stage === 'source' ? (
-                <View>
-                  {SOURCE_ROWS.map((row, index) => (
-                    <React.Fragment key={row.key}>
-                      {index > 0 ? <View style={styles.divider} /> : null}
-                      <Pressable
-                        onPress={() => handlePick(row.key)}
-                        disabled={Boolean(busyKind)}
-                        accessibilityRole="button"
-                        accessibilityLabel={row.label}
-                        style={({ pressed }) => [
-                          styles.sourceRow,
-                          pressed && styles.sourceRowPressed,
-                          busyKind && styles.busyRow,
-                        ]}
-                      >
-                        <View style={styles.sourceIcon}>
-                          <Ionicons name={row.icon} size={24} color={palette.text} />
-                        </View>
-                        <Text style={styles.sourceLabel}>{row.label}</Text>
-                        {busyKind === row.key ? (
-                          <Ionicons name="hourglass-outline" size={18} color={palette.textFaint} />
-                        ) : (
-                          <Ionicons name="chevron-forward" size={18} color={palette.textFaint} />
-                        )}
-                      </Pressable>
-                    </React.Fragment>
-                  ))}
-                </View>
-              ) : null}
-
               {stage === 'loading' ? (
                 <View style={styles.skeletonWrap} accessibilityLabel="Reading photo">
                   <Text style={styles.skeletonCaption}>Reading your photo…</Text>
@@ -607,15 +566,12 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
                   <Ionicons name="alert-circle-outline" size={40} color={palette.textFaint} />
                   <Text style={styles.errorText}>{errorMessage}</Text>
                   <Pressable
-                    onPress={() => {
-                      setErrorMessage('');
-                      setStage('source');
-                    }}
+                    onPress={() => onRetrySource?.()}
                     accessibilityRole="button"
-                    accessibilityLabel="Try again"
+                    accessibilityLabel="Choose another photo"
                     style={({ pressed }) => [styles.tryButton, pressed && styles.rowPressed]}
                   >
-                    <Text style={styles.tryButtonText}>Try Again</Text>
+                    <Text style={styles.tryButtonText}>Choose Another Photo</Text>
                   </Pressable>
                 </View>
               ) : null}
