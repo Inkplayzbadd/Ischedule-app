@@ -3311,7 +3311,8 @@ const styles = StyleSheet.create({
   carouselClip: {
     width: '100%',
     overflow: 'hidden',
-    cursor: 'grab',
+    // No grab cursor over the pages: the hand only shows when
+    // hovering an actual drag handle (Tasks row hamburgers).
   },
   carouselRow: {
     flexDirection: 'row',

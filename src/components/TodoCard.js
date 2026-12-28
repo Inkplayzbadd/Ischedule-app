@@ -1306,6 +1306,9 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     alignItems: 'center',
     justifyContent: 'center',
+    // The only grab cursor in the app: shown when hovering a Tasks
+    // row's hamburger handle (web; native ignores it).
+    cursor: 'grab',
   },
   emptyDeleteButton: {
     alignSelf: 'center',
