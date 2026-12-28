@@ -215,7 +215,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
               >
                 <Ionicons
                   name={option.icon}
-                  size={20}
+                  size={26}
                   color={selected ? palette.text : palette.textDim}
                 />
                 <Text
@@ -298,7 +298,7 @@ const styles = StyleSheet.create({
   },
   optionText: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '600',
     color: palette.textDim,
   },
