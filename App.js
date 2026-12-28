@@ -30,7 +30,6 @@ import KeyboardDoneAccessory, {
 import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
-  addMonths,
   eventsOn,
   formatDayHeading,
   formatMinutes,
@@ -382,6 +381,9 @@ function AppShell() {
   const daySectionRef = useRef(null);
   const daySectionRectRef = useRef(null);
   const monthGestureRef = useRef(false);
+  // Set when the container PanResponder already paged the month
+  // during the swipe move, so the release handler doesn't page twice.
+  const monthPagedRef = useRef(false);
   // True while the month label's swish slide runs (locked, like the
   // page swish): month gestures are ignored until it lands.
   const monthSwishRef = useRef(false);
@@ -851,6 +853,7 @@ function AppShell() {
       const x = touch.pageX ?? touch.locationX ?? 0;
       const y = touch.pageY ?? touch.locationY ?? 0;
       touchStartRef.current = { x, y };
+      monthPagedRef.current = false;
       // A gesture starting in a month zone pages months, not views
       // (the PanResponder/mouse handlers check this flag). Keep a
       // flag the zone container set during touch-start capture for
@@ -862,7 +865,8 @@ function AppShell() {
         monthGestureRef.current ||
         (ts != null && monthZoneStampRef.current === ts) ||
         (activeViewRef.current === 'schedule' && pointInMonthNav(x, y));
-      if (monthGestureRef.current) measureMonthNav();
+      // Refresh the cached rects for the next gesture either way.
+      measureMonthNav();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -886,12 +890,14 @@ function AppShell() {
       // swishes to it, locked while sliding); never a page switch.
       if (wasMonthGesture) {
         if (
+          !monthPagedRef.current &&
           !monthSwishRef.current &&
           Math.abs(dx) > 28 &&
           Math.abs(dx) > Math.abs(dy) * 1.5
         ) {
           goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
         }
+        monthPagedRef.current = false;
         return;
       }
       if (Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
@@ -1115,6 +1121,38 @@ function AppShell() {
     [dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
   );
 
+  // Physical-touch month swipe on the schedule containers: claims
+  // sideways finger movement during the move itself and pages the
+  // month as soon as the swipe crosses the threshold (the release
+  // handler in handleViewTouchEnd sees monthPagedRef and does not
+  // page a second time). Native only - web uses mouse/wheel paths.
+  const monthSwipePanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+          Platform.OS !== 'web' &&
+          activeViewRef.current === 'schedule' &&
+          !monthSwishRef.current &&
+          !monthPagedRef.current &&
+          Math.abs(gestureState.dx) > 12 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
+        onPanResponderGrant: () => {
+          monthGestureRef.current = true;
+        },
+        onPanResponderMove: (_event, gestureState) => {
+          if (monthPagedRef.current || monthSwishRef.current) return;
+          if (
+            Math.abs(gestureState.dx) > 28 &&
+            Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
+          ) {
+            monthPagedRef.current = true;
+            goCalendarMonthRef.current?.(gestureState.dx < 0 ? 1 : -1);
+          }
+        },
+      }),
+    [],
+  );
+
   /* Mouse (web): press-hold-drag with the cursor anywhere on the page. */
   const mouseDragRef = useRef(null);
   const handlePageMouseDown = useCallback(
@@ -1132,7 +1170,8 @@ function AppShell() {
       monthGestureRef.current =
         monthGestureRef.current ||
         (activeViewRef.current === 'schedule' && pointInMonthNav(startX, startY));
-      if (monthGestureRef.current) measureMonthNav();
+      // Refresh the cached rects for the next gesture either way.
+      measureMonthNav();
 
       mouseDragRef.current = { startX, startY, claimed: false };
       dragSwitchedRef.current = false;
@@ -1225,6 +1264,7 @@ function AppShell() {
         cleanup();
         monthGestureRef.current = false;
         monthZoneStampRef.current = null;
+        monthPagedRef.current = false;
         if (weekSwipedRef.current) {
           weekSwipedRef.current = false;
           return;
@@ -1247,6 +1287,7 @@ function AppShell() {
         cleanup();
         monthGestureRef.current = false;
         monthZoneStampRef.current = null;
+        monthPagedRef.current = false;
         if (drag?.claimed && !dragSwitchedRef.current) springDragBack();
         dragSwitchedRef.current = false;
       };
@@ -1285,9 +1326,14 @@ function AppShell() {
 
   // While the calendar is expanded the header arrows step months;
   // collapsed they step weeks (goWeek).
+  // Month paging lands on the 1st of the target month, so the
+  // collapsed strip shows that month's first week - e.g. paging
+  // into January shows Mon Dec 28 - Sun Jan 3 ("28-3") with Jan 1
+  // selected, not the week containing the same day-of-month.
   const goCalendarMonth = useCallback(
     (delta) => {
-      const next = addMonths(fromISODate(selectedISO), delta);
+      const cur = fromISODate(selectedISO);
+      const next = new Date(cur.getFullYear(), cur.getMonth() + delta, 1);
       setSelectedISO(toISODate(next));
       setWeekStart(startOfWeek(next));
     },
@@ -2288,9 +2334,14 @@ function AppShell() {
             {/* ---------- week calendar ---------- */}
             <Animated.View
               ref={weekCardRef}
+              onLayout={measureMonthNav}
               onTouchStartCapture={markMonthGesture}
+              {...monthSwipePanResponder.panHandlers}
               {...(Platform.OS === 'web'
-                ? { onMouseDownCapture: markMonthGesture }
+                ? {
+                    onMouseDownCapture: markMonthGesture,
+                    onWheel: handleMonthWheel,
+                  }
                 : {})}
               style={[
                 styles.weekCard,
@@ -2313,6 +2364,7 @@ function AppShell() {
                 />
                 <View
                   ref={monthNavRef}
+                  onLayout={measureMonthNav}
                   style={styles.weekNavCenter}
                   {...(Platform.OS === 'web'
                     ? { onWheel: handleMonthWheel }
@@ -2350,9 +2402,14 @@ function AppShell() {
             {/* ---------- selected day ---------- */}
             <View
               ref={daySectionRef}
+              onLayout={measureMonthNav}
               onTouchStartCapture={markMonthGesture}
+              {...monthSwipePanResponder.panHandlers}
               {...(Platform.OS === 'web'
-                ? { onMouseDownCapture: markMonthGesture }
+                ? {
+                    onMouseDownCapture: markMonthGesture,
+                    onWheel: handleMonthWheel,
+                  }
                 : {})}
             >
             <View style={styles.dayHeader}>
