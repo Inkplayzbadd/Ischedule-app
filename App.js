@@ -380,10 +380,6 @@ function AppShell() {
     [insets.top, width],
   );
   const dragSwitchedRef = useRef(false);
-  // Set once a rightward swipe inside Schedule has jumped to the next
-  // week; locks the rest of that gesture so it cannot also page-swipe.
-  const weekSwipedRef = useRef(false);
-  const goWeekRef = useRef(null);
   // Week-change slide animation for the week card.
   const weekSlide = useRef(new Animated.Value(0)).current;
   const prevWeekStartRef = useRef(weekStart);
@@ -399,19 +395,19 @@ function AppShell() {
   // page-swipe handlers check monthGestureRef before claiming.
   const monthNavRef = useRef(null);
   const monthNavRectRef = useRef(null);
-  // Month-swipe zones beyond the label itself: the whole schedule
-  // calendar container and the selected-day section (heading,
-  // event cards and the "Nothing scheduled" box). Those containers
-  // tag their own physical touches during touch-start capture
-  // (markMonthGesture below), so a sideways swipe starting inside
-  // them pages the month smoothly instead of being grabbed by the
-  // page swipe - no rect hit-testing needed on device. The rects
-  // remain as a web fallback for the label area.
+  // Month-swipe zone: only touches starting INSIDE the schedule
+  // calendar container (the week card holding the month label,
+  // week strip and month grid) page the month. Swipes starting
+  // anywhere else on Schedule (the day section below included)
+  // go to the Tasks page instead. The container tags its own
+  // physical touches during touch-start capture (markMonthGesture
+  // below), so a sideways swipe starting inside pages the month
+  // smoothly instead of being grabbed by the page swipe - no rect
+  // hit-testing needed on device. The rects remain as a web
+  // fallback for the label/container area.
   const monthZoneStampRef = useRef(null);
   const weekCardRef = useRef(null);
   const weekCardRectRef = useRef(null);
-  const daySectionRef = useRef(null);
-  const daySectionRectRef = useRef(null);
   const monthGestureRef = useRef(false);
   // Set when the container PanResponder already paged the month
   // during the swipe move, so the release handler doesn't page twice.
@@ -430,14 +426,9 @@ function AppShell() {
     };
     measure(monthNavRef, monthNavRectRef);
     measure(weekCardRef, weekCardRectRef);
-    measure(daySectionRef, daySectionRectRef);
   }, []);
   const pointInMonthNav = (x, y) =>
-    [
-      monthNavRectRef.current,
-      weekCardRectRef.current,
-      daySectionRectRef.current,
-    ].some(
+    [monthNavRectRef.current, weekCardRectRef.current].some(
       (r) =>
         !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height,
     );
@@ -968,10 +959,9 @@ function AppShell() {
 
       // Swipe left brings in the page on the right, swipe right the
       // page on the left (order follows the starting-screen choice).
-      // Inside Schedule, swiping AWAY from the Tasks page (right
-      // when Schedule is first, left when Tasks is first) never
-      // switches pages - that empty side is the week-step zone;
-      // swiping toward Tasks always switches to it.
+      // Month gestures already returned above: a swipe starting
+      // OUTSIDE the schedule container on Schedule always goes to
+      // the Tasks page, whichever direction it travelled.
       const currentView = activeViewRef.current;
       const scheduleFirstNow = scheduleFirstRef.current;
       const onRight =
@@ -990,10 +980,8 @@ function AppShell() {
           : scheduleFirstNow
             ? null
             : 'todos';
-      const isWeekZoneSwipe =
-        currentView === 'schedule' &&
-        (scheduleFirstNow ? dx > 0 : dx < 0);
-      const swipeTarget = isWeekZoneSwipe ? null : dx < 0 ? onRight : onLeft;
+      const swipeTarget =
+        currentView === 'schedule' ? 'todos' : dx < 0 ? onRight : onLeft;
       switchView(swipeTarget || currentView);
     },
     [switchView],
@@ -1118,21 +1106,16 @@ function AppShell() {
       let target = current;
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
       if (horizontal) {
-        // Leftward flick -> page on the right; rightward -> page on
-        // the left, except inside Schedule swiping away from the
-        // Tasks page (right when Schedule is first, left when Tasks
-        // is first) - that empty side is the week-step zone and
-        // never switches; swiping toward Tasks always switches.
+        // Leftward flick -> page on the right; rightward -> page
+        // on the left. On Schedule (outside the month container -
+        // month gestures return earlier), either direction lands
+        // on Tasks, the only other page.
         if (dx < -64 || (dx < -36 && vx < -0.6)) {
           target =
-            current === 'schedule' && !scheduleFirstRef.current
-              ? current
-              : pageOnRight(current) || current;
+            current === 'schedule' ? 'todos' : pageOnRight(current) || current;
         } else if (dx > 64 || (dx > 36 && vx > 0.6)) {
           target =
-            current === 'schedule' && scheduleFirstRef.current
-              ? current
-              : pageOnLeft(current) || current;
+            current === 'schedule' ? 'todos' : pageOnLeft(current) || current;
         }
       }
       if (target !== current) {
@@ -1214,7 +1197,6 @@ function AppShell() {
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
         onPanResponderGrant: () => {
           dragSwitchedRef.current = false;
-          weekSwipedRef.current = false;
           stopDragSmoothing();
           dragX.stopAnimation();
           const rest = restingXFor(activeViewRef.current);
@@ -1224,35 +1206,25 @@ function AppShell() {
         },
         onPanResponderMove: (_event, gestureState) => {
           if (isPageDragLocked()) return;
-          if (dragSwitchedRef.current || weekSwipedRef.current) return;
+          if (dragSwitchedRef.current) return;
           const current = activeViewRef.current;
-          // Inside Schedule, swiping AWAY from the Tasks page locks
-          // the gesture to the schedule itself and jumps to the
-          // next 7 days instead of page-switching. Away is right
-          // when Schedule sits first (left), left when Tasks sits
-          // first (Schedule on the right) - swiping toward Tasks
-          // switches pages in both layouts.
-          const awayFromTasks = scheduleFirstRef.current
-            ? gestureState.dx
-            : -gestureState.dx;
-          if (current === 'schedule' && awayFromTasks > 72) {
-            weekSwipedRef.current = true;
-            stopDragSmoothing();
-            settleDragToCenter();
-            goWeekRef.current?.(1);
-            return;
-          }
           // No live follow: at the threshold the view flips and the
           // row swishes to the new page (locked while it slides).
           // Leftward brings in the right-hand page, rightward the
-          // left-hand one (order follows the starting screen; the
-          // Schedule week-jump above already returned).
+          // left-hand one (order follows the starting screen). On
+          // Schedule, outside the month container (its own
+          // responder claims month swipes there), either direction
+          // lands on Tasks - the only other page.
           if (gestureState.dx < -72) {
             const rightPage = pageOnRight(current);
-            if (rightPage) switchViaDrag(rightPage);
+            if (rightPage || current === 'schedule') {
+              switchViaDrag(rightPage || 'todos');
+            }
           } else if (gestureState.dx > 72) {
             const leftPage = pageOnLeft(current);
-            if (leftPage) switchViaDrag(leftPage);
+            if (leftPage || current === 'schedule') {
+              switchViaDrag(leftPage || 'todos');
+            }
           }
         },
         onPanResponderRelease: (_event, gestureState) => {
@@ -1260,27 +1232,22 @@ function AppShell() {
             dragSwitchedRef.current = false;
             return; // settle animation from the switch is already running
           }
-          if (weekSwipedRef.current) {
-            weekSwipedRef.current = false;
-            settleDragToCenter();
-            return; // week already changed mid-gesture
-          }
           finishPageDrag(gestureState.dx, gestureState.dy, gestureState.vx);
         },
         onPanResponderTerminate: () => {
           dragSwitchedRef.current = false;
-          weekSwipedRef.current = false;
           springDragBack();
         },
       }),
     [dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
   );
 
-  // Physical-touch month swipe on the schedule containers: claims
-  // sideways finger movement during the move itself and pages the
-  // month as soon as the swipe crosses the threshold (the release
-  // handler in handleViewTouchEnd sees monthPagedRef and does not
-  // page a second time). Native only - web uses mouse/wheel paths.
+  // Physical-touch month swipe inside the schedule container
+  // (week card): claims sideways finger movement during the move
+  // itself and pages the month as soon as the swipe crosses the
+  // threshold (the release handler in handleViewTouchEnd sees
+  // monthPagedRef and does not page a second time). Native only -
+  // web uses mouse/wheel paths.
   const monthSwipePanResponder = useMemo(
     () =>
       PanResponder.create({
@@ -1389,32 +1356,27 @@ function AppShell() {
         if (!drag.claimed) return;
 
         const current = activeViewRef.current;
-        // Schedule week-jump: swiping away from the Tasks page
-        // (right when Schedule is first, left when Tasks is first).
-        const awayFromTasks = scheduleFirstRef.current ? dx : -dx;
-        if (current === 'schedule' && awayFromTasks > 72 && !weekSwipedRef.current) {
-          weekSwipedRef.current = true;
-          stopDragSmoothing();
-          springDragBack();
-          goWeekRef.current?.(1);
-          mouseDragRef.current = null;
-          cleanup();
-          return;
-        }
-        if (weekSwipedRef.current) return;
         // Flip at the threshold; the row then swishes (locked).
         // Leftward brings in the right-hand page, rightward the
-        // left-hand one (order follows the starting screen; the
-        // Schedule week-jump above already handled the away side).
+        // left-hand one (order follows the starting screen). On
+        // Schedule, outside the month container (mouse-downs there
+        // flag monthGestureRef above), either direction lands on
+        // Tasks - the only other page.
         if (dx < -72) {
           const rightPage = pageOnRight(current);
-          if (rightPage && switchViaDrag(rightPage)) {
+          if (
+            (rightPage || current === 'schedule') &&
+            switchViaDrag(rightPage || 'todos')
+          ) {
             mouseDragRef.current = null;
             cleanup();
           }
         } else if (dx > 72) {
           const leftPage = pageOnLeft(current);
-          if (leftPage && switchViaDrag(leftPage)) {
+          if (
+            (leftPage || current === 'schedule') &&
+            switchViaDrag(leftPage || 'todos')
+          ) {
             mouseDragRef.current = null;
             cleanup();
           }
@@ -1428,10 +1390,6 @@ function AppShell() {
         monthGestureRef.current = false;
         monthZoneStampRef.current = null;
         monthPagedRef.current = false;
-        if (weekSwipedRef.current) {
-          weekSwipedRef.current = false;
-          return;
-        }
         if (dragSwitchedRef.current) {
           dragSwitchedRef.current = false;
           return; // settle animation from the switch is already running
@@ -1468,7 +1426,6 @@ function AppShell() {
     setWeekStart((prev) => addDays(prev, delta * 7));
     setSelectedISO((prev) => toISODate(addDays(fromISODate(prev), delta * 7)));
   }, []);
-  goWeekRef.current = goWeek;
 
   // Slide/fade the week card whenever the displayed week changes.
   useEffect(() => {
@@ -2651,18 +2608,12 @@ function AppShell() {
             </Animated.View>
 
             {/* ---------- selected day ---------- */}
-            <View
-              ref={daySectionRef}
-              onLayout={measureMonthNav}
-              onTouchStartCapture={markMonthGesture}
-              {...monthSwipePanResponder.panHandlers}
-              {...(Platform.OS === 'web'
-                ? {
-                    onMouseDownCapture: markMonthGesture,
-                    onWheel: handleMonthWheel,
-                  }
-                : {})}
-            >
+            {/* Day section (heading + event cards / "Nothing
+                scheduled"): OUTSIDE the schedule container, so
+                sideways swipes here go to the Tasks page - only
+                swipes starting inside the week card above page
+                the month. */}
+            <View>
             <View style={styles.dayHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.dayTitle}>
