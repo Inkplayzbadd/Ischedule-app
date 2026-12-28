@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import { palette, radius, softHex, spacing } from '../theme';
+import { palette, radius, spacing } from '../theme';
+import AccentGlossFill from './AccentGlossFill';
 import {
   addDays,
   addMonths,
@@ -372,18 +373,31 @@ export default function MonthCalendar({ values = [], onChange }) {
               accessibilityState={{ selected: isSelected }}
               style={({ pressed }) => [
                 styles.cell,
-                isSelected && styles.cellSelected,
-                isSelected &&
-                  (joinLeft || joinRight) && [
-                    styles.cellRun,
-                    !joinLeft && styles.cellRunStart,
-                    !joinRight && styles.cellRunEnd,
-                    joinLeft && joinRight && styles.cellRunMiddle,
-                  ],
                 dragActive && isRunEnd && styles.cellDragEnd,
                 pressed && !dragActive && styles.cellPressed,
               ]}
             >
+              {isSelected ? (
+                joinLeft || joinRight ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.selectedRunFill,
+                      !joinLeft && styles.selectedRunStart,
+                      !joinRight && styles.selectedRunEnd,
+                      joinLeft && joinRight && styles.selectedRunMiddle,
+                    ]}
+                  >
+                    <AccentGlossFill />
+                  </View>
+                ) : (
+                  <View pointerEvents="none" style={styles.selectedBubbleWrap}>
+                    <View style={styles.selectedBubble}>
+                      <AccentGlossFill />
+                    </View>
+                  </View>
+                )
+              ) : null}
               <Text
                 style={[
                   styles.cellText,
@@ -461,28 +475,54 @@ const styles = StyleSheet.create({
     width: '14.2857%',
     height: CELL_H,
   },
-  cellSelected: {
-    backgroundColor: softHex(palette.accent, 0.22),
+  // Selected fill: the AccentGlossFill child (gloss sheen covering
+  // the whole surface). A lone selected day is a glossy circle like
+  // the schedule calendar's; a contiguous span stretches the same
+  // fill into one bar - joined edges go square, only the two ends
+  // stay rounded. The vertical gradients are horizontally uniform,
+  // so the bar shading is seamless across cells.
+  selectedBubbleWrap: {
+    position: 'absolute',
+    top: 4,
+    left: '50%',
+    marginLeft: -20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    shadowColor: palette.accent,
+    shadowOpacity: 0.5,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
-  // Contiguous selected span: joined edges go square so the highlight
-  // stretches into one bar across the whole range; only the two ends
-  // stay rounded.
-  cellRun: {
-    backgroundColor: softHex(palette.accent, 0.3),
+  selectedBubble: {
+    flex: 1,
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
-  cellRunStart: {
+  selectedRunFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: 'hidden',
+  },
+  selectedRunStart: {
     borderTopLeftRadius: 24,
     borderBottomLeftRadius: 24,
     borderTopRightRadius: 0,
     borderBottomRightRadius: 0,
   },
-  cellRunEnd: {
+  selectedRunEnd: {
     borderTopRightRadius: 24,
     borderBottomRightRadius: 24,
     borderTopLeftRadius: 0,
     borderBottomLeftRadius: 0,
   },
-  cellRunMiddle: {
+  selectedRunMiddle: {
     borderRadius: 0,
   },
   cellDragEnd: {

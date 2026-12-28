@@ -22,6 +22,8 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BlurView } from 'expo-blur';
+import AccentGlossFill, { GlossSheenFill } from './src/components/AccentGlossFill';
+import CrossPageDragGhost from './src/components/CrossPageDragGhost';
 import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
@@ -40,6 +42,11 @@ import {
 import { useEvents } from './src/hooks/useEvents';
 import { useTodos } from './src/hooks/useTodos';
 import { describeError } from './src/data/eventsRepository';
+import {
+  getTodoDragSession,
+  setTodoDragCrossPage,
+  subscribeTodoDragPointer,
+} from './src/utils/todoDragSession';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked } from './src/utils/pageDragLock';
@@ -165,6 +172,97 @@ function AppShell() {
   const toastAnim = useRef(new Animated.Value(0)).current;
   // dragX = carousel row translateX: 0 = Schedule centred, -pageWidth = Assignments centred.
   const dragX = useRef(new Animated.Value(0)).current;
+  // Blue + FAB press feel: scale springs down to 0.92 on press
+  // (low-damping spring), overshoots to 1.05 on release, then
+  // settles at 1.0; the shadow grows while pressed. Applied to the
+  // + button only for now so it can be tested there first.
+  const fabScaleAnim = useRef(new Animated.Value(1)).current;
+  const fabShadowAnim = useRef(new Animated.Value(0)).current;
+  const fabShadowOpacity = fabShadowAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.25, 0.5],
+  });
+  const fabShadowRadius = fabShadowAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [3, 12],
+  });
+  const fabShadowOffsetY = fabShadowAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 6],
+  });
+  const handleFabPressIn = useCallback(() => {
+    fabScaleAnim.stopAnimation();
+    Animated.spring(fabScaleAnim, {
+      toValue: 0.92,
+      stiffness: 420,
+      damping: 13,
+      mass: 0.8,
+      useNativeDriver: true,
+    }).start();
+    Animated.timing(fabShadowAnim, {
+      toValue: 1,
+      duration: 180,
+      useNativeDriver: false,
+    }).start();
+  }, [fabScaleAnim, fabShadowAnim]);
+  const handleFabPressOut = useCallback(() => {
+    fabScaleAnim.stopAnimation();
+    Animated.sequence([
+      Animated.spring(fabScaleAnim, {
+        toValue: 1.05,
+        stiffness: 320,
+        damping: 11,
+        mass: 0.9,
+        useNativeDriver: true,
+      }),
+      Animated.spring(fabScaleAnim, {
+        toValue: 1,
+        stiffness: 300,
+        damping: 16,
+        mass: 1,
+        useNativeDriver: true,
+      }),
+    ]).start();
+    Animated.timing(fabShadowAnim, {
+      toValue: 0,
+      duration: 260,
+      useNativeDriver: false,
+    }).start();
+  }, [fabScaleAnim, fabShadowAnim]);
+
+  // Cross-page assignment drag triggers: while a row drag is locked
+  // to Assignments (top zone), reaching into the top-left Schedule
+  // zone moves the page to Schedule automatically; reaching into
+  // the top-right Assignments zone moves back. The drop date is
+  // reported by the Schedule calendar (see WeekCalendar).
+  useEffect(
+    () =>
+      subscribeTodoDragPointer(() => {
+        const s = getTodoDragSession();
+        if (!s.active || s.pointerX == null || s.pointerY == null) return;
+        const topZone = insets.top + 96;
+        if (
+          !s.crossedPage &&
+          activeViewRef.current === 'todos' &&
+          s.pointerY <= topZone &&
+          s.pointerX < width / 2
+        ) {
+          setTodoDragCrossPage('schedule');
+          switchViewRef.current('schedule');
+        } else if (
+          s.crossedPage === 'schedule' &&
+          activeViewRef.current === 'schedule' &&
+          s.pointerY <= topZone &&
+          s.pointerX >= width / 2
+        ) {
+          setTodoDragCrossPage(null);
+          switchViewRef.current('todos');
+        }
+      }),
+    // insets/width only re-subscribe the listener; refs do the rest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [insets.top, width],
+  );
   const dragSwitchedRef = useRef(false);
   // Set once a rightward swipe inside Schedule has jumped to the next
   // week; locks the rest of that gesture so it cannot also page-swipe.
@@ -1177,6 +1275,57 @@ function AppShell() {
     [showToast],
   );
 
+  // Rename a category from edit mode (pencil beside its name): every
+  // assignment in it adopts the new name, and the saved-category entry
+  // (key derived from the name), the saved row order, and any scoped
+  // edit/delete key follow it. Returns true on success, or an error
+  // string for the rename panel to show.
+  const handleRenameCategory = useCallback(
+    async (group, rawName) => {
+      const category = String(rawName || '').replace(/\s+/g, ' ').trim();
+      if (!category) return 'Give the category a name first.';
+      if (!group?.key) return 'Category not found.';
+      const oldKey = group.key;
+      const newKey = categoryKey(category);
+      if (
+        newKey !== oldKey &&
+        savedCategories.some((item) => item.key === newKey)
+      ) {
+        return 'That category already exists.';
+      }
+      if (newKey === oldKey && category === group.category) return true;
+      try {
+        for (const todo of group.items || []) {
+          await editTodo(todo, { ...todo, category });
+        }
+      } catch (error) {
+        showToast(describeTodoError(error));
+        return 'Could not rename the category.';
+      }
+      setSavedCategories((prev) => {
+        if (prev.some((item) => item.key === oldKey)) {
+          return prev.map((item) =>
+            item.key === oldKey ? { ...item, key: newKey, category } : item,
+          );
+        }
+        return [
+          ...prev,
+          { key: newKey, category, colorKey: group.colorKey || DEFAULT_TODO_COLOR },
+        ];
+      });
+      setTodoOrder((prev) => {
+        if (!(oldKey in prev)) return prev;
+        const { [oldKey]: order, ...rest } = prev;
+        return { ...rest, [newKey]: order };
+      });
+      setScopedEditKey((prev) => (prev === oldKey ? newKey : prev));
+      setScopedDeleteKey((prev) => (prev === oldKey ? newKey : prev));
+      showToast('Category renamed');
+      return true;
+    },
+    [editTodo, savedCategories, showToast],
+  );
+
   const handleSelectStartView = useCallback((view) => {
     const pref = view === 'todos' ? 'todos' : 'schedule';
     setStartView(pref);
@@ -1232,6 +1381,34 @@ function AppShell() {
       }
     },
     [editTodo, showToast],
+  );
+
+  // Assignment dragged onto a Schedule date: it becomes an event on
+  // that day (same title/colour, default 9-10am slot like a new event)
+  // and leaves Assignments.
+  const handleDropTodoOnDate = useCallback(
+    async ({ todo, dateISO }) => {
+      if (!todo || !dateISO) return;
+      try {
+        await addEvent({
+          title: todo.title,
+          date: dateISO,
+          start: '9:00',
+          end: '10:00',
+          color: todo.color,
+        });
+      } catch (error) {
+        showToast(describeError(error));
+        return;
+      }
+      try {
+        await removeTodo(todo.id);
+      } catch (error) {
+        showToast(describeTodoError(error));
+      }
+      showToast(`Added to ${formatDayHeading(dateISO)}`);
+    },
+    [addEvent, removeTodo, showToast],
   );
 
   const handleToggleTodo = useCallback(
@@ -1625,6 +1802,7 @@ function AppShell() {
                   pressed && styles.chipPressed,
                 ]}
               >
+                <AccentGlossFill />
                 <Ionicons name="add" size={18} color={palette.onAccent} />
                 <Text style={styles.addChipText}>Add event</Text>
               </Pressable>
@@ -1747,6 +1925,8 @@ function AppShell() {
                 onMoveTodoToCategory={handleMoveTodoToCategory}
                 onDelete={handleDeleteTodo}
                 onDeleteCategory={handleDeleteEmptyCategory}
+                onRenameCategory={handleRenameCategory}
+                onDropTodoOnDate={handleDropTodoOnDate}
                 onAdd={openCreateTodo}
               />
             )}
@@ -1845,10 +2025,11 @@ function AppShell() {
           accessibilityLabel="New category"
           style={({ pressed }) => [
             styles.newCategoryFab,
-            { right: fabInset + 64, bottom: insets.bottom + spacing.xl },
+            { right: fabInset + 84, bottom: insets.bottom + spacing.xl },
             pressed && styles.fabPressed,
           ]}
         >
+          <GlossSheenFill />
           <View style={styles.categoryIcon}>
             {[0, 1, 2].map((row) => (
               <View key={row} style={styles.categoryIconLineRow}>
@@ -1862,16 +2043,29 @@ function AppShell() {
 
       <Pressable
         onPress={openCreateForActiveView}
+        onPressIn={handleFabPressIn}
+        onPressOut={handleFabPressOut}
         accessibilityRole="button"
         accessibilityLabel={activeView === 'todos' ? 'Add assignment' : 'Add event'}
-        style={({ pressed }) => [
-          styles.fab,
-          { right: fabInset, bottom: insets.bottom + spacing.xl },
-          pressed && styles.fabPressed,
-        ]}
+        style={{ position: 'absolute', right: fabInset, bottom: insets.bottom + spacing.xl }}
       >
-        <Ionicons name="add" size={32} color={palette.onAccent} />
+        <Animated.View
+          style={[
+            styles.fab,
+            {
+              transform: [{ scale: fabScaleAnim }],
+              shadowOpacity: fabShadowOpacity,
+              shadowRadius: fabShadowRadius,
+              shadowOffset: { width: 0, height: fabShadowOffsetY },
+            },
+          ]}
+        >
+          <AccentGlossFill />
+          <Ionicons name="add" size={32} color={palette.onAccent} />
+        </Animated.View>
       </Pressable>
+
+      <CrossPageDragGhost />
 
       {/* ---------- toast ---------- */}
       {toast ? (
@@ -2200,7 +2394,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     height: 36,
     borderRadius: radius.pill,
-    backgroundColor: palette.accent,
+    // Blue gloss fill is the AccentGlossFill child (full-surface sheen).
     overflow: 'hidden',
   },
   addChipText: {
@@ -2277,11 +2471,10 @@ const styles = StyleSheet.create({
   carouselPage: {},
   /* floating buttons */
   fab: {
-    position: 'absolute',
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: palette.accent,
+    // Blue gloss fill is the AccentGlossFill child (full-surface sheen).
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

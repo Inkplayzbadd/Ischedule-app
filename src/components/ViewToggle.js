@@ -3,6 +3,7 @@ import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } fro
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing } from '../theme';
+import AccentGlossFill from './AccentGlossFill';
 
 const OPTIONS = [
   { value: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -156,6 +157,7 @@ export default function ViewToggle({ value, onChange }) {
             { width: segmentWidth, transform: [{ translateX }, { scaleX: pillScaleX }, { scaleY: pillScaleY }] },
           ]}
         >
+          <AccentGlossFill />
         </Animated.View>
       ) : null}
 
@@ -211,7 +213,8 @@ const styles = StyleSheet.create({
   },
   activePill: {
     position: 'absolute',
-    backgroundColor: palette.accent,
+    // Blue gloss fill is the AccentGlossFill child (same full-surface
+    // sheen as the selected-day circle and + buttons).
     top: 4,
     bottom: 4,
     left: 4,

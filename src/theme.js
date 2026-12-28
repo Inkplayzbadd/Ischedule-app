@@ -48,6 +48,25 @@ export const palette = {
   warning: '#FF9F0A',
 };
 
+/**
+ * Glossy vertical gradient for the primary blue surfaces (selected-day
+ * circle, Schedule toggle pill, blue + buttons): light top shading into
+ * the accent and deep accent. Gloss comes from the gradient shading
+ * only - no white highlight spot.
+ */
+export const accentGradient = ['#5E93FF', palette.accent, palette.accentDeep];
+
+/**
+ * Sheen layered over accentGradient (see AccentGlossFill): bright at
+ * the top, clear through the middle, shaded at the bottom - covering
+ * the whole surface rather than a single highlight spot.
+ */
+export const accentGlossOverlay = [
+  'rgba(255, 255, 255, 0.40)',
+  'rgba(255, 255, 255, 0.05)',
+  'rgba(0, 0, 0, 0.18)',
+];
+
 /** Event accent colours. `key` is what gets stored in the database. */
 export const EVENT_COLORS = [
   { key: 'blue', label: 'Blue', hex: '#2D7CCC' },

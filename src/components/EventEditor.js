@@ -16,6 +16,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_EVENT_COLOR, palette, radius, spacing } from '../theme';
+import AccentGlossFill from './AccentGlossFill';
 import {
   formatMinutes,
   formatTimeRange,
@@ -456,6 +457,7 @@ export default function EventEditor({
                   pressed && styles.primaryButtonPressed,
                 ]}
               >
+                <AccentGlossFill />
                 <Ionicons
                   name="checkmark"
                   size={16}
@@ -674,11 +676,11 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 16,
     borderRadius: radius.md,
-    backgroundColor: palette.accent,
+    // Blue gloss fill is the AccentGlossFill child (like the + FAB).
     overflow: 'hidden',
   },
   primaryButtonPressed: {
-    backgroundColor: palette.accentDeep,
+    opacity: 0.88,
   },
   primaryButtonText: {
     fontSize: 15,
