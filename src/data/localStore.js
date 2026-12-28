@@ -6,6 +6,7 @@ const EMPTY_CATEGORY_KEY = '@ischedule/emptyCategories/v1';
 const SETTINGS_KEY = '@ischedule/settings/v1';
 const TODO_ORDER_KEY = '@ischedule/todoOrder/v1';
 const TIME_PRESETS_KEY = '@ischedule/timePresets/v1';
+const RECENT_COLORS_KEY = '@ischedule/recentColors/v1';
 
 /**
  * Local mirror of the schedule. Used when Supabase is not configured and as an
@@ -185,6 +186,30 @@ export async function writeAppSettings(settings) {
     await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ startView }));
   } catch (e) {
     // Cache writes are best-effort; never let them break a mutation.
+  }
+}
+
+/** Last 3 colours the user picked anywhere (preset keys or hex), most
+ * recent first — shown beside the preset swatches in every palette. */
+export async function readRecentColors() {
+  try {
+    const raw = await AsyncStorage.getItem(RECENT_COLORS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 3) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export async function writeRecentColors(colors) {
+  try {
+    await AsyncStorage.setItem(
+      RECENT_COLORS_KEY,
+      JSON.stringify((colors || []).slice(0, 3)),
+    );
+  } catch (e) {
+    // Cache writes are best-effort; recents are a convenience only.
   }
 }
 

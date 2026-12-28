@@ -16,7 +16,15 @@ import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import HsvColorPicker from './HsvColorPicker';
 import { BlurView } from 'expo-blur';
-import { DEFAULT_TODO_COLOR, EVENT_COLORS, palette, radius, spacing } from '../theme';
+import {
+  DEFAULT_TODO_COLOR,
+  EVENT_COLORS,
+  colorFor,
+  palette,
+  radius,
+  spacing,
+} from '../theme';
+import useRecentColors from '../hooks/useRecentColors';
 
 /**
  * Bottom panel for creating a new category box, styled like the assignment
@@ -31,6 +39,18 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const [color, setColor] = useState(DEFAULT_TODO_COLOR);
   const [error, setError] = useState('');
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
+  const { recents, record } = useRecentColors();
+
+  const handleDotPress = (key) => {
+    record(key, { immediate: true });
+    setColor(key);
+  };
+
+  const handleHsvChange = (next) => {
+    // HSV drags fire continuously — remember only the settled colour.
+    record(next);
+    setColor(next);
+  };
 
   useEffect(() => {
     if (!visible) return;
@@ -129,7 +149,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                 return (
                   <Pressable
                     key={item.key}
-                    onPress={() => setColor(item.key)}
+                    onPress={() => handleDotPress(item.key)}
                     accessibilityRole="button"
                     accessibilityLabel={`${item.label} colour`}
                     accessibilityState={{ selected: isSelected }}
@@ -142,10 +162,36 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                   />
                 );
               })}
+
+              {recents.length > 0 ? (
+                <>
+                  <View style={styles.recentDivider} />
+                  {recents.map((recent) => {
+                    const recentColor = colorFor(recent);
+                    const isSelected = color === recent;
+                    return (
+                      <Pressable
+                        key={`recent-${recent}`}
+                        onPress={() => handleDotPress(recent)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Recent colour ${recentColor.label}`}
+                        accessibilityState={{ selected: isSelected }}
+                        style={({ pressed }) => [
+                          styles.dot,
+                          styles.recentDot,
+                          { backgroundColor: recentColor.hex },
+                          isSelected && styles.dotSelected,
+                          pressed && styles.dotPressed,
+                        ]}
+                      />
+                    );
+                  })}
+                </>
+              ) : null}
             </ScrollView>
 
             <View style={styles.hsvWrap}>
-              <HsvColorPicker value={color} onChange={setColor} squareHeight={144} />
+              <HsvColorPicker value={color} onChange={handleHsvChange} squareHeight={144} />
             </View>
 
             <View style={styles.inputRow}>
@@ -270,6 +316,19 @@ const styles = StyleSheet.create({
   dotPressed: {
     opacity: 0.8,
     transform: [{ scale: 0.92 }],
+  },
+  // Last-3-used colours sit at the right of the preset dots, set off
+  // by this thin line; slightly smaller than the presets.
+  recentDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 38,
+    backgroundColor: palette.separator,
+    marginHorizontal: spacing.xs,
+  },
+  recentDot: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
   },
   hsvWrap: {
     marginBottom: spacing.md,
