@@ -60,6 +60,7 @@ import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
 import AnchoredPopover from './src/components/AnchoredPopover';
+import RestoreSourcePopover from './src/components/RestoreSourcePopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
 import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
@@ -165,6 +166,8 @@ function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
+  const [menuRestoreAnchor, setMenuRestoreAnchor] = useState(null);
+  const [menuRestoreOpen, setMenuRestoreOpen] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
   const menuButtonRef = useRef(null);
   const [deleteMode, setDeleteMode] = useState(false);
@@ -290,6 +293,7 @@ function AppShell() {
   const quickAddOpenRef = useRef(false);
   const newCategoryOpenRef = useRef(false);
   const settingsRowRef = useRef(null);
+  const menuRestoreRowRef = useRef(null);
   eventEditorOpenRef.current = eventEditorOpen;
   todoEditorOpenRef.current = todoEditorOpen;
   quickAddOpenRef.current = quickAddOpen;
@@ -459,6 +463,22 @@ function AppShell() {
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
   }, []);
+
+  // Restore Data row in the hamburger popover: cascade into the same
+  // source popover Main Settings uses, anchored to this row.
+  const handlePressRestoreMenuRow = useCallback(() => {
+    const openRestore = (rect) => {
+      setMenuRestoreAnchor(rect);
+      closeMenu();
+      setMenuRestoreOpen(true);
+    };
+    const node = menuRestoreRowRef.current;
+    if (node?.measureInWindow) {
+      node.measureInWindow((x, y, width, height) => openRestore({ x, y, width, height }));
+    } else {
+      openRestore({ x: 22, y: 120, width: 208, height: 36 });
+    }
+  }, [closeMenu]);
 
   const toggleMenu = useCallback(() => {
     if (menuOpen) {
@@ -2010,7 +2030,7 @@ function AppShell() {
         open={menuOpen}
         anchorRect={menuAnchor}
         onClose={closeMenu}
-        width={140}
+        width={208}
         borderRadius={10}
         contentStyle={styles.menuPopContent}
         solid
@@ -2044,7 +2064,27 @@ function AppShell() {
           <Ionicons name="settings-outline" size={20} color={palette.text} />
           <Text style={styles.menuRowText}>Settings</Text>
         </Pressable>
+        <Pressable
+          ref={menuRestoreRowRef}
+          onPress={handlePressRestoreMenuRow}
+          accessibilityRole="button"
+          accessibilityLabel="Restore Data"
+          style={({ pressed }) => [
+            styles.menuRow,
+            pressed && styles.menuRowPressed,
+          ]}
+        >
+          <Ionicons name="images-outline" size={20} color={palette.text} />
+          <Text style={styles.menuRowText}>Restore Data</Text>
+        </Pressable>
       </AnchoredPopover>
+
+      <RestoreSourcePopover
+        open={menuRestoreOpen}
+        anchorRect={menuRestoreAnchor}
+        onClose={() => setMenuRestoreOpen(false)}
+        onSelect={handleRestoreSource}
+      />
 
       {/* ---------- floating buttons ---------- */}
       {activeView === 'todos' ? (
@@ -2271,14 +2311,14 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
   menuPopContent: {
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xs,
     paddingHorizontal: 0,
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 48,
+    minHeight: 36,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: 8,

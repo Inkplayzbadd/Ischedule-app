@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
+import RestoreSourcePopover from './RestoreSourcePopover';
 import { GlossSheenFill } from './AccentGlossFill';
 
 const OPTIONS = [
@@ -20,11 +21,6 @@ const OPTIONS = [
   { key: 'todos', label: 'Assignments', icon: 'list-outline' },
 ];
 
-const RESTORE_SOURCES = [
-  { kind: 'camera', label: 'Take Photo', icon: 'camera' },
-  { kind: 'library', label: 'Choose from Library', icon: 'images' },
-  { kind: 'files', label: 'Choose from Files', icon: 'folder-open' },
-];
 
 
 /**
@@ -325,35 +321,12 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           })}
         </AnchoredPopover>
 
-        <AnchoredPopover
+        <RestoreSourcePopover
           open={restorePopoverOpen}
           anchorRect={restoreAnchor}
           onClose={() => setRestorePopoverOpen(false)}
-          width={208}
-          borderRadius={10}
-          contentStyle={styles.restorePopContent}
-        >
-          {RESTORE_SOURCES.map((source) => (
-            <Pressable
-              key={source.kind}
-              onPress={() => {
-                setRestorePopoverOpen(false);
-                onRestoreSource?.(source.kind);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={source.label}
-              style={({ pressed }) => [
-                styles.restorePopRow,
-                pressed && styles.optionRowPressed,
-              ]}
-            >
-              <Ionicons name={source.icon} size={20} color={palette.text} />
-              <Text style={styles.restorePopLabel} numberOfLines={1}>
-                {source.label}
-              </Text>
-            </Pressable>
-          ))}
-        </AnchoredPopover>
+          onSelect={(kind) => onRestoreSource?.(kind)}
+        />
 
         <Text style={styles.label}>Data</Text>
         <View style={[styles.optionsCard, styles.restoreCard]}>
@@ -432,24 +405,6 @@ const styles = StyleSheet.create({
   },
   restoreCard: {
     alignSelf: 'stretch',
-  },
-  restorePopContent: {
-    paddingVertical: spacing.xs,
-    paddingHorizontal: 0,
-  },
-  restorePopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: 36,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: 8,
-  },
-  restorePopLabel: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: palette.text,
   },
   optionRow: {
     flexDirection: 'row',
