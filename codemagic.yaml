@@ -37,12 +37,26 @@ workflows:
       # the build loudly if the patched line is missing, so a build can
       # never silently ship the unpatched RCTTurboModule.mm that caused
       # the on-device SIGSEGV in Hermes on launch.
-      - name: Verify React Native TurboModule patch applied
+      #
+      # The same patch also routes findNodeHandle /
+      # findHostInstance_DEPRECATED / sendAccessibilityEvent to the
+      # Fabric renderer in bridgeless mode (mirroring upstream's
+      # dispatchCommand): the Paper renderer those used to load
+      # unconditionally hard-throws at module scope unless react is
+      # exactly 19.1.0, and Metro's guarded loader masked that throw
+      # as "Cannot read property 'default' of undefined" on the first
+      # native Animated connection at launch. React is therefore also
+      # pinned to exactly 19.1.0 (react-dom likewise) and asserted here.
+      - name: Verify React Native patches applied
         script: |
           npx patch-package
           grep -Fq 'Exception thrown while invoking async method' node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
           grep -Fq 'Exception thrown while invoking async void method' node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
           ! grep -Fq '@throw exception' node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
+          grep -Fq "require('../Renderer/shims/ReactFabric').default.findNodeHandle" node_modules/react-native/Libraries/ReactNative/RendererImplementation.js
+          grep -Fq "require('../Renderer/shims/ReactFabric').default.findHostInstance_DEPRECATED" node_modules/react-native/Libraries/ReactNative/RendererImplementation.js
+          grep -Fq "require('../Renderer/shims/ReactFabric').default.sendAccessibilityEvent" node_modules/react-native/Libraries/ReactNative/RendererImplementation.js
+          test "$(node -p "require('./node_modules/react/package.json').version")" = "19.1.0"
 
       - name: Expo prebuild (iOS)
         script: |

@@ -1,3 +1,83 @@
+diff --git a/node_modules/react-native/Libraries/ReactNative/RendererImplementation.js b/node_modules/react-native/Libraries/ReactNative/RendererImplementation.js
+index 2736d8a..78c22b6 100644
+--- a/node_modules/react-native/Libraries/ReactNative/RendererImplementation.js
++++ b/node_modules/react-native/Libraries/ReactNative/RendererImplementation.js
+@@ -63,20 +63,42 @@ export function findHostInstance_DEPRECATED<TElementType: React.ElementType>(
+   // $FlowFixMe[incompatible-call]
+   componentOrHandle: ?(React.ElementRef<TElementType> | number),
+ ): ?HostInstance {
+-  return require('../Renderer/shims/ReactNative').default.findHostInstance_DEPRECATED(
+-    // $FlowFixMe[incompatible-call]
+-    componentOrHandle,
+-  );
++  if (global.RN$Bridgeless === true) {
++    // Note: this function has the same implementation in the legacy and new renderer.
++    // However, evaluating the old renderer comes with some side effects.
++    // (Schedule patch: the Paper renderer also hard-throws unless react is
++    // exactly 19.1.0, which Metro's guarded loader then masks as
++    // "Cannot read property 'default' of undefined" at this call site.)
++    return require('../Renderer/shims/ReactFabric').default.findHostInstance_DEPRECATED(
++      // $FlowFixMe[incompatible-call]
++      componentOrHandle,
++    );
++  } else {
++    return require('../Renderer/shims/ReactNative').default.findHostInstance_DEPRECATED(
++      // $FlowFixMe[incompatible-call]
++      componentOrHandle,
++    );
++  }
+ }
+ 
+ export function findNodeHandle<TElementType: React.ElementType>(
+   // $FlowFixMe[incompatible-call]
+   componentOrHandle: ?(React.ElementRef<TElementType> | number),
+ ): ?number {
+-  return require('../Renderer/shims/ReactNative').default.findNodeHandle(
+-    // $FlowFixMe[incompatible-call]
+-    componentOrHandle,
+-  );
++  if (global.RN$Bridgeless === true) {
++    // Note: this function has the same implementation in the legacy and new renderer.
++    // However, evaluating the old renderer comes with some side effects.
++    // (Schedule patch: see findHostInstance_DEPRECATED above.)
++    return require('../Renderer/shims/ReactFabric').default.findNodeHandle(
++      // $FlowFixMe[incompatible-call]
++      componentOrHandle,
++    );
++  } else {
++    return require('../Renderer/shims/ReactNative').default.findNodeHandle(
++      // $FlowFixMe[incompatible-call]
++      componentOrHandle,
++    );
++  }
+ }
+ 
+ export function dispatchCommand(
+@@ -105,10 +127,20 @@ export function sendAccessibilityEvent(
+   handle: HostInstance,
+   eventType: string,
+ ): void {
+-  return require('../Renderer/shims/ReactNative').default.sendAccessibilityEvent(
+-    handle,
+-    eventType,
+-  );
++  if (global.RN$Bridgeless === true) {
++    // Note: this function has the same implementation in the legacy and new renderer.
++    // However, evaluating the old renderer comes with some side effects.
++    // (Schedule patch: see findHostInstance_DEPRECATED above.)
++    return require('../Renderer/shims/ReactFabric').default.sendAccessibilityEvent(
++      handle,
++      eventType,
++    );
++  } else {
++    return require('../Renderer/shims/ReactNative').default.sendAccessibilityEvent(
++      handle,
++      eventType,
++    );
++  }
+ }
+ 
+ /**
 diff --git a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm b/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
 index 2a67797..aae48a9 100644
 --- a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
