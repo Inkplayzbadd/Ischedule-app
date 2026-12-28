@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { withDangerousMod } = require('@expo/config-plugins');
+const { withDangerousMod, withPodfileProperties } = require('@expo/config-plugins');
 
 /**
  * Force the generated iOS deployment target to 17.0.
@@ -13,6 +13,17 @@ const { withDangerousMod } = require('@expo/config-plugins');
  * (The stock template otherwise falls back to 15.1.)
  */
 function withIosDeploymentTarget(config) {
+  // Build React Native (and HermesEngine/Folly) from the lockfile-pinned
+  // npm sources instead of the prebuilt XCFrameworks CocoaPods downloads
+  // when `ios.buildReactNativeFromSource` is unset: the sideloaded
+  // unsigned build aborted on launch (SIGABRT on the JS thread, the
+  // classic symptom of a hermesc/runtime or prebuilt-binary skew), and a
+  // from-source build removes every CDN binary from the app.
+  config = withPodfileProperties(config, (cfg) => {
+    cfg.modResults['ios.buildReactNativeFromSource'] = 'true';
+    return cfg;
+  });
+
   return withDangerousMod(config, [
     'ios',
     async (config) => {
