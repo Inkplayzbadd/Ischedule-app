@@ -1,12 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DEFAULT_TODO_COLOR } from '../theme';
 
-const KEY = '@ischedule/events/v1';
-const TODO_KEY = '@ischedule/todos/v1';
-const EMPTY_CATEGORY_KEY = '@ischedule/emptyCategories/v1';
-const SETTINGS_KEY = '@ischedule/settings/v1';
-const TODO_ORDER_KEY = '@ischedule/todoOrder/v1';
-const TIME_PRESETS_KEY = '@ischedule/timePresets/v1';
-const RECENT_COLORS_KEY = '@ischedule/recentColors/v1';
+// Storage keys are versioned: v2 abandons everything stored under
+// v1 (preview/test data included), so builds with this code start
+// from clean defaults. readEmptyCategories seeds the single
+// default 'To-do' container on a truly fresh install.
+const KEY = '@ischedule/events/v2';
+const TODO_KEY = '@ischedule/todos/v2';
+const EMPTY_CATEGORY_KEY = '@ischedule/emptyCategories/v2';
+const SETTINGS_KEY = '@ischedule/settings/v2';
+const TODO_ORDER_KEY = '@ischedule/todoOrder/v2';
+const TIME_PRESETS_KEY = '@ischedule/timePresets/v2';
+const RECENT_COLORS_KEY = '@ischedule/recentColors/v2';
 
 /**
  * Local mirror of the schedule. Used when Supabase is not configured and as an
@@ -62,6 +67,18 @@ export async function writeLocalTodos(todos) {
 export async function readEmptyCategories() {
   try {
     const raw = await AsyncStorage.getItem(EMPTY_CATEGORY_KEY);
+    if (raw === null) {
+      // Fresh install (nothing ever written): start with the one
+      // default 'To-do' container. A stored empty array (the user
+      // deleted every box) stays empty - no resurrection.
+      return [
+        {
+          key: 'To-do'.toUpperCase(),
+          category: 'To-do',
+          colorKey: DEFAULT_TODO_COLOR,
+        },
+      ];
+    }
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
