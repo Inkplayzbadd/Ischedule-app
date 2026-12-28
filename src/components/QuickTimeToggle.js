@@ -33,19 +33,19 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
         toValue: 1,
         duration: 110,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       Animated.timing(squash, {
         toValue: -0.5,
         duration: 130,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       Animated.timing(squash, {
         toValue: 0,
         duration: 220,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
     ]).start();
   };
@@ -64,7 +64,7 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
         toValue: 0,
         duration: 150,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
       return;
     }
@@ -72,13 +72,13 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
       toValue: 1,
       duration: 150,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
     Animated.timing(progress, {
       toValue: activeIndex,
       duration: 300,
       easing: Easing.inOut(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
     pulseSquash();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,7 +113,7 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
         toValue: target,
         duration: 220,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
       pulseSquash();
       onSelect(options[target]);
@@ -133,7 +133,7 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
           toValue: 1,
           duration: 110,
           easing: Easing.out(Easing.cubic),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }).start();
       },
       onPanResponderMove: (_event, gestureState) => {

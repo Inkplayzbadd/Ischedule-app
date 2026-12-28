@@ -24,7 +24,7 @@ export default function useSwipeDismiss(onClose, visible) {
       toValue: 1,
       duration: 240,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
   }, [visible, panY, enter]);
 
@@ -43,14 +43,14 @@ export default function useSwipeDismiss(onClose, visible) {
               toValue: 600,
               duration: 160,
               easing: (t) => t * t,
-              useNativeDriver: false,
+              useNativeDriver: true,
             }).start(() => onCloseRef.current());
           } else {
             Animated.spring(panY, {
               toValue: 0,
               speed: 24,
               bounciness: 4,
-              useNativeDriver: false,
+              useNativeDriver: true,
             }).start();
           }
         },
@@ -59,7 +59,7 @@ export default function useSwipeDismiss(onClose, visible) {
             toValue: 0,
             speed: 24,
             bounciness: 4,
-            useNativeDriver: false,
+            useNativeDriver: true,
           }).start();
         },
       }),

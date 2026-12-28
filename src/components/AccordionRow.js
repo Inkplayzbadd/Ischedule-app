@@ -45,7 +45,7 @@ export default function AccordionRow({
       toValue: open ? 1 : 0,
       speed: 20,
       bounciness: 7,
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
   }, [open, rotateAnim]);
 

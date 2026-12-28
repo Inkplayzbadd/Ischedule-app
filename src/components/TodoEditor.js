@@ -147,6 +147,7 @@ export default function TodoEditor({
               style={styles.scroll}
               contentContainerStyle={styles.scrollContent}
               keyboardShouldPersistTaps="handled"
+              decelerationRate="normal"
               showsVerticalScrollIndicator={false}
             >
               <Text style={styles.label}>Assignment</Text>

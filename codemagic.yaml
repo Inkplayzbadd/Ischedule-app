@@ -1,22 +1,27 @@
 workflows:
   ios-workflow:
-    name: iOS — EAS development build
+    name: iOS — local Xcode build
 
-    environment:
-      groups:
-        - "1"
-      vars:
-        EXPO_TOKEN: $EXPO_TOKEN
+    instance_type: mac_mini_m2
 
     scripts:
       - name: Install dependencies
         script: |
           npm install
 
-      - name: Install eas-cli
+      - name: Expo prebuild (iOS)
         script: |
-          npm install -g eas-cli
+          npx expo prebuild --platform ios
 
-      - name: Build iOS app
+      - name: Install pods
         script: |
-          npx eas-cli build --platform ios --profile development --non-interactive
+          cd ios && pod install
+
+      - name: Archive
+        script: |
+          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/Schedule.xcarchive CODE_SIGNING_ALLOWED=NO
+
+      - name: Export archive
+        script: |
+          cp ExportOptions.plist build/ExportOptions.plist
+          xcodebuild -exportArchive -archivePath build/Schedule.xcarchive -exportOptionsPlist build/ExportOptions.plist -exportPath build/

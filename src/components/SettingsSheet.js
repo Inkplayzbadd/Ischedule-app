@@ -81,14 +81,14 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
               toValue: windowHeight,
               duration: 160,
               easing: (t) => t * t,
-              useNativeDriver: false,
+              useNativeDriver: true,
             }).start(() => handleClose());
           } else {
             Animated.spring(dragY, {
               toValue: 0,
               speed: 24,
               bounciness: 4,
-              useNativeDriver: false,
+              useNativeDriver: true,
             }).start();
           }
         },
@@ -97,7 +97,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
             toValue: 0,
             speed: 24,
             bounciness: 4,
-            useNativeDriver: false,
+            useNativeDriver: true,
           }).start();
         },
       }),

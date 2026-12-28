@@ -33,19 +33,19 @@ export default function ViewToggle({ value, onChange }) {
         toValue: 1,
         duration: 110,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       Animated.timing(squash, {
         toValue: -0.5,
         duration: 130,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       Animated.timing(squash, {
         toValue: 0,
         duration: 220,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
     ]).start();
   };
@@ -64,7 +64,7 @@ export default function ViewToggle({ value, onChange }) {
       toValue: value === 'todos' ? 1 : 0,
       duration: 300,
       easing: Easing.inOut(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
     pulseSquash();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -96,7 +96,7 @@ export default function ViewToggle({ value, onChange }) {
         toValue: target === 'todos' ? 1 : 0,
         duration: 220,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
       pulseSquash();
       onChange(target);
@@ -115,7 +115,7 @@ export default function ViewToggle({ value, onChange }) {
           toValue: 1,
           duration: 110,
           easing: Easing.out(Easing.cubic),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }).start();
       },
       onPanResponderMove: (_event, gestureState) => {

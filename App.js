@@ -162,6 +162,7 @@ function AppShell() {
   const [showAllDayEvents, setShowAllDayEvents] = useState(false);
 
   const toastTimer = useRef(null);
+  const toastAnim = useRef(new Animated.Value(0)).current;
   // dragX = carousel row translateX: 0 = Schedule centred, -pageWidth = Assignments centred.
   const dragX = useRef(new Animated.Value(0)).current;
   const dragSwitchedRef = useRef(false);
@@ -299,10 +300,27 @@ function AppShell() {
   }, [todos, savedCategoriesLoaded]);
 
   const showToast = useCallback((message) => {
+    toastAnim.stopAnimation();
     setToast(message);
+    toastAnim.setValue(0);
+    Animated.timing(toastAnim, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(''), 3600);
-  }, []);
+    toastTimer.current = setTimeout(() => {
+      Animated.timing(toastAnim, {
+        toValue: 0,
+        duration: 220,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) setToast('');
+      });
+    }, 3200);
+  }, [toastAnim]);
 
   const refreshAll = useCallback(() => {
     // Explicit refresh always goes to the backend (bypasses the cache),
@@ -945,7 +963,7 @@ function AppShell() {
       toValue: 0,
       duration: 260,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
   }, [weekStart, weekSlide]);
 
@@ -1426,6 +1444,7 @@ function AppShell() {
             paddingTop: insets.top + spacing.md,
           },
         ]}
+        decelerationRate="normal"
         showsVerticalScrollIndicator={false}
         onTouchStart={handleViewTouchStart}
         onTouchEnd={handleViewTouchEnd}
@@ -1860,14 +1879,14 @@ function AppShell() {
 
       {/* ---------- toast ---------- */}
       {toast ? (
-        <View
+        <Animated.View
           style={[
             styles.toast,
-            { bottom: insets.bottom + spacing.xxl + 58 },
+            { bottom: insets.bottom + spacing.xxl + 58, opacity: toastAnim },
           ]}
         >
           <Text style={styles.toastText}>{toast}</Text>
-        </View>
+        </Animated.View>
       ) : null}
 
       {showLiveUpdate ? (
