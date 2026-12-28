@@ -36,7 +36,6 @@ import {
   formatMinutes,
   formatWeekRange,
   fromISODate,
-  MONTHS_SHORT,
   startOfWeek,
   timeToMinutes,
   toISODate,
@@ -61,6 +60,7 @@ import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked } from './src/utils/pageDragLock';
 import WeekCalendar from './src/components/WeekCalendar';
+import MonthStrip from './src/components/MonthStrip';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
 import TodoBoard, { groupTodos } from './src/components/TodoBoard';
@@ -849,13 +849,10 @@ function AppShell() {
 
       const dx = (touch.pageX ?? touch.locationX ?? start.x) - start.x;
       const dy = (touch.pageY ?? touch.locationY ?? start.y) - start.y;
-      // Month/year swipe: left for next month, right for previous.
-      if (wasMonthGesture) {
-        if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-          goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
-        }
-        return;
-      }
+      // Gestures starting on the month strip scroll the strip
+      // itself (touch); it reports the settled month. They must
+      // never fall through to the page switch below.
+      if (wasMonthGesture) return;
       if (Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
 
       switchView(dx < 0 ? 'todos' : 'schedule');
@@ -1951,8 +1948,6 @@ function AppShell() {
     activeView === 'todos' ? todoStatus === 'loading' : eventStatus === 'loading';
   const activeEmpty = activeView === 'todos' ? todos.length === 0 : events.length === 0;
 
-  const selectedDate = fromISODate(selectedISO);
-  const monthLabel = `${MONTHS_SHORT[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
   const contentWidth = Math.min(width, 640);
   const fabInset = Math.max(
     spacing.xl,
@@ -2228,7 +2223,10 @@ function AppShell() {
                   style={styles.weekNavButton}
                 />
                 <View ref={monthNavRef} style={styles.weekNavCenter}>
-                  <Text style={styles.monthLabel}>{monthLabel}</Text>
+                  <MonthStrip
+                    currentMonthKey={selectedISO.slice(0, 7)}
+                    onMonthDelta={goCalendarMonth}
+                  />
                 </View>
                 <IconButton
                   name="chevron-forward"
@@ -2897,14 +2895,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 1,
   },
-  monthLabel: {
-    fontSize: 17,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-    color: palette.text,
-    textAlign: 'center',
-  },
-
 
   /* day section */
   dayHeader: {
