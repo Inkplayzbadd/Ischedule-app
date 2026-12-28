@@ -52,6 +52,7 @@ import {
   setTodoDragCrossPage,
   setTodoDragHoverFab,
   subscribeTodoDragPointer,
+  subscribeTodoDragSession,
 } from './src/utils/todoDragSession';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
@@ -196,6 +197,18 @@ function AppShell() {
       useNativeDriver: true,
     }).start();
   }, [fabDragHover, fabHotAnim]);
+  // True while an assignment row drag is live. The inactive page
+  // stays mounted (invisible) during a drag so the dragged row's
+  // PanResponder and drop handlers survive a mid-drag page flip;
+  // at rest the inactive page also drops pointerEvents (below).
+  const [dragActive, setDragActive] = useState(false);
+  useEffect(
+    () =>
+      subscribeTodoDragSession(() => {
+        setDragActive(getTodoDragSession().active);
+      }),
+    [],
+  );
   const menuButtonRef = useRef(null);
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -207,6 +220,10 @@ function AppShell() {
   const toastTimer = useRef(null);
   const toastAnim = useRef(new Animated.Value(0)).current;
   // dragX = carousel row translateX: 0 = Schedule centred, -pageWidth = Assignments centred.
+  // The row never animates between pages any more: switches cut
+  // instantly to the resting offset (see settleCarouselTo), so
+  // Schedule and Assignments are never on screen together sliding
+  // over each other.
   const dragX = useRef(new Animated.Value(0)).current;
   // Blue + FAB press feel: scale springs down to 0.92 on press
   // (low-damping spring), overshoots to 1.05 on release, then
@@ -377,8 +394,8 @@ function AppShell() {
         setStartView(pref);
         if (pref === 'todos') {
           activateTodos();
-          dragTargetRef.current = -pageWidthRef.current;
-          dragX.setValue(-pageWidthRef.current);
+          dragTargetRef.current = -Math.round(pageWidthRef.current);
+          dragX.setValue(-Math.round(pageWidthRef.current));
           prevViewRef.current = 'todos';
           setActiveView('todos');
         }
@@ -790,7 +807,9 @@ function AppShell() {
   }, [activeView]);
 
   const restingXFor = useCallback(
-    (view) => (view === 'todos' ? -pageWidthRef.current : 0),
+    // Rounded to whole pixels: a fractional page width left a
+    // sub-pixel sliver of the other page visible at the edge.
+    (view) => (view === 'todos' ? -Math.round(pageWidthRef.current) : 0),
     [],
   );
 
@@ -801,18 +820,16 @@ function AppShell() {
     dragRafRef.current = null;
   }, []);
 
+  // Instant cut, no slide: the old 330ms timing animated the row
+  // across, so Schedule and Assignments were visible together with
+  // Assignments sliding over Schedule. Pages now swap in one frame.
   const settleCarouselTo = useCallback(
-    (targetX, duration = 300) => {
+    (targetX) => {
       stopDragSmoothing();
+      dragX.stopAnimation();
       dragTargetRef.current = targetX;
-      Animated.timing(dragX, {
-        toValue: targetX,
-        duration,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }).start(({ finished }) => {
-        if (finished) dragCurrentRef.current = targetX;
-      });
+      dragCurrentRef.current = targetX;
+      dragX.setValue(targetX);
     },
     [dragX, stopDragSmoothing],
   );
@@ -823,52 +840,6 @@ function AppShell() {
   );
 
   const springDragBack = settleDragToCenter;
-
-  const applyPageDrag = useCallback(
-    (dx) => {
-      const current = activeViewRef.current;
-      // Schedule -> swipe LEFT goes to Assignments (page sits to the right).
-      // Assignments -> swipe RIGHT goes to Schedule (page sits to the left).
-      const towardOther =
-        (current === 'schedule' && dx < 0) || (current === 'todos' && dx > 0);
-      let effectiveDx;
-      if (towardOther) {
-        effectiveDx = dx; // both pages follow the pointer/finger 1:1
-      } else {
-        // Rubber-band resistance the wrong way: smooth curve that
-        // gradually stiffens instead of an abrupt scaled jump.
-        const sign = Math.sign(dx) || 0;
-        const mag = Math.abs(dx);
-        effectiveDx = sign * 70 * (1 - Math.exp(-mag / 70));
-      }
-      effectiveDx = Math.max(-420, Math.min(420, effectiveDx));
-      dragTargetRef.current = restingXFor(current) + effectiveDx;
-
-      if (typeof requestAnimationFrame === 'undefined') {
-        dragCurrentRef.current = dragTargetRef.current;
-        dragX.setValue(dragCurrentRef.current);
-        return;
-      }
-      if (dragRafRef.current != null) return; // smoothing loop already running
-      const step = () => {
-        dragRafRef.current = null;
-        const targetValue = dragTargetRef.current;
-        const diff = targetValue - dragCurrentRef.current;
-        if (Math.abs(diff) < 0.5) {
-          dragCurrentRef.current = targetValue;
-          dragX.setValue(targetValue);
-          return;
-        }
-        // Lerp toward the pointer each frame: filters event jitter
-        // while staying responsive, for a buttery live drag.
-        dragCurrentRef.current += diff * 0.45;
-        dragX.setValue(dragCurrentRef.current);
-        dragRafRef.current = requestAnimationFrame(step);
-      };
-      dragRafRef.current = requestAnimationFrame(step);
-    },
-    [dragX, restingXFor],
-  );
 
   const finishPageDrag = useCallback(
     (dx, dy, vx = 0) => {
@@ -881,7 +852,7 @@ function AppShell() {
       }
       if (target !== current) {
         stopDragSmoothing();
-        switchViewRef.current(target); // carousel effect glides to the new page
+        switchViewRef.current(target); // instant cut to the new page
       } else {
         settleDragToCenter();
       }
@@ -891,8 +862,8 @@ function AppShell() {
 
   // Switch immediately when a held drag crosses the threshold, then stop
   // holding the slider: further movement is ignored until the next press.
-  // The carousel effect below completes the slide from the dragged
-  // position, so the incoming page glides in from its side.
+  // The switch itself is an instant cut (see the during-render adjust
+  // near the carousel below) — the pages never slide over each other.
   const switchViaDrag = useCallback(
     (target) => {
       if (target === activeViewRef.current) return false;
@@ -904,17 +875,10 @@ function AppShell() {
     [stopDragSmoothing],
   );
 
-  /* Carousel slide whenever the view changes: Schedule rests at 0 and
-     Assignments at -pageWidth (sitting to the right of Schedule). So
-     switching to Assignments slides everything left and Assignments
-     enters from the right; switching back enters Schedule from the left.
-     Drag switches start from the current dragged position, keeping the
-     motion continuous, then lock as described above. */
-  useEffect(() => {
-    if (prevViewRef.current === activeView) return;
-    prevViewRef.current = activeView;
-    settleCarouselTo(restingXFor(activeView), 330);
-  }, [activeView, restingXFor, settleCarouselTo]);
+  /* View changes cut instantly to the resting offset during render
+     (see the prevViewRef adjust just before the carousel style
+     below) — no slide animation, so the two pages are never visible
+     together and Assignments never slides over Schedule. */
 
   /* Keep the resting offset correct after a resize/rotation. */
   useEffect(() => {
@@ -960,7 +924,8 @@ function AppShell() {
             goWeekRef.current?.(1);
             return;
           }
-          applyPageDrag(gestureState.dx);
+          // No live slide: the page only changes at the threshold
+          // below, cutting instantly to the other page.
           if (current === 'schedule' && gestureState.dx < -72) {
             switchViaDrag('todos');
           } else if (current === 'todos' && gestureState.dx > 72) {
@@ -985,7 +950,7 @@ function AppShell() {
           springDragBack();
         },
       }),
-    [applyPageDrag, dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
+    [dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
   );
 
   /* Mouse (web): press-hold-drag with the cursor anywhere on the page. */
@@ -1057,7 +1022,7 @@ function AppShell() {
           return;
         }
         if (weekSwipedRef.current) return;
-        applyPageDrag(dx);
+        // No live slide: flip instantly at the threshold below.
         if (current === 'schedule' && dx < -72) {
           if (switchViaDrag('todos')) {
             mouseDragRef.current = null;
@@ -1103,7 +1068,7 @@ function AppShell() {
       window.addEventListener('mouseup', onMouseUp);
       window.addEventListener('blur', onBlur);
     },
-    [applyPageDrag, dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
+    [dragX, finishPageDrag, restingXFor, springDragBack, stopDragSmoothing, switchViaDrag],
   );
 
   /* ---------------- week navigation ---------------- */
@@ -1841,6 +1806,19 @@ function AppShell() {
     (width - contentWidth) / 2 + spacing.xl,
   );
 
+  // Instant page cut: when the view changes, snap the carousel row
+  // to the new resting offset during this same render, so the
+  // outgoing page never slides (or peeks) over the incoming one.
+  // Adjusting during render keeps the offset and the page opacity
+  // (keyed off activeView below) in the same frame — no blank flash.
+  if (prevViewRef.current !== activeView) {
+    prevViewRef.current = activeView;
+    const rest = restingXFor(activeView);
+    dragX.setValue(rest);
+    dragTargetRef.current = rest;
+    dragCurrentRef.current = rest;
+  }
+
   const carouselAnimatedStyle = {
     transform: [{ translateX: dragX }],
   };
@@ -2055,7 +2033,23 @@ function AppShell() {
           <Animated.View
             style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 2 }]}
           >
-            <View style={[styles.carouselPage, { width: pageInnerWidth }]}>
+            <View
+              style={[
+                styles.carouselPage,
+                {
+                  width: pageInnerWidth,
+                  // Inactive page is fully invisible (it sits offscreen
+                  // in the row, but opacity guarantees no sliver of it
+                  // ever shows over the active page). pointerEvents
+                  // stay auto during a row drag so the dragged row's
+                  // responder survives a mid-drag page flip.
+                  opacity: activeView === 'schedule' ? 1 : 0,
+                },
+              ]}
+              pointerEvents={
+                activeView === 'schedule' || dragActive ? 'auto' : 'none'
+              }
+            >
             {/* ---------- week calendar ---------- */}
             <Animated.View
               style={[
@@ -2170,7 +2164,18 @@ function AppShell() {
               </View>
             )}
             </View>
-            <View style={[styles.carouselPage, { width: pageInnerWidth }]}>
+            <View
+              style={[
+                styles.carouselPage,
+                {
+                  width: pageInnerWidth,
+                  opacity: activeView === 'todos' ? 1 : 0,
+                },
+              ]}
+              pointerEvents={
+                activeView === 'todos' || dragActive ? 'auto' : 'none'
+              }
+            >
             {/* ---------- to-do board ---------- */}
             {editMode || scopedEditKey ? (
               <View style={[styles.deleteModeBar, styles.editModeBar]}>
@@ -2803,7 +2808,13 @@ const styles = StyleSheet.create({
   carouselRow: {
     flexDirection: 'row',
   },
-  carouselPage: {},
+  carouselPage: {
+    // Never let the flex row shrink a page to fit: pages must stay
+    // exactly one window wide so the resting offset lines them up
+    // edge-to-edge with no overlap.
+    flexShrink: 0,
+    flexGrow: 0,
+  },
   /* floating buttons */
   fab: {
     width: 68,
