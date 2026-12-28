@@ -295,6 +295,7 @@ export default function TodoBoard({
           anchorRect={emptyAnchor}
           onClose={() => setEmptyActionsOpen(false)}
           width={148}
+          solid
         >
           <Pressable
             onPress={handleGlobalEdit}
