@@ -947,11 +947,11 @@ function TodoRow({
       >
         {deleteMode ? (
           <View style={styles.deleteCircle}>
-            <Ionicons name="trash-outline" size={16} color={palette.danger} />
+            <Ionicons name="trash-outline" size={12} color={palette.danger} />
           </View>
         ) : editMode ? (
           <View style={styles.editCircle}>
-            <Ionicons name="pencil-outline" size={16} color={palette.text} />
+            <Ionicons name="pencil-outline" size={12} color={palette.text} />
           </View>
         ) : (
           <View
@@ -963,7 +963,7 @@ function TodoRow({
             ]}
           >
             {completed ? (
-              <Ionicons name="checkmark" size={18} color="#FFFFFF" />
+              <Ionicons name="checkmark" size={13} color="#FFFFFF" />
             ) : null}
           </View>
         )}
@@ -1245,9 +1245,9 @@ const styles = StyleSheet.create({
     opacity: 0.72,
   },
   checkbox: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1257,9 +1257,9 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   deleteCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     backgroundColor: palette.dangerSoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1267,9 +1267,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   editCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     backgroundColor: palette.surface3,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1279,8 +1279,8 @@ const styles = StyleSheet.create({
   title: {
     flex: 1,
     minWidth: 0,
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 17,
+    lineHeight: 22,
     fontWeight: '600',
     letterSpacing: 0.1,
     color: palette.text,
