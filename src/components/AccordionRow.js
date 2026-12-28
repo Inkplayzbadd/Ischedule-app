@@ -26,6 +26,7 @@ export default function AccordionRow({
   onToggle,
   chevronMode = 'side',
   accessibilityLabel,
+  flat = false,
   children,
 }) {
   const [contentHeight, setContentHeight] = useState(0);
@@ -49,7 +50,7 @@ export default function AccordionRow({
   });
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, flat && styles.cardFlat]}>
       <Pressable
         onPress={onToggle}
         accessibilityRole="button"
@@ -101,6 +102,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: palette.bgElevated,
     overflow: 'hidden',
+  },
+  // Joined into a parent card (e.g. the editor's calendar card): no
+  // own background/radius — the parent container provides the box.
+  cardFlat: {
+    borderRadius: 0,
+    backgroundColor: 'transparent',
   },
   header: {
     flexDirection: 'row',

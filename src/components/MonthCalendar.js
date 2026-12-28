@@ -29,7 +29,7 @@ const CELL_H = 48;
  * `onChange(nextValues)` receives the new sorted array. At least one
  * date is always kept selected.
  */
-export default function MonthCalendar({ values = [], onChange }) {
+export default function MonthCalendar({ values = [], onChange, bare = false }) {
   const selectedSet = useMemo(() => new Set(values), [values]);
   const firstSelected = values[0] || todayISO();
   const [cursor, setCursor] = useState(() => {
@@ -310,7 +310,7 @@ export default function MonthCalendar({ values = [], onChange }) {
   };
 
   return (
-    <View style={styles.wrap}>
+    <View style={bare ? styles.wrapBare : styles.wrap}>
       <View style={styles.header}>
         <Pressable
           onPress={() => shift(-1)}
@@ -420,6 +420,12 @@ const styles = StyleSheet.create({
   wrap: {
     borderRadius: radius.lg,
     backgroundColor: palette.bgElevated,
+    padding: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  // Embedded in a parent card (the editor's calendar+times card):
+  // keep the inner padding, drop the own background/radius.
+  wrapBare: {
     padding: spacing.md,
     paddingBottom: spacing.sm,
   },

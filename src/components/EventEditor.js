@@ -336,9 +336,11 @@ export default function EventEditor({
               decelerationRate="normal"
               showsVerticalScrollIndicator={false}
             >
-              <MonthCalendar values={dates} onChange={setDates} />
-              <View style={styles.timeAccordion}>
+              <View style={styles.calendarCard}>
+                <MonthCalendar bare values={dates} onChange={setDates} />
+                <View style={styles.cardDivider} />
                 <AccordionRow
+                  flat
                   title="Starts"
                   valueLabel={formatMinutes(sliderStart)}
                   open={openTimeSection === 'start'}
@@ -349,7 +351,9 @@ export default function EventEditor({
                     onChange={handleSliderStart}
                   />
                 </AccordionRow>
+                <View style={styles.cardDivider} />
                 <AccordionRow
+                  flat
                   title="Ends"
                   valueLabel={formatMinutes(sliderEnd)}
                   open={openTimeSection === 'end'}
@@ -625,8 +629,18 @@ const styles = StyleSheet.create({
     minHeight: 56,
     textAlignVertical: 'top',
   },
-  timeAccordion: {
-    gap: spacing.md,
+  // Calendar + Starts + Ends joined into ONE card box, separated by
+  // inset hairlines (the calendar and accordion rows render flat
+  // inside it).
+  calendarCard: {
+    borderRadius: radius.lg,
+    backgroundColor: palette.bgElevated,
+    overflow: 'hidden',
+  },
+  cardDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: palette.separator,
+    marginHorizontal: spacing.md,
   },
   summaryRow: {
     flexDirection: 'row',
