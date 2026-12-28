@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { accentGradient, palette } from '../theme';
+import { palette } from '../theme';
+import AccentGlossFill from './AccentGlossFill';
 import { setPageDragLocked } from '../utils/pageDragLock';
 import {
   addDays,
@@ -253,12 +253,9 @@ export default function WeekCalendar({
         <View style={[styles.cell, isHeld && styles.cellHeld]}>
           {isSelected ? (
             <View style={styles.cellBubbleWrap}>
-              <LinearGradient
-                colors={accentGradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 0, y: 1 }}
-                style={styles.cellBubble}
-              />
+              <View style={styles.cellBubble}>
+                <AccentGlossFill />
+              </View>
             </View>
           ) : null}
           <Text
@@ -387,7 +384,7 @@ const styles = StyleSheet.create({
   // Glossy circle around the selected day: a 40x40 gradient bubble
   // centred in the 48pt row (top 4 = (48 - 40) / 2, marginLeft -20
   // centres it horizontally), with a rim outline around the outside
-  // and gradient shading only - no white gloss spot inside.
+  // and a gloss sheen covering the whole bubble - no white spot.
   cellBubbleWrap: {
     position: 'absolute',
     top: 4,
