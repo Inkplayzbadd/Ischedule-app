@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing } from '../theme';
+import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 
 /**
  * Accordion row: a tappable header (title + optional value + chevron)
@@ -32,21 +33,14 @@ export default function AccordionRow({
   const rotateAnim = useRef(new Animated.Value(open ? 1 : 0)).current;
 
   useEffect(() => {
-    Animated.spring(heightAnim, {
-      toValue: open ? contentHeight : 0,
-      speed: 20,
-      bounciness: 7,
+    animateExpand(heightAnim, open ? contentHeight : 0, {
+      spring: EXPAND_LAYOUT_SPRING,
       useNativeDriver: false,
     }).start();
   }, [open, contentHeight, heightAnim]);
 
   useEffect(() => {
-    Animated.spring(rotateAnim, {
-      toValue: open ? 1 : 0,
-      speed: 20,
-      bounciness: 7,
-      useNativeDriver: true,
-    }).start();
+    animateExpand(rotateAnim, open ? 1 : 0).start();
   }, [open, rotateAnim]);
 
   const chevronRotate = rotateAnim.interpolate({

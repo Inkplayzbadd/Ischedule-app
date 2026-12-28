@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Dimensions,
-  Easing,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -30,6 +29,7 @@ import MonthCalendar from './MonthCalendar';
 import { TimeWheelFields } from './TimeWheel';
 import AccordionRow from './AccordionRow';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
+import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 
 const DEFAULT_QUICK_TIMES = [
   { label: 'Morning', start: 9 * 60, end: 10 * 60 },
@@ -57,15 +57,15 @@ export default function EventEditor({
   // it starts a full window-height below its resting spot (completely
   // off-screen) and rises into place while gently scaling up from the
   // bottom edge, so it visibly grows out of the bottom of the screen.
+  // Driven by the shared expand spring (layout flavour, since the
+  // rise spans a full window height) - the same motion family as
+  // the Schedule + FAB press that opens this sheet.
   const rise = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!visible) return undefined;
     rise.setValue(0);
-    const animation = Animated.timing(rise, {
-      toValue: 1,
-      duration: 380,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
+    const animation = animateExpand(rise, 1, {
+      spring: EXPAND_LAYOUT_SPRING,
     });
     animation.start();
     return () => animation.stop();

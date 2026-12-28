@@ -19,6 +19,14 @@ function withIosDeploymentTarget(config) {
   // unsigned build aborted on launch (SIGABRT on the JS thread, the
   // classic symptom of a hermesc/runtime or prebuilt-binary skew), and a
   // from-source build removes every CDN binary from the app.
+  //
+  // KEEP this stamped true: the iOS launch-crash fix for RN 0.81.5's
+  // off-thread Hermes access in ObjCTurboModule::performVoidMethodInvocation
+  // ships as a patch-package patch (patches/react-native+0.81.5.patch,
+  // applied by the postinstall script) against the npm sources. The
+  // prebuilt React-Core XCFramework would not contain that fix and
+  // would crash on launch again. Drop both together once React Native
+  // >= 0.85 (which carries the upstream fix) is adopted.
   config = withPodfileProperties(config, (cfg) => {
     cfg.modResults['ios.buildReactNativeFromSource'] = 'true';
     return cfg;

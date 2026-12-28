@@ -5,6 +5,7 @@ import { BlurView } from 'expo-blur';
 import { colorFor, palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import AccentGlossFill from './AccentGlossFill';
+import { animateExpand } from '../utils/motion';
 import {
   clearTodoDragTarget,
   endTodoDrag,
@@ -52,12 +53,7 @@ export default function TodoCard({
   const gearRef = useRef(null);
   const gearAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(gearAnim, {
-      toValue: actionsOpen ? 1 : 0,
-      duration: 200,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    animateExpand(gearAnim, actionsOpen ? 1 : 0).start();
   }, [actionsOpen, gearAnim]);
 
   const toggleActions = () => {
@@ -91,12 +87,7 @@ export default function TodoCard({
   useEffect(() => {
     if (!renameOpen) return;
     renameAnim.setValue(0);
-    Animated.timing(renameAnim, {
-      toValue: 1,
-      duration: 260,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    animateExpand(renameAnim, 1).start();
   }, [renameOpen, renameAnim]);
 
   const openRename = () => {

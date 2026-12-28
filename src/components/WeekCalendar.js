@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { palette } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import { setPageDragLocked } from '../utils/pageDragLock';
+import { animateExpand } from '../utils/motion';
 import {
   getTodoDragSession,
   setTodoDragHoverDate,
@@ -50,10 +51,7 @@ export default function WeekCalendar({
   const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
   useEffect(() => {
-    Animated.spring(progress, {
-      toValue: expanded ? 1 : 0,
-      speed: 20,
-      bounciness: 7,
+    animateExpand(progress, expanded ? 1 : 0, {
       useNativeDriver: false,
     }).start();
   }, [expanded, progress]);

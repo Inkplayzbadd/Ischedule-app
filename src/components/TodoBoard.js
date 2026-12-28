@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import TodoCard from './TodoCard';
 import AnchoredPopover from './AnchoredPopover';
+import { animateExpand } from '../utils/motion';
 
 /**
  * Groups todos by category while preserving first-appearance order.
@@ -147,12 +148,7 @@ export default function TodoBoard({
   const [emptyAnchor, setEmptyAnchor] = useState(null);
   const emptyGearAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(emptyGearAnim, {
-      toValue: emptyActionsOpen ? 1 : 0,
-      duration: 200,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    animateExpand(emptyGearAnim, emptyActionsOpen ? 1 : 0).start();
   }, [emptyActionsOpen, emptyGearAnim]);
 
   const toggleEmptyActions = () => {

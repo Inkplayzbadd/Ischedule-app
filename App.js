@@ -39,6 +39,11 @@ import {
   toISODate,
   todayISO,
 } from './src/utils/date';
+import {
+  FAB_PRESS_IN_SPRING,
+  animateExpand,
+  animatePressRelease,
+} from './src/utils/motion';
 import { useEvents } from './src/hooks/useEvents';
 import { useTodos } from './src/hooks/useTodos';
 import { describeError } from './src/data/eventsRepository';
@@ -59,6 +64,8 @@ import TodoEditor from './src/components/TodoEditor';
 import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
+import AnchoredPopover from './src/components/AnchoredPopover';
+import RestoreSourcePopover from './src/components/RestoreSourcePopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
 import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
@@ -148,7 +155,6 @@ function AppShell() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
-  const [restorePopoverRequest, setRestorePopoverRequest] = useState(0);
   const [startView, setStartView] = useState('schedule');
   const [startupViewLoaded, setStartupViewLoaded] = useState(false);
   const [settingsOrigin, setSettingsOrigin] = useState(null);
@@ -163,11 +169,11 @@ function AppShell() {
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
-  const [menuMounted, setMenuMounted] = useState(false);
-  const [menuHeight, setMenuHeight] = useState(0);
+  const [menuAnchor, setMenuAnchor] = useState(null);
+  const [menuRestoreAnchor, setMenuRestoreAnchor] = useState(null);
+  const [menuRestoreOpen, setMenuRestoreOpen] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
-  const menuAnim = useRef(new Animated.Value(0)).current;
-  const menuAnimTargetRef = useRef(0);
+  const menuButtonRef = useRef(null);
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [scopedEditKey, setScopedEditKey] = useState(null);
@@ -181,8 +187,9 @@ function AppShell() {
   const dragX = useRef(new Animated.Value(0)).current;
   // Blue + FAB press feel: scale springs down to 0.92 on press
   // (low-damping spring), overshoots to 1.05 on release, then
-  // settles at 1.0; the shadow grows while pressed. Applied to the
-  // + button only for now so it can be tested there first.
+  // settles at 1.0; the shadow grows while pressed. These presets
+  // live in src/utils/motion.js and now drive every expand
+  // animation in the app, so the whole UI grows with this feel.
   const fabScaleAnim = useRef(new Animated.Value(1)).current;
   const fabShadowAnim = useRef(new Animated.Value(0)).current;
   const fabShadowOpacity = fabShadowAnim.interpolate({
@@ -201,9 +208,7 @@ function AppShell() {
     fabScaleAnim.stopAnimation();
     Animated.spring(fabScaleAnim, {
       toValue: 0.92,
-      stiffness: 420,
-      damping: 13,
-      mass: 0.8,
+      ...FAB_PRESS_IN_SPRING,
       useNativeDriver: true,
     }).start();
     Animated.timing(fabShadowAnim, {
@@ -214,22 +219,7 @@ function AppShell() {
   }, [fabScaleAnim, fabShadowAnim]);
   const handleFabPressOut = useCallback(() => {
     fabScaleAnim.stopAnimation();
-    Animated.sequence([
-      Animated.spring(fabScaleAnim, {
-        toValue: 1.05,
-        stiffness: 320,
-        damping: 11,
-        mass: 0.9,
-        useNativeDriver: true,
-      }),
-      Animated.spring(fabScaleAnim, {
-        toValue: 1,
-        stiffness: 300,
-        damping: 16,
-        mass: 1,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    animatePressRelease(fabScaleAnim).start();
     Animated.timing(fabShadowAnim, {
       toValue: 0,
       duration: 260,
@@ -291,6 +281,7 @@ function AppShell() {
   const quickAddOpenRef = useRef(false);
   const newCategoryOpenRef = useRef(false);
   const settingsRowRef = useRef(null);
+  const menuRestoreRowRef = useRef(null);
   eventEditorOpenRef.current = eventEditorOpen;
   todoEditorOpenRef.current = todoEditorOpen;
   quickAddOpenRef.current = quickAddOpen;
@@ -454,34 +445,50 @@ function AppShell() {
     [activeView, activateTodos],
   );
 
-  const animateMenu = (to) => {
-    menuAnimTargetRef.current = to;
-    Animated.timing(menuAnim, {
-      toValue: to,
-      duration: 260,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start(({ finished }) => {
-      if (finished && to === 0) setMenuMounted(false);
-    });
-  };
-
+  // The hamburger menu is a compact popover anchored to the button
+  // (same treatment as Restore Data): measure the button, then let
+  // AnchoredPopover scale/fade it in from that spot.
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
-    animateMenu(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menuAnim]);
+  }, []);
+
+  // Restore Data row in the hamburger popover: cascade into the same
+  // source popover Main Settings uses, anchored to this row.
+  const handlePressRestoreMenuRow = useCallback(() => {
+    const openRestore = (rect) => {
+      setMenuRestoreAnchor(rect);
+      closeMenu();
+      setMenuRestoreOpen(true);
+    };
+    const node = menuRestoreRowRef.current;
+    if (node?.measureInWindow) {
+      node.measureInWindow((x, y, width, height) => openRestore({ x, y, width, height }));
+    } else {
+      openRestore({ x: 22, y: 120, width: 208, height: 36 });
+    }
+  }, [closeMenu]);
 
   const toggleMenu = useCallback(() => {
     if (menuOpen) {
-      closeMenu();
-    } else {
-      setMenuOpen(true);
-      setMenuMounted(true);
-      if (menuHeight > 0) animateMenu(1);
+      setMenuOpen(false);
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menuOpen, menuHeight, closeMenu, menuAnim]);
+    const node = menuButtonRef.current;
+    if (node?.measureInWindow) {
+      node.measureInWindow((x, y, width, height) => {
+        setMenuAnchor({ x, y, width, height });
+        setMenuOpen(true);
+      });
+    } else {
+      setMenuAnchor({
+        x: spacing.md,
+        y: insets.top + spacing.md,
+        width: 44,
+        height: 44,
+      });
+      setMenuOpen(true);
+    }
+  }, [menuOpen, insets.top]);
 
   const toggleSearch = useCallback(() => {
     if (searchOpen) {
@@ -498,12 +505,7 @@ function AppShell() {
     } else {
       setSearchOpen(true);
       setSearchMounted(true);
-      Animated.timing(searchAnim, {
-        toValue: 1,
-        duration: 300,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }).start();
+      animateExpand(searchAnim, 1, { useNativeDriver: false }).start();
     }
   }, [searchOpen, searchAnim]);
 
@@ -1280,11 +1282,12 @@ function AppShell() {
     [showToast],
   );
 
-  // Failed extraction -> close the sheet and reopen the source popover.
+  // Failed extraction -> close the sheet and reopen the source
+  // popover at the hamburger Restore row's last anchor.
   const handleRetryRestoreSource = useCallback(() => {
     setRestoreOpen(false);
-    setRestorePopoverRequest((n) => n + 1);
-  }, []);
+    if (menuRestoreAnchor) setMenuRestoreOpen(true);
+  }, [menuRestoreAnchor]);
 
   const handleSaveRestoreData = useCallback(
     async (categories) => {
@@ -1660,7 +1663,6 @@ function AppShell() {
   const selectedDate = fromISODate(selectedISO);
   const monthLabel = `${MONTHS_SHORT[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
   const contentWidth = Math.min(width, 640);
-  const contentLeftInset = (width - contentWidth) / 2 + spacing.lg;
   const fabInset = Math.max(
     spacing.xl,
     (width - contentWidth) / 2 + spacing.xl,
@@ -1706,10 +1708,11 @@ function AppShell() {
         <View style={styles.headerRow}>
           <View style={styles.headerSideLeft}>
             <Pressable
+              ref={menuButtonRef}
               onPress={toggleMenu}
               accessibilityRole="button"
               accessibilityLabel="Menu"
-              accessibilityState={{ selected: menuOpen }}
+              accessibilityState={{ expanded: menuOpen }}
               hitSlop={8}
               style={({ pressed }) => [
                 styles.hamburgerButton,
@@ -2007,84 +2010,65 @@ function AppShell() {
         </Animated.View>
       </ScrollView>
 
-      {menuMounted ? (
+      <AnchoredPopover
+        open={menuOpen}
+        anchorRect={menuAnchor}
+        onClose={closeMenu}
+        width={208}
+        borderRadius={10}
+        contentStyle={styles.menuPopContent}
+        solid
+        arrowOffset={16}
+      >
         <Pressable
-          style={styles.menuBackdrop}
-          onPress={closeMenu}
+          ref={settingsRowRef}
+          onPress={() => {
+            const openSettings = () => {
+              closeMenu();
+              setSettingsOpen(true);
+            };
+            if (settingsRowRef.current?.measureInWindow) {
+              settingsRowRef.current.measureInWindow(
+                (x, y, width, height) => {
+                  setSettingsOrigin({ x, y, width, height });
+                  openSettings();
+                },
+              );
+            } else {
+              openSettings();
+            }
+          }}
           accessibilityRole="button"
-          accessibilityLabel="Close menu"
-        />
-      ) : null}
-
-      {menuMounted ? (
-        <Animated.View
-          style={[
-            styles.menuOverlay,
-            styles.menuExpand,
-            {
-              top: insets.top + spacing.md + 44 + spacing.sm,
-              left: contentLeftInset,
-              height: menuAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, menuHeight],
-              }),
-              opacity: menuAnim.interpolate({
-                inputRange: [0, 0.5, 1],
-                outputRange: [0, 1, 1],
-              }),
-            },
+          accessibilityLabel="Settings"
+          style={({ pressed }) => [
+            styles.menuRow,
+            pressed && styles.menuRowPressed,
           ]}
         >
-          <View
-            style={styles.menuCardWrap}
-            onLayout={(event) => {
-              const h = event.nativeEvent.layout.height;
-              if (Math.abs(h - menuHeight) > 0.5) {
-                setMenuHeight(h);
-                if (menuOpen && menuAnimTargetRef.current !== 1) {
-                  animateMenu(1);
-                }
-              }
-            }}
-          >
-            <View style={styles.menuCard}>
-              <BlurView intensity={50} tint="dark" style={styles.menuBlur} pointerEvents="none" />
-              <Pressable
-                ref={settingsRowRef}
-                onPress={() => {
-                  const openSettings = () => {
-                    closeMenu();
-                    setSettingsOpen(true);
-                  };
-                  if (settingsRowRef.current?.measureInWindow) {
-                    settingsRowRef.current.measureInWindow(
-                      (x, y, width, height) => {
-                        setSettingsOrigin({ x, y, width, height });
-                        openSettings();
-                      },
-                    );
-                  } else {
-                    openSettings();
-                  }
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Settings"
-                style={({ pressed }) => [
-                  styles.menuRow,
-                  pressed && styles.menuRowPressed,
-                ]}
-              >
-                <Ionicons
-                  name="settings-outline"
-                  size={24}
-                  color={palette.textDim}
-                />
-                <Text style={styles.menuRowText}>Settings</Text>
-              </Pressable>
-            </View>
-          </View>
-        </Animated.View>
-      ) : null}
+          <Ionicons name="settings-outline" size={20} color={palette.text} />
+          <Text style={styles.menuRowText}>Settings</Text>
+        </Pressable>
+        <Pressable
+          ref={menuRestoreRowRef}
+          onPress={handlePressRestoreMenuRow}
+          accessibilityRole="button"
+          accessibilityLabel="Restore Data"
+          style={({ pressed }) => [
+            styles.menuRow,
+            pressed && styles.menuRowPressed,
+          ]}
+        >
+          <Ionicons name="images-outline" size={20} color={palette.text} />
+          <Text style={styles.menuRowText}>Restore Data</Text>
+        </Pressable>
+      </AnchoredPopover>
+
+      <RestoreSourcePopover
+        open={menuRestoreOpen}
+        anchorRect={menuRestoreAnchor}
+        onClose={() => setMenuRestoreOpen(false)}
+        onSelect={handleRestoreSource}
+      />
 
       {/* ---------- floating buttons ---------- */}
       {activeView === 'todos' ? (
@@ -2198,8 +2182,6 @@ function AppShell() {
         startView={startView}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
-        onRestoreSource={handleRestoreSource}
-        restorePopoverRequest={restorePopoverRequest}
       />
 
       <RestoreDataSheet
@@ -2310,48 +2292,18 @@ const styles = StyleSheet.create({
   bareIconButtonPressed: {
     opacity: 0.65,
   },
-  menuBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 20,
-  },
-  menuOverlay: {
-    position: 'absolute',
-    zIndex: 30,
-  },
-  menuCard: {
-    borderRadius: 10,
-    padding: spacing.sm,
-    overflow: 'hidden',
-  },
-  menuBlur: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.separator,
-    overflow: 'hidden',
-    backgroundColor: palette.materialStrong,
-  },
-  menuExpand: {
-    overflow: 'hidden',
-  },
-  menuCardWrap: {
-    alignSelf: 'flex-start',
+  menuPopContent: {
+    paddingVertical: spacing.xs,
+    paddingHorizontal: 0,
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 52,
+    gap: spacing.sm,
+    minHeight: 36,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 10,
+    borderRadius: 8,
   },
   menuRowPressed: {
     backgroundColor: palette.glassStrong,
@@ -2360,8 +2312,8 @@ const styles = StyleSheet.create({
     opacity: 0.42,
   },
   menuRowText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '500',
     color: palette.text,
   },
   searchOverlay: {
