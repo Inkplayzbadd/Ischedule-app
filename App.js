@@ -1178,6 +1178,57 @@ function AppShell() {
     [showToast],
   );
 
+  // Rename a category from edit mode (pencil beside its name): every
+  // assignment in it adopts the new name, and the saved-category entry
+  // (key derived from the name), the saved row order, and any scoped
+  // edit/delete key follow it. Returns true on success, or an error
+  // string for the rename panel to show.
+  const handleRenameCategory = useCallback(
+    async (group, rawName) => {
+      const category = String(rawName || '').replace(/\s+/g, ' ').trim();
+      if (!category) return 'Give the category a name first.';
+      if (!group?.key) return 'Category not found.';
+      const oldKey = group.key;
+      const newKey = categoryKey(category);
+      if (
+        newKey !== oldKey &&
+        savedCategories.some((item) => item.key === newKey)
+      ) {
+        return 'That category already exists.';
+      }
+      if (newKey === oldKey && category === group.category) return true;
+      try {
+        for (const todo of group.items || []) {
+          await editTodo(todo, { ...todo, category });
+        }
+      } catch (error) {
+        showToast(describeTodoError(error));
+        return 'Could not rename the category.';
+      }
+      setSavedCategories((prev) => {
+        if (prev.some((item) => item.key === oldKey)) {
+          return prev.map((item) =>
+            item.key === oldKey ? { ...item, key: newKey, category } : item,
+          );
+        }
+        return [
+          ...prev,
+          { key: newKey, category, colorKey: group.colorKey || DEFAULT_TODO_COLOR },
+        ];
+      });
+      setTodoOrder((prev) => {
+        if (!(oldKey in prev)) return prev;
+        const { [oldKey]: order, ...rest } = prev;
+        return { ...rest, [newKey]: order };
+      });
+      setScopedEditKey((prev) => (prev === oldKey ? newKey : prev));
+      setScopedDeleteKey((prev) => (prev === oldKey ? newKey : prev));
+      showToast('Category renamed');
+      return true;
+    },
+    [editTodo, savedCategories, showToast],
+  );
+
   const handleSelectStartView = useCallback((view) => {
     const pref = view === 'todos' ? 'todos' : 'schedule';
     setStartView(pref);
@@ -1749,6 +1800,7 @@ function AppShell() {
                 onMoveTodoToCategory={handleMoveTodoToCategory}
                 onDelete={handleDeleteTodo}
                 onDeleteCategory={handleDeleteEmptyCategory}
+                onRenameCategory={handleRenameCategory}
                 onAdd={openCreateTodo}
               />
             )}

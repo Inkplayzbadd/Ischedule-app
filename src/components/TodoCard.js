@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { colorFor, palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
+import AccentGlossFill from './AccentGlossFill';
 import {
   clearTodoDragTarget,
   endTodoDrag,
@@ -29,6 +31,7 @@ export default function TodoCard({
   onEnterDeleteMode,
   onDelete,
   onDeleteCategory,
+  onRenameCategory,
   onAdd,
   onReorderTodos,
   onMoveTodoToCategory,
@@ -69,6 +72,67 @@ export default function TodoCard({
       });
     } else {
       setActionsOpen(true);
+    }
+  };
+
+  // Edit-mode category rename: the pencil beside the category name
+  // opens a small centred panel that expands out of the pencil
+  // button (anchored via measureInWindow - the carousel transform
+  // makes plain measure() land in the wrong place).
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [renameError, setRenameError] = useState('');
+  const [pencilAnchor, setPencilAnchor] = useState(null);
+  const pencilRef = useRef(null);
+  const renameAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!renameOpen) return;
+    renameAnim.setValue(0);
+    Animated.timing(renameAnim, {
+      toValue: 1,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [renameOpen, renameAnim]);
+
+  const openRename = () => {
+    setRenameDraft(group.category);
+    setRenameError('');
+    const node = pencilRef.current;
+    if (node) {
+      node.measureInWindow((px, py, w, h) => {
+        setPencilAnchor({ x: px, y: py, width: w, height: h });
+        setRenameOpen(true);
+      });
+    } else {
+      setRenameOpen(true);
+    }
+  };
+
+  const closeRename = () => setRenameOpen(false);
+
+  const trimmedRename = renameDraft.replace(/\s+/g, ' ').trim();
+  const canSaveRename =
+    trimmedRename.length > 0 && trimmedRename !== group.category;
+
+  const handleSaveRename = async () => {
+    if (!trimmedRename) {
+      setRenameError('Give the category a name first.');
+      return;
+    }
+    if (trimmedRename === group.category) {
+      setRenameOpen(false);
+      return;
+    }
+    if (!onRenameCategory) return;
+    const result = await onRenameCategory(group, trimmedRename);
+    if (result === true) {
+      setRenameOpen(false);
+    } else if (typeof result === 'string') {
+      setRenameError(result);
     }
   };
 
@@ -383,7 +447,29 @@ export default function TodoCard({
     sessionNow.fromKey !== group.key &&
     sessionNow.targetKey === group.key;
 
+  // The rename panel expands out of the pencil button: it starts
+  // small, sitting on the pencil, and grows/moves to screen centre.
+  const pencilCenterX = pencilAnchor
+    ? pencilAnchor.x + pencilAnchor.width / 2
+    : screenWidth / 2;
+  const pencilCenterY = pencilAnchor
+    ? pencilAnchor.y + pencilAnchor.height / 2
+    : screenHeight / 2;
+  const renameTranslateX = renameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [pencilCenterX - screenWidth / 2, 0],
+  });
+  const renameTranslateY = renameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [pencilCenterY - screenHeight / 2, 0],
+  });
+  const renameScale = renameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.35, 1],
+  });
+
   return (
+    <>
     <View
       ref={cardRef}
       style={[styles.card, cardWidth > 0 && { minHeight: cardWidth }]}
@@ -401,6 +487,25 @@ export default function TodoCard({
           <Text style={styles.category} numberOfLines={1}>
             {group.category}
           </Text>
+          {editMode ? (
+            <Pressable
+              ref={pencilRef}
+              onPress={openRename}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Rename ${group.category} category`}
+              style={({ pressed }) => [
+                styles.renameButton,
+                pressed && styles.renameButtonPressed,
+              ]}
+            >
+              <Ionicons
+                name="pencil-outline"
+                size={15}
+                color={palette.accentText}
+              />
+            </Pressable>
+          ) : null}
         </View>
 
         {!deleteMode ? (
@@ -550,7 +655,99 @@ export default function TodoCard({
           <Ionicons name="trash-outline" size={24} color={palette.danger} />
         </Pressable>
       ) : null}
-    </View>
+      </View>
+
+      <Modal
+        visible={renameOpen}
+        transparent
+        animationType="none"
+        onRequestClose={closeRename}
+      >
+        <Pressable
+          style={styles.renameBackdrop}
+          onPress={closeRename}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel renaming category"
+        >
+          <BlurView
+            intensity={55}
+            tint="dark"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+          <View style={styles.renameCenter} pointerEvents="box-none">
+            <Pressable
+              onPress={() => {}}
+              accessibilityRole="button"
+              accessibilityLabel={`Rename ${group.category}`}
+              style={styles.renamePanelWrap}
+            >
+              <Animated.View
+                style={[
+                  styles.renamePanel,
+                  {
+                    opacity: renameAnim,
+                    transform: [
+                      { translateX: renameTranslateX },
+                      { translateY: renameTranslateY },
+                      { scale: renameScale },
+                    ],
+                  },
+                ]}
+              >
+                <Text style={styles.renameTitle} numberOfLines={1}>
+                  {`Edit mode - ${group.category}`}
+                </Text>
+                <TextInput
+                  style={styles.renameInput}
+                  value={renameDraft}
+                  onChangeText={(text) => {
+                    setRenameDraft(text);
+                    if (renameError) setRenameError('');
+                  }}
+                  placeholder={group.category}
+                  placeholderTextColor={palette.textFaint}
+                  autoFocus
+                  selectTextOnFocus
+                  returnKeyType="done"
+                  onSubmitEditing={handleSaveRename}
+                  accessibilityLabel="Category name"
+                />
+                {renameError ? (
+                  <Text style={styles.renameError}>{renameError}</Text>
+                ) : null}
+                <View style={styles.renameActions}>
+                  <Pressable
+                    onPress={closeRename}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel rename"
+                    style={({ pressed }) => [
+                      styles.renameCancel,
+                      pressed && styles.renameCancelPressed,
+                    ]}
+                  >
+                    <Text style={styles.renameCancelText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleSaveRename}
+                    accessibilityRole="button"
+                    accessibilityLabel="Save category name"
+                    style={({ pressed }) => [
+                      styles.renameSave,
+                      !canSaveRename && styles.renameSaveDisabled,
+                      pressed && styles.renameSavePressed,
+                    ]}
+                  >
+                    <AccentGlossFill />
+                    <Text style={styles.renameSaveText}>Save</Text>
+                  </Pressable>
+                </View>
+              </Animated.View>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
+    </>
   );
 }
 
@@ -868,6 +1065,102 @@ const styles = StyleSheet.create({
   },
   actionTextDanger: {
     color: palette.danger,
+  },
+  renameButton: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  renameButtonPressed: {
+    backgroundColor: palette.glass,
+  },
+  renameBackdrop: {
+    flex: 1,
+  },
+  renameCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+  },
+  renamePanelWrap: {
+    width: '100%',
+    maxWidth: 320,
+  },
+  renamePanel: {
+    backgroundColor: palette.materialStrong,
+    borderWidth: 1,
+    borderColor: palette.separator,
+    borderRadius: 16,
+    padding: spacing.lg,
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  renameTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: palette.text,
+    marginBottom: spacing.md,
+  },
+  renameInput: {
+    backgroundColor: palette.surface3,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
+    fontSize: 16,
+    color: palette.text,
+  },
+  renameError: {
+    fontSize: 13,
+    color: palette.danger,
+    marginTop: spacing.sm,
+  },
+  renameActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  renameCancel: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+  },
+  renameCancelPressed: {
+    backgroundColor: palette.surface3,
+  },
+  renameCancelText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: palette.textDim,
+  },
+  renameSave: {
+    minHeight: 40,
+    minWidth: 84,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+  },
+  renameSaveDisabled: {
+    opacity: 0.45,
+  },
+  renameSavePressed: {
+    opacity: 0.85,
+  },
+  renameSaveText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: palette.onAccent,
   },
   items: {
     gap: 2,
