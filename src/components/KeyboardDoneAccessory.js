@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   InputAccessoryView,
   Keyboard,
@@ -6,26 +6,126 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { palette } from '../theme';
+import {
+  applyAccessoryText,
+  getAccessoryText,
+  setAccessoryEditing,
+  subscribeAccessory,
+} from '../utils/keyboardAccessoryStore';
 
 /**
- * iOS-only keyboard accessory: a slim bar pinned to the top of the
- * keyboard with a plain dark-blue "Done" text button at the right
- * (dismisses the keyboard). Rendering this accessory at all replaces
- * iOS's predictive-suggestion strip — the spread-out words above the
- * keys — so the keyboard reads like a normal one while typing.
- * Every TextInput opts in via inputAccessoryViewID. Renders nothing
- * on Android/web.
+ * iOS-only keyboard accessory bar pinned to the top of the keyboard.
+ * Rendering this accessory at all replaces iOS's predictive-
+ * suggestion strip — the spread-out words above the keys — so the
+ * keyboard reads like a normal one while typing.
+ *
+ * The bar carries a live mirror of the focused field: its input
+ * shows the field's text, typing in either place updates the other
+ * in real time (see keyboardAccessoryStore), and Paste / Copy / Cut
+ * operate on that shared text. Every TextInput opts in via
+ * inputAccessoryViewID. Renders nothing on Android/web (InputAccessoryView
+ * is iOS-only in React Native).
  */
 export const KEYBOARD_DONE_ACCESSORY_ID = 'ischedule-keyboard-done';
 
 export default function KeyboardDoneAccessory() {
+  const [snapshot, setSnapshot] = useState({
+    text: getAccessoryText(),
+    maxLength: undefined,
+  });
+  const selectionRef = useRef({ start: 0, end: 0 });
+
+  useEffect(() => subscribeAccessory(setSnapshot), []);
+
   if (Platform.OS !== 'ios' || !InputAccessoryView) return null;
+
+  const { text, maxLength } = snapshot;
+
+  const handlePaste = async () => {
+    let clip = '';
+    try {
+      clip = await Clipboard.getStringAsync();
+    } catch (e) {
+      clip = '';
+    }
+    if (!clip) return;
+    const { start, end } = selectionRef.current;
+    const next =
+      text.slice(0, start) + clip + text.slice(end);
+    selectionRef.current = {
+      start: start + clip.length,
+      end: start + clip.length,
+    };
+    applyAccessoryText(next);
+  };
+
+  const handleCopy = async () => {
+    if (!text) return;
+    try {
+      await Clipboard.setStringAsync(text);
+    } catch (e) {
+      // Clipboard unavailable - nothing to copy to.
+    }
+  };
+
+  const handleCut = async () => {
+    await handleCopy();
+    selectionRef.current = { start: 0, end: 0 };
+    applyAccessoryText('');
+  };
+
   return (
     <InputAccessoryView nativeID={KEYBOARD_DONE_ACCESSORY_ID}>
       <View style={styles.bar}>
+        <TextInput
+          inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+          value={text}
+          onChangeText={applyAccessoryText}
+          onSelectionChange={(event) => {
+            selectionRef.current = event.nativeEvent.selection;
+          }}
+          onFocus={() => setAccessoryEditing(true)}
+          onBlur={() => setAccessoryEditing(false)}
+          placeholder="Edit text"
+          placeholderTextColor={palette.textFaint}
+          style={styles.mirrorInput}
+          maxLength={maxLength}
+          autoCorrect={false}
+          autoCapitalize="none"
+          spellCheck={false}
+          returnKeyType="done"
+          onSubmitEditing={() => Keyboard.dismiss()}
+          accessibilityLabel="Edit focused text"
+        />
+        <Pressable
+          hitSlop={8}
+          onPress={handlePaste}
+          accessibilityRole="button"
+          accessibilityLabel="Paste"
+        >
+          <Text style={styles.action}>Paste</Text>
+        </Pressable>
+        <Pressable
+          hitSlop={8}
+          onPress={handleCopy}
+          accessibilityRole="button"
+          accessibilityLabel="Copy"
+        >
+          <Text style={styles.action}>Copy</Text>
+        </Pressable>
+        <Pressable
+          hitSlop={8}
+          onPress={handleCut}
+          accessibilityRole="button"
+          accessibilityLabel="Cut"
+        >
+          <Text style={styles.action}>Cut</Text>
+        </Pressable>
         <Pressable
           hitSlop={10}
           onPress={() => Keyboard.dismiss()}
@@ -42,17 +142,34 @@ export default function KeyboardDoneAccessory() {
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     backgroundColor: '#1C1C1E',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.separator,
+  },
+  mirrorInput: {
+    flex: 1,
+    minWidth: 0,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: '#000000',
+    paddingHorizontal: 10,
+    fontSize: 15,
+    color: palette.text,
+  },
+  action: {
+    color: palette.text,
+    fontSize: 14,
+    fontWeight: '600',
+    paddingHorizontal: 6,
   },
   done: {
     color: palette.accent,
     fontSize: 17,
     fontWeight: '600',
+    paddingHorizontal: 4,
   },
 });

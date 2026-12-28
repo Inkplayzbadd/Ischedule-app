@@ -10,6 +10,11 @@ import AccentGlossFill from './AccentGlossFill';
 import { animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
+import {
   clearTodoDragTarget,
   endTodoDrag,
   getTodoDragSession,
@@ -761,7 +766,18 @@ export default function TodoCard({
                   onChangeText={(text) => {
                     setRenameDraft(text);
                     if (renameError) setRenameError('');
+                    syncAccessoryFromField(text);
                   }}
+                  onFocus={() =>
+                    focusAccessoryTarget(
+                      (text) => {
+                        setRenameDraft(text);
+                        setRenameError('');
+                      },
+                      renameDraft,
+                    )
+                  }
+                  onBlur={blurAccessoryTarget}
                   placeholder={group.category}
                   placeholderTextColor={palette.textFaint}
                   autoFocus

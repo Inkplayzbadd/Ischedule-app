@@ -13,6 +13,11 @@ import {
   View,
 } from 'react-native';
 import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -360,7 +365,19 @@ export default function EventEditor({
                   onChangeText={(text) => {
                     setTitle(text);
                     if (error) setError('');
+                    syncAccessoryFromField(text);
                   }}
+                  onFocus={() =>
+                    focusAccessoryTarget(
+                      (text) => {
+                        setTitle(text);
+                        setError('');
+                      },
+                      title,
+                      80,
+                    )
+                  }
+                  onBlur={blurAccessoryTarget}
                   style={styles.fieldInput}
                   accessibilityLabel="Title"
                   returnKeyType="next"
@@ -434,7 +451,12 @@ export default function EventEditor({
                 <Text style={styles.fieldLabel}>Description (optional)</Text>
                 <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={notes}
-                  onChangeText={setNotes}
+                  onChangeText={(text) => {
+                    setNotes(text);
+                    syncAccessoryFromField(text);
+                  }}
+                  onFocus={() => focusAccessoryTarget(setNotes, notes, 200)}
+                  onBlur={blurAccessoryTarget}
                   style={[styles.fieldInput, styles.notesInput]}
                   accessibilityLabel="Description (optional)"
                   multiline

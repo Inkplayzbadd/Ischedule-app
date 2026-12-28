@@ -13,6 +13,11 @@ import {
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
@@ -203,7 +208,19 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                 onChangeText={(text) => {
                   setName(text);
                   if (error) setError('');
+                  syncAccessoryFromField(text);
                 }}
+                onFocus={() =>
+                  focusAccessoryTarget(
+                    (text) => {
+                      setName(text);
+                      setError('');
+                    },
+                    name,
+                    40,
+                  )
+                }
+                onBlur={blurAccessoryTarget}
                 placeholder="New category"
                 placeholderTextColor={palette.textFaint}
                 style={styles.input}

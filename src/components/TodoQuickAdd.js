@@ -13,6 +13,11 @@ import {
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
@@ -173,7 +178,12 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
             <View style={styles.inputRow}>
               <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={title}
-                onChangeText={setTitle}
+                onChangeText={(text) => {
+                  setTitle(text);
+                  syncAccessoryFromField(text);
+                }}
+                onFocus={() => focusAccessoryTarget(setTitle, title, 120)}
+                onBlur={blurAccessoryTarget}
                 placeholder="New assignment"
                 placeholderTextColor={palette.textFaint}
                 style={styles.input}

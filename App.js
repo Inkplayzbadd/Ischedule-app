@@ -59,6 +59,11 @@ import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked } from './src/utils/pageDragLock';
 import useInstantPress from './src/utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from './src/utils/keyboardAccessoryStore';
 import WeekCalendar from './src/components/WeekCalendar';
 import MonthLabel from './src/components/MonthLabel';
 import EventCard from './src/components/EventCard';
@@ -2321,7 +2326,14 @@ function AppShell() {
                 <Ionicons name="search-outline" size={18} color={palette.textFaint} />
                 <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={searchQuery}
-                  onChangeText={setSearchQuery}
+                  onChangeText={(text) => {
+                    setSearchQuery(text);
+                    syncAccessoryFromField(text);
+                  }}
+                  onFocus={() =>
+                    focusAccessoryTarget(setSearchQuery, searchQuery)
+                  }
+                  onBlur={blurAccessoryTarget}
                   placeholder={activeView === 'schedule' ? 'Search events' : 'Search tasks'}
                   placeholderTextColor={palette.textFaint}
                   style={styles.searchInput}

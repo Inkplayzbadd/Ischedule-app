@@ -13,6 +13,11 @@ import {
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
@@ -166,7 +171,19 @@ export default function TodoEditor({
                 onChangeText={(text) => {
                   setTitle(text);
                   if (error) setError('');
+                  syncAccessoryFromField(text);
                 }}
+                onFocus={() =>
+                  focusAccessoryTarget(
+                    (text) => {
+                      setTitle(text);
+                      setError('');
+                    },
+                    title,
+                    120,
+                  )
+                }
+                onBlur={blurAccessoryTarget}
                 style={[styles.input, error ? styles.inputError : null]}
                 returnKeyType="done"
                 onSubmitEditing={handleSave}
@@ -177,7 +194,14 @@ export default function TodoEditor({
               <Text style={styles.label}>Category</Text>
               <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={category}
-                onChangeText={handleCategoryChange}
+                onChangeText={(text) => {
+                  handleCategoryChange(text);
+                  syncAccessoryFromField(text);
+                }}
+                onFocus={() =>
+                  focusAccessoryTarget(handleCategoryChange, category, 40)
+                }
+                onBlur={blurAccessoryTarget}
                 placeholder="To-do LIST"
                 placeholderTextColor={palette.textFaint}
                 style={styles.input}

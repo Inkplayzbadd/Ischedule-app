@@ -30,6 +30,12 @@ export default function AccordionRow({
   children,
 }) {
   const [contentHeight, setContentHeight] = useState(0);
+  // Until the content has been measured once, the body renders at
+  // auto height (transparent) instead of height 0: on iOS/Fabric a
+  // child clipped inside a height-0 container may never get a
+  // layout pass, which left contentHeight at 0 and the expansion
+  // opening onto nothing.
+  const [hasMeasured, setHasMeasured] = useState(false);
   const heightAnim = useRef(new Animated.Value(0)).current;
   const rotateAnim = useRef(new Animated.Value(open ? 1 : 0)).current;
 
@@ -82,11 +88,19 @@ export default function AccordionRow({
         )}
       </Pressable>
 
-      <Animated.View style={[styles.body, { height: heightAnim }]}>
+      <Animated.View
+        style={[
+          styles.body,
+          hasMeasured
+            ? { height: heightAnim }
+            : { opacity: 0, height: undefined },
+        ]}
+      >
         <View
           onLayout={(event) => {
             const h = event.nativeEvent.layout.height;
             if (Math.abs(h - contentHeight) > 0.5) setContentHeight(h);
+            if (!hasMeasured) setHasMeasured(true);
           }}
           style={styles.bodyInner}
         >

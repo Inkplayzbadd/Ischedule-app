@@ -23,6 +23,11 @@ import AccentGlossFill from './AccentGlossFill';
 import { extractStructuredList } from '../services/visionExtraction';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
+import {
+  blurAccessoryTarget,
+  focusAccessoryTarget,
+  syncAccessoryFromField,
+} from '../utils/keyboardAccessoryStore';
 
 /**
  * Restore Data: turn a photo of a list into structured categories.
@@ -584,14 +589,27 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
                               <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                                 style={styles.renameInput}
                                 value={renameDraft}
-                                onChangeText={setRenameDraft}
+                                onChangeText={(text) => {
+                                  setRenameDraft(text);
+                                  syncAccessoryFromField(text);
+                                }}
+                                onFocus={() =>
+                                  focusAccessoryTarget(
+                                    setRenameDraft,
+                                    renameDraft,
+                                    60,
+                                  )
+                                }
                                 autoFocus
                                 selectTextOnFocus
                                 returnKeyType="done"
                                 maxLength={60}
                                 accessibilityLabel="Category name"
                                 onSubmitEditing={() => commitRename(category.id)}
-                                onBlur={() => commitRename(category.id)}
+                                onBlur={() => {
+                                  blurAccessoryTarget();
+                                  commitRename(category.id);
+                                }}
                               />
                             ) : (
                               <Pressable
