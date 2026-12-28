@@ -363,8 +363,9 @@ export default function TodoCard({
     const draggedTodo = visibleItems.find(
       (todo) => String(todo.id) === String(id),
     );
-    // Dropped on the blue + after crossing to Schedule: becomes an
-    // event on the date currently on screen (handled in App).
+    // Dropped on the blue + after crossing to Schedule: duplicated
+    // as an event on the date currently on screen (handled in App;
+    // the task stays in Tasks).
     // Normal-mode only: edit-mode drags are for moving between
     // categories, and App never flips the page mid-drag then.
     if (
@@ -380,7 +381,8 @@ export default function TodoCard({
       return;
     }
     // Dropped on a Schedule date after crossing pages: the assignment
-    // becomes an event on that day (handled in App).
+    // is duplicated as an event on that day (handled in App; the
+    // task itself stays in Tasks).
     if (
       !editMode &&
       dragSession &&

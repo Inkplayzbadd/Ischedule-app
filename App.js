@@ -1906,9 +1906,10 @@ function AppShell() {
     [editTodo, showToast],
   );
 
-  // Assignment dragged onto a Schedule date: it becomes an event on
-  // that day (same title/colour, default 9-10am slot like a new event)
-  // and leaves Assignments.
+  // Assignment dragged onto a Schedule date: it is duplicated onto
+  // the calendar as an event on that day (same title/colour, default
+  // 9-10am slot like a new event). The assignment itself stays in
+  // Tasks - dropping on Schedule copies, it does not move.
   const handleDropTodoOnDate = useCallback(
     async ({ todo, dateISO }) => {
       if (!todo || !dateISO) return;
@@ -1924,14 +1925,9 @@ function AppShell() {
         showToast(describeError(error));
         return;
       }
-      try {
-        await removeTodo(todo.id);
-      } catch (error) {
-        showToast(describeTodoError(error));
-      }
       showToast(`Added to ${formatDayHeading(dateISO)}`);
     },
-    [addEvent, removeTodo, showToast],
+    [addEvent, showToast],
   );
 
   const handleToggleTodo = useCallback(
