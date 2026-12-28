@@ -82,8 +82,9 @@ export default function EventEditor({
   // Preset currently being edited via the sliders (null = sliders edit
   // the event's own times). Entered via the pencil beside the big time.
   const [editingPresetIndex, setEditingPresetIndex] = useState(null);
-  // Accordion: only one of Starts/Ends is expanded at a time.
-  const [openTimeSection, setOpenTimeSection] = useState('start');
+  // Accordion: only one of Starts/Ends is expanded at a time, and
+  // neither opens automatically — both stay closed until tapped.
+  const [openTimeSection, setOpenTimeSection] = useState(null);
   const [color, setColor] = useState(DEFAULT_EVENT_COLOR);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
@@ -110,7 +111,7 @@ export default function EventEditor({
     setStartMin(initial?.start ? timeToMinutes(initial.start) : 9 * 60);
     setEndMin(initial?.end ? timeToMinutes(initial.end) : 10 * 60);
     setEditingPresetIndex(null);
-    setOpenTimeSection('start');
+    setOpenTimeSection(null);
     setColor(initial?.color || DEFAULT_EVENT_COLOR);
     setNotes(initial?.notes || '');
     setError('');
@@ -132,6 +133,24 @@ export default function EventEditor({
     editingPresetIndex !== null ? presets[editingPresetIndex] : null;
   const sliderStart = editingPreset ? editingPreset.start : startMin;
   const sliderEnd = editingPreset ? editingPreset.end : endMin;
+
+  // The quick-time pill always parks somewhere: on the preset that
+  // matches the current times, or (after the wheels are moved to
+  // custom times) on the nearest preset — it never disappears.
+  const matchedPresetIndex = presets.findIndex(
+    (preset) => sliderStart === preset.start && sliderEnd === preset.end,
+  );
+  const nearestPresetIndex =
+    matchedPresetIndex >= 0
+      ? matchedPresetIndex
+      : presets.reduce((best, preset, index) => {
+          const dist = (preset) =>
+            Math.abs(preset.start - sliderStart) +
+            Math.abs(preset.end - sliderEnd);
+          return index === 0 || dist(preset) < dist(presets[best]) ? index : best;
+        }, 0);
+  const quickActiveIndex =
+    editingPresetIndex !== null ? editingPresetIndex : nearestPresetIndex;
 
   const applyPresetTimes = (index, nextStart, nextEnd) => {
     let s = nextStart;
@@ -345,14 +364,7 @@ export default function EventEditor({
 
               <QuickTimeToggle
                 options={presets}
-                activeIndex={
-                  editingPresetIndex !== null
-                    ? editingPresetIndex
-                    : presets.findIndex(
-                        (preset) =>
-                          startMin === preset.start && endMin === preset.end,
-                      )
-                }
+                activeIndex={quickActiveIndex}
                 onSelect={handleSelectPreset}
               />
 
@@ -384,26 +396,37 @@ export default function EventEditor({
               <Text style={styles.label}>Color</Text>
               <ColorPicker value={color} onChange={setColor} />
 
-              <Text style={styles.label}>Title</Text>
-              <TextInput
-                value={title}
-                onChangeText={(text) => {
-                  setTitle(text);
-                  if (error) setError('');
-                }}
-                style={[styles.input, error ? styles.inputError : null]}
-                returnKeyType="next"
-                maxLength={80}
-              />
+              <View
+                style={[
+                  styles.fieldContainer,
+                  error ? styles.fieldContainerError : null,
+                ]}
+              >
+                <Text style={styles.fieldLabel}>Title</Text>
+                <TextInput
+                  value={title}
+                  onChangeText={(text) => {
+                    setTitle(text);
+                    if (error) setError('');
+                  }}
+                  style={styles.fieldInput}
+                  accessibilityLabel="Title"
+                  returnKeyType="next"
+                  maxLength={80}
+                />
+              </View>
 
-              <Text style={styles.label}>Description</Text>
-              <TextInput
-                value={notes}
-                onChangeText={setNotes}
-                style={[styles.input, styles.notesInput]}
-                multiline
-                maxLength={200}
-              />
+              <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
+                <Text style={styles.fieldLabel}>Description</Text>
+                <TextInput
+                  value={notes}
+                  onChangeText={setNotes}
+                  style={[styles.fieldInput, styles.notesInput]}
+                  accessibilityLabel="Description"
+                  multiline
+                  maxLength={200}
+                />
+              </View>
 
               {error ? (
                 <View style={styles.errorRow}>
@@ -568,19 +591,38 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
-  input: {
+  // Title/Description: the label lives inside the field container,
+  // above the input text (not floating outside it).
+  fieldContainer: {
     borderRadius: radius.md,
     backgroundColor: palette.surface2,
     paddingHorizontal: spacing.md,
-    paddingVertical: 12,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
+    marginTop: spacing.lg,
+  },
+  fieldContainerSpaced: {
+    marginTop: spacing.md,
+  },
+  fieldContainerError: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.danger,
+  },
+  fieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: palette.textFaint,
+  },
+  fieldInput: {
+    paddingVertical: 4,
     fontSize: 15,
     color: palette.text,
     userSelect: 'auto',
   },
-  inputError: {
-  },
   notesInput: {
-    minHeight: 72,
+    minHeight: 56,
     textAlignVertical: 'top',
   },
   timeAccordion: {
