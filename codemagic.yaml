@@ -4,10 +4,16 @@ workflows:
 
     instance_type: mac_mini_m2
 
+    environment:
+      # Pin the toolchain Expo SDK 54 was tested with: Xcode 27.x's
+      # Swift compiler / iOS 27 SDK breaks ExpoModulesCore (SwiftCompile
+      # dies importing Expo-umbrella.h). 26.6 is the stable SDK-54-era pin.
+      xcode: "26.6"
+
     scripts:
       - name: Install dependencies
         script: |
-          npm install
+          npm ci
 
       - name: Expo prebuild (iOS)
         script: |
