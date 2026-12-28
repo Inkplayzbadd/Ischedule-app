@@ -31,6 +31,17 @@ workflows:
         script: |
           npm ci
 
+      # The TurboModule launch-crash fix ships as a patch-package patch
+      # against the React Native npm sources (applied by the postinstall
+      # script). Apply it explicitly here as well (idempotent) and fail
+      # the build loudly if the patched line is missing, so a build can
+      # never silently ship the unpatched RCTTurboModule.mm that caused
+      # the on-device SIGSEGV in Hermes on launch.
+      - name: Verify React Native TurboModule patch applied
+        script: |
+          npx patch-package
+          grep -Fq 'Exception thrown while invoking async method' node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios/ReactCommon/RCTTurboModule.mm
+
       - name: Expo prebuild (iOS)
         script: |
           npx expo prebuild --platform ios --clean

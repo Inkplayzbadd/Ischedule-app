@@ -74,12 +74,15 @@ import EmptyState from './src/components/EmptyState';
 import IconButton from './src/components/IconButton';
 import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
+import StartupErrorBoundary from './src/components/StartupErrorBoundary';
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <AppShell />
-    </SafeAreaProvider>
+    <StartupErrorBoundary>
+      <SafeAreaProvider>
+        <AppShell />
+      </SafeAreaProvider>
+    </StartupErrorBoundary>
   );
 }
 
