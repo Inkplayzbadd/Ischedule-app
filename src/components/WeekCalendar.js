@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { palette } from '../theme';
+import * as Haptics from 'expo-haptics';
+import { accentGradient, palette } from '../theme';
+import { setPageDragLocked } from '../utils/pageDragLock';
 import {
   addDays,
   buildMonthMatrix,
@@ -13,6 +15,8 @@ import {
 } from '../utils/date';
 
 const ROW_H = 48;
+// Horizontal travel (pt) while holding a day number that jumps one week.
+const WEEK_SWIPE_STEP = 36;
 
 /**
  * The schedule calendar: a single month grid for the selected day's
@@ -25,7 +29,9 @@ const ROW_H = 48;
  * below reveal in place) and flips up to collapse it back. Cells
  * are styled like the month calendar
  * in the event editor, with a blue rectangular line under the
- * number on any day that has events. Tapping a day selects it.
+ * number on any day that has events. Tapping a day selects it;
+ * press-and-holding a day and sliding sideways jumps by weeks
+ * from the held day (left = next 7 days, right = back 7 days).
  */
 export default function WeekCalendar({
   events,
@@ -91,36 +97,168 @@ export default function WeekCalendar({
     outputRange: [-collapsedRow * ROW_H, 0],
   });
 
+  // Hold-and-swipe week jump: press-and-hold any day number, then
+  // slide sideways - every WEEK_SWIPE_STEP of travel jumps another
+  // 7 days from the held day. While holding, the page carousel is
+  // locked (the same lock held assignment rows use) so its
+  // capture-phase page swipe cannot steal the gesture. A plain
+  // tap still just selects the day; a hold released without
+  // travelling selects the held day; a hold that travelled has
+  // its release tap swallowed so the stepped date sticks.
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const holdRef = useRef({ active: false, iso: null, anchorX: 0, stepped: false });
+  const panClaimedRef = useRef(false);
+  const suppressTapRef = useRef(false);
+  const suppressTimerRef = useRef(null);
+  const pressOutTimerRef = useRef(null);
+  const [holdingISO, setHoldingISO] = useState(null);
+
+  const tickHaptic = () => {
+    try {
+      const tick = Haptics.selectionAsync();
+      if (tick && typeof tick.catch === 'function') tick.catch(() => {});
+    } catch (e) {
+      // No haptics on this device/browser - the tick is a nicety.
+    }
+  };
+
+  const cleanupHold = () => {
+    if (pressOutTimerRef.current) {
+      clearTimeout(pressOutTimerRef.current);
+      pressOutTimerRef.current = null;
+    }
+    const hold = holdRef.current;
+    if (!hold.active) return;
+    hold.active = false;
+    panClaimedRef.current = false;
+    setPageDragLocked(false);
+    setHoldingISO(null);
+    if (hold.stepped) {
+      suppressTapRef.current = true;
+      if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
+      suppressTimerRef.current = setTimeout(() => {
+        suppressTapRef.current = false;
+      }, 400);
+    }
+  };
+
+  useEffect(
+    () => () => {
+      if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
+      if (pressOutTimerRef.current) clearTimeout(pressOutTimerRef.current);
+      if (holdRef.current.active) setPageDragLocked(false);
+    },
+    [],
+  );
+
+  const weekHoldPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gestureState) =>
+          holdRef.current.active &&
+          Math.abs(gestureState.dx) > 8 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
+        onPanResponderGrant: (_event, gestureState) => {
+          panClaimedRef.current = true;
+          if (!holdRef.current.anchorX) {
+            holdRef.current.anchorX = gestureState.moveX;
+          }
+        },
+        onPanResponderMove: (_event, gestureState) => {
+          const hold = holdRef.current;
+          if (!hold.active) return;
+          const travel = gestureState.moveX - hold.anchorX;
+          if (Math.abs(travel) < WEEK_SWIPE_STEP) return;
+          const direction = travel < 0 ? 1 : -1;
+          hold.iso = toISODate(addDays(fromISODate(hold.iso), direction * 7));
+          hold.stepped = true;
+          hold.anchorX = gestureState.moveX;
+          onSelectRef.current(hold.iso);
+          tickHaptic();
+        },
+        onPanResponderRelease: cleanupHold,
+        onPanResponderTerminate: cleanupHold,
+      }),
+    // Reads/writes only refs and stable setters, so create it once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const handleCellLongPress = (iso, event) => {
+    const pageX = event?.nativeEvent?.pageX ?? 0;
+    holdRef.current = { active: true, iso, anchorX: pageX, stepped: false };
+    setPageDragLocked(true);
+    setHoldingISO(iso);
+    tickHaptic();
+  };
+
   const renderCell = (day, outside = false) => {
     const iso = toISODate(day);
     const isToday = iso === todayISO;
     const isSelected = iso === selectedISO;
+    const isHeld = iso === holdingISO;
     const hasEvents = datesWithEvents.has(iso);
 
     return (
       <Pressable
         key={iso}
-        onPress={() => onSelect(iso)}
+        onPress={() => {
+          cleanupHold();
+          if (suppressTapRef.current) {
+            suppressTapRef.current = false;
+            if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
+            return;
+          }
+          onSelect(iso);
+        }}
+        onLongPress={(event) => handleCellLongPress(iso, event)}
+        delayLongPress={350}
+        pressRetentionOffset={{ top: 20, bottom: 20, left: 60, right: 60 }}
+        onPressOut={() => {
+          // PressOut fires when the finger leaves the cell AND when
+          // the responder is reassigned to our pan (which happens
+          // right after, in the same move) - cleaning up here would
+          // unlock the page mid-gesture and let the carousel steal
+          // the swipe. Defer briefly: if the pan claims the gesture
+          // in the meantime, its release/terminate cleans up; if it
+          // never claims (e.g. drifting vertically), this still
+          // unlocks. A plain release runs onPress first, which
+          // cleans up synchronously and makes this a no-op.
+          if (panClaimedRef.current || !holdRef.current.active) return;
+          if (pressOutTimerRef.current) clearTimeout(pressOutTimerRef.current);
+          pressOutTimerRef.current = setTimeout(() => {
+            pressOutTimerRef.current = null;
+            if (panClaimedRef.current) return;
+            // No pan claimed and no onPress arrived (web Pressable
+            // does not fire onPress after a long-press): this
+            // pressOut was the release, so select the held day -
+            // the same outcome as a tap. If it stepped, the stepped
+            // date already won via onSelect in the pan move.
+            const hold = holdRef.current;
+            const shouldSelect = hold.active && !hold.stepped ? hold.iso : null;
+            cleanupHold();
+            if (shouldSelect) onSelectRef.current(shouldSelect);
+          }, 180);
+        }}
         accessibilityRole="button"
         accessibilityLabel={`${WEEKDAY_SHORT[weekdayIndex(day)]} ${day.getDate()}`}
+        accessibilityHint="Hold and swipe sideways to jump by a week"
         accessibilityState={{ selected: isSelected }}
         style={({ pressed }) => [
           styles.column,
           pressed && styles.columnPressed,
         ]}
       >
-        <View style={styles.cell}>
+        <View style={[styles.cell, isHeld && styles.cellHeld]}>
           {isSelected ? (
             <View style={styles.cellBubbleWrap}>
               <LinearGradient
-                colors={['#5E93FF', palette.accent, palette.accentDeep]}
+                colors={accentGradient}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 0, y: 1 }}
                 style={styles.cellBubble}
-              >
-                <View style={styles.cellGloss} pointerEvents="none" />
-                <View style={styles.cellGlossLow} pointerEvents="none" />
-              </LinearGradient>
+              />
             </View>
           ) : null}
           <Text
@@ -128,6 +266,7 @@ export default function WeekCalendar({
               styles.number,
               outside && styles.numberOutside,
               isToday && !isSelected && styles.numberToday,
+              isHeld && !isSelected && styles.numberHeld,
               isSelected && styles.numberSelected,
             ]}
           >
@@ -172,7 +311,10 @@ export default function WeekCalendar({
         ))}
       </View>
 
-      <Animated.View style={[styles.gridWindow, { height: gridHeight }]}>
+      <Animated.View
+        {...weekHoldPanResponder.panHandlers}
+        style={[styles.gridWindow, { height: gridHeight }]}
+      >
         <Animated.View
           style={{ transform: [{ translateY: gridTranslateY }] }}
         >
@@ -244,8 +386,8 @@ const styles = StyleSheet.create({
   },
   // Glossy circle around the selected day: a 40x40 gradient bubble
   // centred in the 48pt row (top 4 = (48 - 40) / 2, marginLeft -20
-  // centres it horizontally), with a white gloss highlight at the
-  // top and a faint bounce light at the bottom.
+  // centres it horizontally), with a rim outline around the outside
+  // and gradient shading only - no white gloss spot inside.
   cellBubbleWrap: {
     position: 'absolute',
     top: 4,
@@ -270,23 +412,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cellGloss: {
-    position: 'absolute',
-    top: 3,
-    left: 7,
-    width: 26,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.38)',
-  },
-  cellGlossLow: {
-    position: 'absolute',
-    bottom: 3,
-    left: 10,
-    width: 20,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  // The held/swiped day pops slightly while the finger is down.
+  cellHeld: {
+    transform: [{ scale: 1.12 }],
   },
   number: {
     fontSize: 17,
@@ -296,6 +424,9 @@ const styles = StyleSheet.create({
   numberSelected: {
     color: '#FFFFFF',
     fontWeight: '800',
+  },
+  numberHeld: {
+    color: palette.accentText,
   },
   numberToday: {
     color: palette.accentText,

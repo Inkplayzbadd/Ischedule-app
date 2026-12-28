@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, spacing } from '../theme';
+import { LinearGradient } from 'expo-linear-gradient';
+import { accentGradient, palette, radius, spacing } from '../theme';
 
 const OPTIONS = [
   { value: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -156,6 +157,13 @@ export default function ViewToggle({ value, onChange }) {
             { width: segmentWidth, transform: [{ translateX }, { scaleX: pillScaleX }, { scaleY: pillScaleY }] },
           ]}
         >
+          <LinearGradient
+            colors={accentGradient}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
         </Animated.View>
       ) : null}
 
@@ -211,7 +219,8 @@ const styles = StyleSheet.create({
   },
   activePill: {
     position: 'absolute',
-    backgroundColor: palette.accent,
+    // Blue fill is the LinearGradient child (same gloss as the
+    // selected-day circle and + buttons, without a white spot).
     top: 4,
     bottom: 4,
     left: 4,

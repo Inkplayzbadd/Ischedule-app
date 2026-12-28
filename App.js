@@ -22,7 +22,8 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BlurView } from 'expo-blur';
-import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
+import { LinearGradient } from 'expo-linear-gradient';
+import { accentGradient, DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
   addMonths,
@@ -1625,6 +1626,13 @@ function AppShell() {
                   pressed && styles.chipPressed,
                 ]}
               >
+                <LinearGradient
+                  colors={accentGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                  pointerEvents="none"
+                />
                 <Ionicons name="add" size={18} color={palette.onAccent} />
                 <Text style={styles.addChipText}>Add event</Text>
               </Pressable>
@@ -1870,6 +1878,13 @@ function AppShell() {
           pressed && styles.fabPressed,
         ]}
       >
+        <LinearGradient
+          colors={accentGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
         <Ionicons name="add" size={32} color={palette.onAccent} />
       </Pressable>
 
@@ -2200,7 +2215,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     height: 36,
     borderRadius: radius.pill,
-    backgroundColor: palette.accent,
+    // Blue fill is the LinearGradient child (no white gloss spot).
     overflow: 'hidden',
   },
   addChipText: {
@@ -2281,7 +2296,7 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: palette.accent,
+    // Blue fill is the LinearGradient child (no white gloss spot).
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
