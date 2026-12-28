@@ -356,12 +356,15 @@ export default function TodoBoard({
 
 const styles = StyleSheet.create({
   grid: {
-    gap: spacing.md,
+    gap: 10,
   },
   gridRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: spacing.md,
+    gap: 10,
+    // Bleed 6pt into the page padding each side so boxes land at
+    // ~202pt wide with ~9pt screen insets / 10pt gaps (reference).
+    marginHorizontal: -6,
   },
   gridCell: {
     flex: 1,
@@ -370,8 +373,8 @@ const styles = StyleSheet.create({
   emptyCard: {
     borderRadius: 10,
     backgroundColor: palette.surface,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
+    paddingHorizontal: 14,
+    paddingTop: spacing.md,
     paddingBottom: spacing.md,
   },
   emptyHeader: {
@@ -379,7 +382,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 24,
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
   },
   emptyHeaderLeft: {
     flex: 1,
@@ -390,18 +393,15 @@ const styles = StyleSheet.create({
     paddingRight: spacing.sm,
   },
   emptyDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     flexShrink: 0,
   },
   emptyCategory: {
     flexShrink: 1,
-    fontSize: 13,
-    marginTop: 2,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-    textTransform: 'uppercase',
+    fontSize: 16,
+    fontWeight: '500',
     color: palette.text,
   },
   emptyArrowButton: {
