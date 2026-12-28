@@ -13,8 +13,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
-import RestoreSourcePopover from './RestoreSourcePopover';
-import { GlossSheenFill } from './AccentGlossFill';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -30,7 +28,7 @@ const OPTIONS = [
  * back into that spot on close. Dragging the header down also dismisses.
  * Lets the user choose which screen opens first: Schedule or Assignments.
  */
-export default function SettingsSheet({ visible, origin, startView, onSelect, onClose, onRestoreSource, restorePopoverRequest = 0 }) {
+export default function SettingsSheet({ visible, origin, startView, onSelect, onClose }) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const progress = useRef(new Animated.Value(0)).current;
@@ -42,9 +40,6 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   const [startingOpen, setStartingOpen] = useState(false);
   const [startingAnchor, setStartingAnchor] = useState(null);
   const startingTriggerRef = useRef(null);
-  const [restoreAnchor, setRestoreAnchor] = useState(null);
-  const [restorePopoverOpen, setRestorePopoverOpen] = useState(false);
-  const restoreRowRef = useRef(null);
   const chevronAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(chevronAnim, {
@@ -101,29 +96,6 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
       setStartingOpen(true);
     }
   };
-
-  const openRestorePopover = useCallback(() => {
-    const node = restoreRowRef.current;
-    if (node?.measureInWindow) {
-      node.measureInWindow((x, y, width, height) => {
-        setRestoreAnchor({ x, y, width, height });
-        setRestorePopoverOpen(true);
-      });
-    } else {
-      setRestoreAnchor({
-        x: spacing.xl,
-        y: 200,
-        width: windowWidth - spacing.xl * 2,
-        height: 48,
-      });
-      setRestorePopoverOpen(true);
-    }
-  }, [windowWidth]);
-
-  // App bumps this to reopen the popover (e.g. retry after a failed extraction).
-  useEffect(() => {
-    if (restorePopoverRequest > 0) openRestorePopover();
-  }, [restorePopoverRequest, openRestorePopover]);
 
   const dragHandlers = useMemo(
     () =>
@@ -193,7 +165,6 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
         },
       ]}
     >
-      <GlossSheenFill />
       <Animated.View
         style={[
           styles.content,
@@ -321,33 +292,6 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           })}
         </AnchoredPopover>
 
-        <RestoreSourcePopover
-          open={restorePopoverOpen}
-          anchorRect={restoreAnchor}
-          onClose={() => setRestorePopoverOpen(false)}
-          onSelect={(kind) => onRestoreSource?.(kind)}
-        />
-
-        <Text style={styles.label}>Data</Text>
-        <View style={[styles.optionsCard, styles.restoreCard]}>
-          <Pressable
-            ref={restoreRowRef}
-            onPress={openRestorePopover}
-            accessibilityRole="button"
-            accessibilityLabel="Restore Data"
-            accessibilityState={{ expanded: restorePopoverOpen }}
-            style={({ pressed }) => [
-              styles.optionRow,
-              pressed && styles.optionRowPressed,
-            ]}
-          >
-            <Ionicons name="images-outline" size={26} color={palette.text} />
-            <Text style={[styles.optionText, styles.optionTextSelected]}>
-              Restore Data
-            </Text>
-            <Ionicons name="chevron-forward" size={22} color={palette.textFaint} />
-          </Pressable>
-        </View>
       </Animated.View>
     </Animated.View>
   );
@@ -402,9 +346,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: palette.surface2,
     overflow: 'hidden',
-  },
-  restoreCard: {
-    alignSelf: 'stretch',
   },
   optionRow: {
     flexDirection: 'row',

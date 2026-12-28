@@ -150,7 +150,6 @@ function AppShell() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
-  const [restorePopoverRequest, setRestorePopoverRequest] = useState(0);
   const [startView, setStartView] = useState('schedule');
   const [startupViewLoaded, setStartupViewLoaded] = useState(false);
   const [settingsOrigin, setSettingsOrigin] = useState(null);
@@ -1299,11 +1298,12 @@ function AppShell() {
     [showToast],
   );
 
-  // Failed extraction -> close the sheet and reopen the source popover.
+  // Failed extraction -> close the sheet and reopen the source
+  // popover at the hamburger Restore row's last anchor.
   const handleRetryRestoreSource = useCallback(() => {
     setRestoreOpen(false);
-    setRestorePopoverRequest((n) => n + 1);
-  }, []);
+    if (menuRestoreAnchor) setMenuRestoreOpen(true);
+  }, [menuRestoreAnchor]);
 
   const handleSaveRestoreData = useCallback(
     async (categories) => {
@@ -2198,8 +2198,6 @@ function AppShell() {
         startView={startView}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
-        onRestoreSource={handleRestoreSource}
-        restorePopoverRequest={restorePopoverRequest}
       />
 
       <RestoreDataSheet
