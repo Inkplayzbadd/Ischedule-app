@@ -225,6 +225,13 @@ export default function TodoCard({
       handleMove: (x, y, entry) => {
         const { cardRect, rowsRect } = entry;
         const info = dropInfoRef.current;
+        // Normal-mode drags reorder within their own category only:
+        // other cards never accept the row (the source card flags
+        // allowCrossCategory on the session when edit mode is on).
+        if (!getTodoDragSession().allowCrossCategory) {
+          clearTodoDragTarget(info.key);
+          return;
+        }
         const inside =
           cardRect &&
           x >= cardRect.x && x <= cardRect.x + cardRect.width &&
@@ -303,6 +310,10 @@ export default function TodoCard({
       fromKey: group.key,
       title: draggedTodo?.title || '',
       colorHex: draggedTodo ? colorFor(draggedTodo.color).hex : null,
+      // Only edit-mode drags may land in another category; normal
+      // drags stay on the within-category rail (but may still
+      // cross to Schedule - see handleDragEnd).
+      allowCrossCategory: editMode,
     });
     setDrag({
       id,
@@ -354,7 +365,10 @@ export default function TodoCard({
     );
     // Dropped on the blue + after crossing to Schedule: becomes an
     // event on the date currently on screen (handled in App).
+    // Normal-mode only: edit-mode drags are for moving between
+    // categories, and App never flips the page mid-drag then.
     if (
+      !editMode &&
       dragSession &&
       dragSession.crossedPage === 'schedule' &&
       dragSession.hoverFab &&
@@ -368,6 +382,7 @@ export default function TodoCard({
     // Dropped on a Schedule date after crossing pages: the assignment
     // becomes an event on that day (handled in App).
     if (
+      !editMode &&
       dragSession &&
       dragSession.crossedPage === 'schedule' &&
       dragSession.targetKey === '__schedule__' &&
@@ -378,7 +393,11 @@ export default function TodoCard({
       onDropTodoOnDate({ todo: draggedTodo, dateISO: dragSession.hoverDateISO });
       return;
     }
+    // Cross-category moves are edit-mode only (normal-mode drags
+    // never get a target here - other cards refuse them - and this
+    // guard keeps the drop a no-op if one somehow slips through).
     if (
+      editMode &&
       dragSession &&
       dragSession.targetKey &&
       dragSession.targetKey !== group.key &&
@@ -427,6 +446,7 @@ export default function TodoCard({
     // (both axes); inside its own card it stays on the clamped rail.
     const sessionNow = getTodoDragSession();
     const crossOver =
+      editMode &&
       sessionNow.active &&
       sessionNow.targetKey &&
       sessionNow.targetKey !== group.key;
@@ -669,7 +689,10 @@ export default function TodoCard({
             onToggle={onToggle}
             onEdit={onEdit}
             onDelete={onDelete}
-            dragEnabled={!deleteMode && !editMode && Boolean(onReorderTodos)}
+            // Dragging works in normal mode (reorder within the
+            // category) and in edit mode (also between categories);
+            // delete mode keeps rows locked.
+            dragEnabled={!deleteMode && Boolean(onReorderTodos)}
             rowStyle={rowStyleForIndex(todo)}
             shiftY={shiftForIndex(todo, index)}
             dragActive={Boolean(drag)}

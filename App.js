@@ -323,7 +323,14 @@ function AppShell() {
             s.pointerX <= 64
           : (s.pointerY <= topZone && s.pointerX >= width / 2) ||
             s.pointerX >= width - 64;
+        // Edit-mode drags move between categories only, so the
+        // page never flips to Schedule mid-drag (matches the
+        // !editMode gates in TodoCard's drop handling).
+        const editDragActive =
+          !s.allowCrossCategory &&
+          (editModeRef.current || scopedEditKeyRef.current);
         if (
+          !editDragActive &&
           !s.crossedPage &&
           activeViewRef.current === 'todos' &&
           inScheduleZone
@@ -331,6 +338,7 @@ function AppShell() {
           setTodoDragCrossPage('schedule');
           switchViewRef.current('schedule');
         } else if (
+          !editDragActive &&
           s.crossedPage === 'schedule' &&
           activeViewRef.current === 'schedule' &&
           inTodosZone
@@ -341,7 +349,7 @@ function AppShell() {
         // Blue + drop target while carrying the row over Schedule:
         // hovering it springs the FAB up and marks the drop, which
         // adds the event on the date currently on screen.
-        if (getTodoDragSession().crossedPage === 'schedule') {
+        if (!editDragActive && getTodoDragSession().crossedPage === 'schedule') {
           if (!fabRectRef.current) {
             fabRef.current?.measureInWindow?.((x, y, w, h) => {
               if (w > 0 && h > 0) {
@@ -439,12 +447,16 @@ function AppShell() {
   const pendingBuildRef = useRef(null);
   const reloadTimerRef = useRef(null);
   const eventEditorOpenRef = useRef(false);
+  const editModeRef = useRef(false);
+  const scopedEditKeyRef = useRef(null);
   const todoEditorOpenRef = useRef(false);
   const quickAddOpenRef = useRef(false);
   const newCategoryOpenRef = useRef(false);
   const settingsRowRef = useRef(null);
   const menuRestoreRowRef = useRef(null);
   eventEditorOpenRef.current = eventEditorOpen;
+  editModeRef.current = editMode;
+  scopedEditKeyRef.current = scopedEditKey;
   todoEditorOpenRef.current = todoEditorOpen;
   quickAddOpenRef.current = quickAddOpen;
   newCategoryOpenRef.current = newCategoryOpen;

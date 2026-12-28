@@ -86,7 +86,11 @@ function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCatego
               <TodoCard
                 group={group}
                 deleteMode={deleteMode || deleteCategoryKey === group.key}
-                editMode={editMode || editCategoryKey === group.key}
+                // Editing is global: entering edit mode from any
+                // category's gear still lets you rename every
+                // category and edit every list item. (Delete stays
+                // scoped per category.)
+                editMode={editMode || Boolean(editCategoryKey)}
                 onToggle={onToggle}
                 onEdit={onEdit}
                 onEnterEditMode={onEnterEditMode}
