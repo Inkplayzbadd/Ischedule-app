@@ -2300,7 +2300,11 @@ function AppShell() {
             </Pressable>
           </View>
 
-          <ViewToggle value={activeView} onChange={switchView} />
+          <ViewToggle
+            value={activeView}
+            onChange={switchView}
+            reversed={!scheduleFirst}
+          />
 
           <View style={styles.headerSideRight}>
             <Pressable
