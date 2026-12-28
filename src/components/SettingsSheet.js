@@ -13,21 +13,28 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
+import { GlossSheenFill } from './AccentGlossFill';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
   { key: 'todos', label: 'Assignments', icon: 'list-outline' },
 ];
 
+const RESTORE_SOURCES = [
+  { kind: 'camera', label: 'Take Photo', icon: 'camera' },
+  { kind: 'library', label: 'Choose from Library', icon: 'images' },
+  { kind: 'files', label: 'Choose from Files', icon: 'folder-open' },
+];
+
 
 /**
- * Main settings, presented full-screen with a shared-element morph: the
+ * Main Settings, presented full-screen with a shared-element morph: the
  * surface grows out of the gear row that was pressed (`origin` rect in
  * window coordinates) until it covers the whole screen, and collapses
  * back into that spot on close. Dragging the header down also dismisses.
  * Lets the user choose which screen opens first: Schedule or Assignments.
  */
-export default function SettingsSheet({ visible, origin, startView, onSelect, onClose }) {
+export default function SettingsSheet({ visible, origin, startView, onSelect, onClose, onRestoreSource, restorePopoverRequest = 0 }) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const progress = useRef(new Animated.Value(0)).current;
@@ -39,6 +46,9 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   const [startingOpen, setStartingOpen] = useState(false);
   const [startingAnchor, setStartingAnchor] = useState(null);
   const startingTriggerRef = useRef(null);
+  const [restoreAnchor, setRestoreAnchor] = useState(null);
+  const [restorePopoverOpen, setRestorePopoverOpen] = useState(false);
+  const restoreRowRef = useRef(null);
   const chevronAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(chevronAnim, {
@@ -95,6 +105,29 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
       setStartingOpen(true);
     }
   };
+
+  const openRestorePopover = useCallback(() => {
+    const node = restoreRowRef.current;
+    if (node?.measureInWindow) {
+      node.measureInWindow((x, y, width, height) => {
+        setRestoreAnchor({ x, y, width, height });
+        setRestorePopoverOpen(true);
+      });
+    } else {
+      setRestoreAnchor({
+        x: spacing.xl,
+        y: 200,
+        width: windowWidth - spacing.xl * 2,
+        height: 48,
+      });
+      setRestorePopoverOpen(true);
+    }
+  }, [windowWidth]);
+
+  // App bumps this to reopen the popover (e.g. retry after a failed extraction).
+  useEffect(() => {
+    if (restorePopoverRequest > 0) openRestorePopover();
+  }, [restorePopoverRequest, openRestorePopover]);
 
   const dragHandlers = useMemo(
     () =>
@@ -164,6 +197,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
         },
       ]}
     >
+      <GlossSheenFill />
       <Animated.View
         style={[
           styles.content,
@@ -186,7 +220,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
         ]}
       >
         <View {...dragHandlers} style={styles.header}>
-          <Text style={styles.heading}>Settings</Text>
+          <Text style={styles.heading}>Main Settings</Text>
           <Pressable
             onPress={handleClose}
             hitSlop={10}
@@ -289,6 +323,57 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
             );
           })}
         </AnchoredPopover>
+
+        <AnchoredPopover
+          open={restorePopoverOpen}
+          anchorRect={restoreAnchor}
+          onClose={() => setRestorePopoverOpen(false)}
+          width={208}
+          borderRadius={10}
+          contentStyle={styles.restorePopContent}
+        >
+          {RESTORE_SOURCES.map((source) => (
+            <Pressable
+              key={source.kind}
+              onPress={() => {
+                setRestorePopoverOpen(false);
+                onRestoreSource?.(source.kind);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={source.label}
+              style={({ pressed }) => [
+                styles.restorePopRow,
+                pressed && styles.optionRowPressed,
+              ]}
+            >
+              <Ionicons name={source.icon} size={20} color={palette.text} />
+              <Text style={styles.restorePopLabel} numberOfLines={1}>
+                {source.label}
+              </Text>
+            </Pressable>
+          ))}
+        </AnchoredPopover>
+
+        <Text style={styles.label}>Data</Text>
+        <View style={[styles.optionsCard, styles.restoreCard]}>
+          <Pressable
+            ref={restoreRowRef}
+            onPress={openRestorePopover}
+            accessibilityRole="button"
+            accessibilityLabel="Restore Data"
+            accessibilityState={{ expanded: restorePopoverOpen }}
+            style={({ pressed }) => [
+              styles.optionRow,
+              pressed && styles.optionRowPressed,
+            ]}
+          >
+            <Ionicons name="images-outline" size={26} color={palette.text} />
+            <Text style={[styles.optionText, styles.optionTextSelected]}>
+              Restore Data
+            </Text>
+            <Ionicons name="chevron-forward" size={22} color={palette.textFaint} />
+          </Pressable>
+        </View>
       </Animated.View>
     </Animated.View>
   );
@@ -343,6 +428,27 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: palette.surface2,
     overflow: 'hidden',
+  },
+  restoreCard: {
+    alignSelf: 'stretch',
+  },
+  restorePopContent: {
+    paddingVertical: spacing.xs,
+    paddingHorizontal: 0,
+  },
+  restorePopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 36,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: 8,
+  },
+  restorePopLabel: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: palette.text,
   },
   optionRow: {
     flexDirection: 'row',
