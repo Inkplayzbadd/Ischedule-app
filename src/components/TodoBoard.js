@@ -294,7 +294,9 @@ export default function TodoBoard({
           open={emptyActionsOpen}
           anchorRect={emptyAnchor}
           onClose={() => setEmptyActionsOpen(false)}
-          width={148}
+          width={208}
+          borderRadius={10}
+          contentStyle={styles.popContent}
           solid
         >
           <Pressable
@@ -306,7 +308,7 @@ export default function TodoBoard({
               pressed && styles.popRowPressed,
             ]}
           >
-            <Ionicons name="pencil-outline" size={22} color={palette.text} />
+            <Ionicons name="pencil-outline" size={20} color={palette.text} />
             <Text style={styles.actionText}>Edit</Text>
           </Pressable>
           <Pressable
@@ -318,7 +320,7 @@ export default function TodoBoard({
               pressed && styles.popRowPressed,
             ]}
           >
-            <Ionicons name="trash-outline" size={22} color={palette.danger} />
+            <Ionicons name="trash-outline" size={20} color={palette.danger} />
             <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
           </Pressable>
         </AnchoredPopover>
@@ -418,21 +420,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 2,
   },
+  popContent: {
+    paddingVertical: spacing.xs,
+    paddingHorizontal: 0,
+  },
   popRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 44,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.md,
+    minHeight: 36,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: 8,
   },
   popRowPressed: {
     backgroundColor: palette.surface3,
   },
   actionText: {
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '500',
-    lineHeight: 22,
     color: palette.text,
   },
   actionTextDanger: {
