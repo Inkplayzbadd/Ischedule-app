@@ -93,8 +93,9 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   const hasPendingChange = pendingView !== startView;
   const handleApplyChanges = () => {
     if (pendingView === startView) return;
-    // Commit now: App persists the choice and the carousel layout
-    // swaps immediately (Tasks left / Schedule right, or back).
+    // Commit now: App persists the choice, swaps the carousel
+    // layout immediately (Tasks left / Schedule right, or back)
+    // and lands on the chosen page as this sheet closes.
     onSelect(pendingView);
     handleClose();
   };

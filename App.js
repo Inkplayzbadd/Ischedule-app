@@ -956,27 +956,32 @@ function AppShell() {
 
       // Swipe left brings in the page on the right, swipe right the
       // page on the left (order follows the starting-screen choice).
-      // A rightward swipe inside Schedule never switches pages (it
-      // is the week-step zone in both layouts).
+      // Inside Schedule, swiping AWAY from the Tasks page (right
+      // when Schedule is first, left when Tasks is first) never
+      // switches pages - that empty side is the week-step zone;
+      // swiping toward Tasks always switches to it.
       const currentView = activeViewRef.current;
+      const scheduleFirstNow = scheduleFirstRef.current;
       const onRight =
         currentView === 'schedule'
-          ? scheduleFirstRef.current
+          ? scheduleFirstNow
             ? 'todos'
             : null
-          : scheduleFirstRef.current
+          : scheduleFirstNow
             ? null
             : 'schedule';
       const onLeft =
         currentView === 'todos'
-          ? scheduleFirstRef.current
+          ? scheduleFirstNow
             ? 'schedule'
             : null
-          : scheduleFirstRef.current
+          : scheduleFirstNow
             ? null
             : 'todos';
-      const swipeTarget =
-        dx < 0 ? onRight : currentView === 'schedule' ? null : onLeft;
+      const isWeekZoneSwipe =
+        currentView === 'schedule' &&
+        (scheduleFirstNow ? dx > 0 : dx < 0);
+      const swipeTarget = isWeekZoneSwipe ? null : dx < 0 ? onRight : onLeft;
       switchView(swipeTarget || currentView);
     },
     [switchView],
@@ -1102,13 +1107,20 @@ function AppShell() {
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
       if (horizontal) {
         // Leftward flick -> page on the right; rightward -> page on
-        // the left, except inside Schedule (rightward is the
-        // week-step zone in both layouts, never a page switch).
+        // the left, except inside Schedule swiping away from the
+        // Tasks page (right when Schedule is first, left when Tasks
+        // is first) - that empty side is the week-step zone and
+        // never switches; swiping toward Tasks always switches.
         if (dx < -64 || (dx < -36 && vx < -0.6)) {
-          target = pageOnRight(current) || current;
+          target =
+            current === 'schedule' && !scheduleFirstRef.current
+              ? current
+              : pageOnRight(current) || current;
         } else if (dx > 64 || (dx > 36 && vx > 0.6)) {
           target =
-            current === 'schedule' ? current : pageOnLeft(current) || current;
+            current === 'schedule' && scheduleFirstRef.current
+              ? current
+              : pageOnLeft(current) || current;
         }
       }
       if (target !== current) {
@@ -1202,10 +1214,16 @@ function AppShell() {
           if (isPageDragLocked()) return;
           if (dragSwitchedRef.current || weekSwipedRef.current) return;
           const current = activeViewRef.current;
-          // Inside Schedule, swiping RIGHT locks the gesture to the
-          // schedule itself and jumps to the next 7 days instead of
-          // page-switching.
-          if (current === 'schedule' && gestureState.dx > 72) {
+          // Inside Schedule, swiping AWAY from the Tasks page locks
+          // the gesture to the schedule itself and jumps to the
+          // next 7 days instead of page-switching. Away is right
+          // when Schedule sits first (left), left when Tasks sits
+          // first (Schedule on the right) - swiping toward Tasks
+          // switches pages in both layouts.
+          const awayFromTasks = scheduleFirstRef.current
+            ? gestureState.dx
+            : -gestureState.dx;
+          if (current === 'schedule' && awayFromTasks > 72) {
             weekSwipedRef.current = true;
             stopDragSmoothing();
             settleDragToCenter();
@@ -1216,7 +1234,7 @@ function AppShell() {
           // row swishes to the new page (locked while it slides).
           // Leftward brings in the right-hand page, rightward the
           // left-hand one (order follows the starting screen; the
-          // Schedule rightward week-jump above already returned).
+          // Schedule week-jump above already returned).
           if (gestureState.dx < -72) {
             const rightPage = pageOnRight(current);
             if (rightPage) switchViaDrag(rightPage);
@@ -1359,7 +1377,10 @@ function AppShell() {
         if (!drag.claimed) return;
 
         const current = activeViewRef.current;
-        if (current === 'schedule' && dx > 72 && !weekSwipedRef.current) {
+        // Schedule week-jump: swiping away from the Tasks page
+        // (right when Schedule is first, left when Tasks is first).
+        const awayFromTasks = scheduleFirstRef.current ? dx : -dx;
+        if (current === 'schedule' && awayFromTasks > 72 && !weekSwipedRef.current) {
           weekSwipedRef.current = true;
           stopDragSmoothing();
           springDragBack();
@@ -1372,7 +1393,7 @@ function AppShell() {
         // Flip at the threshold; the row then swishes (locked).
         // Leftward brings in the right-hand page, rightward the
         // left-hand one (order follows the starting screen; the
-        // Schedule week-jump above already handled rightward there).
+        // Schedule week-jump above already handled the away side).
         if (dx < -72) {
           const rightPage = pageOnRight(current);
           if (rightPage && switchViaDrag(rightPage)) {
@@ -1815,6 +1836,11 @@ function AppShell() {
     const pref = view === 'todos' ? 'todos' : 'schedule';
     setStartView(pref);
     writeAppSettings({ startView: pref });
+    // Land on the chosen page right away: the pages legitimately
+    // swap sides (chosen page first/on the left, the other on its
+    // right) and the user sees their pick in place as settings
+    // closes - not just on the next launch.
+    switchViewRef.current?.(pref);
   }, []);
 
   const handleQuickAddTodo = useCallback(
