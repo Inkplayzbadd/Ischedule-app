@@ -10,7 +10,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.ischedule.app",
-      "deploymentTarget": "15.0"
+      "deploymentTarget": "17.0"
     },
     "android": {
       "package": "com.ischedule.app",

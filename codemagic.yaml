@@ -13,9 +13,9 @@ workflows:
         script: |
           npx expo prebuild --platform ios --clean
 
-      - name: Set iOS 15.0 deployment target and install pods
+      - name: Set iOS 17.0 deployment target and install pods
         script: |
-          cd ios && sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '15.0'/" Podfile && find ../node_modules -name "*.podspec" -exec sed -i '' "s/deployment_target = '[0-9.]*'/deployment_target = '15.0'/g" {} \; && pod install
+          cd ios && sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '17.0'/" Podfile && find ../node_modules -name "*.podspec" -exec sed -i '' "s/deployment_target = '[0-9.]*'/deployment_target = '17.0'/g" {} \; && pod install
 
       - name: Archive
         script: |
