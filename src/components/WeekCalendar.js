@@ -31,8 +31,8 @@ const ROW_H = 48;
  * calendar springs it open to the whole month (rows above and
  * below reveal in place) and flips up to collapse it back. Cells
  * are styled like the month calendar
- * in the event editor, with a blue rectangular line under the
- * number on any day that has events. Tapping a day selects it.
+ * in the event editor, with blue lines under the number stacking
+ * one per event on days that have events. Tapping a day selects it.
  * The calendar never "grabs" a press: there is no hold-to-scrub,
  * and sideways swipes starting here page the month (handled by
  * the containers in App, which tag the touch at capture time) -
@@ -84,10 +84,15 @@ export default function WeekCalendar({
       : -1;
 
 
-  const datesWithEvents = useMemo(
-    () => new Set((events || []).map((event) => event.date)),
-    [events],
-  );
+  // Event count per day: the blue line under a day number stacks
+  // one line per event (up to 3, like a hamburger glyph).
+  const eventCountByDate = useMemo(() => {
+    const counts = new Map();
+    (events || []).forEach((event) => {
+      counts.set(event.date, (counts.get(event.date) || 0) + 1);
+    });
+    return counts;
+  }, [events]);
 
   const gridHeight = progress.interpolate({
     inputRange: [0, 1],
@@ -188,7 +193,7 @@ export default function WeekCalendar({
     const isToday = iso === todayISO;
     const isSelected = iso === selectedISO;
     const isDragHover = getTodoDragSession().hoverDateISO === iso;
-    const hasEvents = datesWithEvents.has(iso);
+    const eventCount = eventCountByDate.get(iso) || 0;
 
     return (
       <Pressable
@@ -224,10 +229,20 @@ export default function WeekCalendar({
           >
             {day.getDate()}
           </Text>
-          {hasEvents ? (
-            <View
-              style={[styles.eventLine, isSelected && styles.eventLineSelected]}
-            />
+          {eventCount > 0 ? (
+            <View style={styles.eventLines}>
+              {Array.from({ length: Math.min(eventCount, 3) }).map(
+                (_unused, index) => (
+                  <View
+                    key={index}
+                    style={[
+                      styles.eventLine,
+                      isSelected && styles.eventLineSelected,
+                    ]}
+                  />
+                ),
+              )}
+            </View>
           ) : isToday && !isSelected ? (
             <View style={styles.todayDot} />
           ) : null}
@@ -390,13 +405,19 @@ const styles = StyleSheet.create({
   numberOutside: {
     color: palette.textFaint,
   },
-  // Blue rectangular line under the number on days with events.
-  eventLine: {
+  // Blue lines under the number on days with events: one per
+  // event, stacked (capped at 3, hamburger-style) and anchored to
+  // the bottom of the cell so the stack grows up toward the number.
+  eventLines: {
     position: 'absolute',
-    bottom: 8,
+    bottom: 3,
     alignSelf: 'center',
+    alignItems: 'center',
+    gap: 2,
+  },
+  eventLine: {
     width: 20,
-    height: 4,
+    height: 3,
     borderRadius: 2,
     backgroundColor: palette.accent,
   },

@@ -18,7 +18,7 @@ import useInstantPress from '../utils/useInstantPress';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
-  { key: 'todos', label: 'Assignments', icon: 'list-outline' },
+  { key: 'todos', label: 'Tasks', icon: 'list-outline' },
 ];
 
 
@@ -28,7 +28,9 @@ const OPTIONS = [
  * surface grows out of the gear row that was pressed (`origin` rect in
  * window coordinates) until it covers the whole screen, and collapses
  * back into that spot on close. Dragging the header down also dismisses.
- * Lets the user choose which screen opens first: Schedule or Assignments.
+ * Lets the user choose which screen opens first: Schedule or Tasks.
+ * The choice also picks the page order: Tasks-first puts the Tasks
+ * page on the left of the carousel (Schedule on the right).
  */
 export default function SettingsSheet({ visible, origin, startView, onSelect, onClose }) {
   const insets = useSafeAreaInsets();

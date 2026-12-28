@@ -164,6 +164,13 @@ function AppShell() {
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
   const [startView, setStartView] = useState('schedule');
+  // Page order follows the starting-screen choice: Schedule-first
+  // (default) puts Schedule on the left and Tasks on the right;
+  // choosing Tasks in Main Settings swaps them. The ref mirrors it
+  // for the gesture handlers created once with useMemo/useCallback.
+  const scheduleFirst = startView !== 'todos';
+  const scheduleFirstRef = useRef(true);
+  scheduleFirstRef.current = scheduleFirst;
   const [startupViewLoaded, setStartupViewLoaded] = useState(false);
   const [settingsOrigin, setSettingsOrigin] = useState(null);
   const [savedCategories, setSavedCategories] = useState([]);
@@ -295,22 +302,33 @@ function AppShell() {
         if (s.pointerX == null || s.pointerY == null) return;
         const topZone = insets.top + 96;
         // Dragging the row hamburger into the Schedule side flips the
-        // page mid-drag: reaching the left screen edge (or the old
-        // top-left zone) goes to Schedule, the right edge (or top-right
-        // zone) comes back — the finger never leaves the handle.
+        // page mid-drag: reaching the Schedule-side screen edge (or
+        // that side's top zone) goes to Schedule, the Tasks side
+        // comes back — the finger never leaves the handle. Which
+        // side Schedule is on follows the page order (Tasks-first
+        // puts Schedule on the right).
+        const scheduleOnRight = !scheduleFirstRef.current;
+        const inScheduleZone = scheduleOnRight
+          ? (s.pointerY <= topZone && s.pointerX >= width / 2) ||
+            s.pointerX >= width - 64
+          : (s.pointerY <= topZone && s.pointerX < width / 2) ||
+            s.pointerX <= 64;
+        const inTodosZone = scheduleOnRight
+          ? (s.pointerY <= topZone && s.pointerX < width / 2) ||
+            s.pointerX <= 64
+          : (s.pointerY <= topZone && s.pointerX >= width / 2) ||
+            s.pointerX >= width - 64;
         if (
           !s.crossedPage &&
           activeViewRef.current === 'todos' &&
-          ((s.pointerY <= topZone && s.pointerX < width / 2) ||
-            s.pointerX <= 64)
+          inScheduleZone
         ) {
           setTodoDragCrossPage('schedule');
           switchViewRef.current('schedule');
         } else if (
           s.crossedPage === 'schedule' &&
           activeViewRef.current === 'schedule' &&
-          ((s.pointerY <= topZone && s.pointerX >= width / 2) ||
-            s.pointerX >= width - 64)
+          inTodosZone
         ) {
           setTodoDragCrossPage(null);
           switchViewRef.current('todos');
@@ -412,7 +430,7 @@ function AppShell() {
     );
   useEffect(() => {
     measureMonthNav();
-  }, [measureMonthNav, pageInnerWidth, calendarOpen, activeView]);
+  }, [measureMonthNav, pageInnerWidth, calendarOpen, activeView, scheduleFirst]);
   const pendingBuildRef = useRef(null);
   const reloadTimerRef = useRef(null);
   const eventEditorOpenRef = useRef(false);
@@ -450,7 +468,7 @@ function AppShell() {
   } = useTodos({ lazy: true });
 
   // Startup screen preference: applied once before the first paint
-  // settles, so choosing Assignments lands straight on that page
+  // settles, so choosing Tasks lands straight on that page
   // (carousel offset set directly, no slide-across flash).
   useEffect(() => {
     let cancelled = false;
@@ -460,10 +478,15 @@ function AppShell() {
         const pref = saved.startView === 'todos' ? 'todos' : 'schedule';
         setStartView(pref);
         if (pref === 'todos') {
+          // Tasks-first layout: flip the order ref synchronously so
+          // the resting offset computed below is already correct
+          // (the tasks page rests at 0 when it sits on the left).
+          scheduleFirstRef.current = false;
           activateTodos();
-          dragTargetRef.current = -Math.round(pageWidthRef.current);
-          dragCurrentRef.current = -Math.round(pageWidthRef.current);
-          dragX.setValue(-Math.round(pageWidthRef.current));
+          const rest = restingXFor('todos');
+          dragTargetRef.current = rest;
+          dragCurrentRef.current = rest;
+          dragX.setValue(rest);
           prevViewRef.current = 'todos';
           setActiveView('todos');
         }
@@ -926,7 +949,30 @@ function AppShell() {
       }
       if (Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
 
-      switchView(dx < 0 ? 'todos' : 'schedule');
+      // Swipe left brings in the page on the right, swipe right the
+      // page on the left (order follows the starting-screen choice).
+      // A rightward swipe inside Schedule never switches pages (it
+      // is the week-step zone in both layouts).
+      const currentView = activeViewRef.current;
+      const onRight =
+        currentView === 'schedule'
+          ? scheduleFirstRef.current
+            ? 'todos'
+            : null
+          : scheduleFirstRef.current
+            ? null
+            : 'schedule';
+      const onLeft =
+        currentView === 'todos'
+          ? scheduleFirstRef.current
+            ? 'schedule'
+            : null
+          : scheduleFirstRef.current
+            ? null
+            : 'todos';
+      const swipeTarget =
+        dx < 0 ? onRight : currentView === 'schedule' ? null : onLeft;
+      switchView(swipeTarget || currentView);
     },
     [switchView],
   );
@@ -956,10 +1002,35 @@ function AppShell() {
       event?.nativeEvent?.timestamp ?? event?.timeStamp ?? null;
   }, []);
 
+  // Neighbouring pages in the current order (Schedule-first by
+  // default; Tasks-first when that is the starting screen). Swipe
+  // left (dx < 0) brings in the page on the right; swipe right
+  // brings in the page on the left.
+  const pageOnRight = (view) =>
+    scheduleFirstRef.current
+      ? view === 'schedule'
+        ? 'todos'
+        : null
+      : view === 'todos'
+        ? 'schedule'
+        : null;
+  const pageOnLeft = (view) =>
+    scheduleFirstRef.current
+      ? view === 'todos'
+        ? 'schedule'
+        : null
+      : view === 'schedule'
+        ? 'todos'
+        : null;
+
   const restingXFor = useCallback(
     // Rounded to whole pixels: a fractional page width left a
     // sub-pixel sliver of the other page visible at the edge.
-    (view) => (view === 'todos' ? -Math.round(pageWidthRef.current) : 0),
+    // The first page in the current order rests at 0.
+    (view) =>
+      view === (scheduleFirstRef.current ? 'schedule' : 'todos')
+        ? 0
+        : -Math.round(pageWidthRef.current),
     [],
   );
 
@@ -1025,8 +1096,15 @@ function AppShell() {
       let target = current;
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
       if (horizontal) {
-        if (dx < -64 || (dx < -36 && vx < -0.6)) target = 'todos';
-        else if (dx > 64 || (dx > 36 && vx > 0.6)) target = 'schedule';
+        // Leftward flick -> page on the right; rightward -> page on
+        // the left, except inside Schedule (rightward is the
+        // week-step zone in both layouts, never a page switch).
+        if (dx < -64 || (dx < -36 && vx < -0.6)) {
+          target = pageOnRight(current) || current;
+        } else if (dx > 64 || (dx > 36 && vx > 0.6)) {
+          target =
+            current === 'schedule' ? current : pageOnLeft(current) || current;
+        }
       }
       if (target !== current) {
         stopDragSmoothing();
@@ -1080,6 +1158,19 @@ function AppShell() {
     setSwishing(false);
   }, [pageInnerWidth, dragX, restingXFor]);
 
+  /* When the starting-screen choice flips the page order (in Main
+     Settings), snap the row to the active page's new resting
+     offset so the layout swaps with the active page staying put. */
+  useEffect(() => {
+    if (dragRafRef.current != null || dragSwitchedRef.current) return;
+    if (swishingRef.current) return;
+    const rest = restingXFor(activeViewRef.current);
+    dragX.stopAnimation();
+    dragX.setValue(rest);
+    dragCurrentRef.current = rest;
+    dragTargetRef.current = rest;
+  }, [scheduleFirst, dragX, restingXFor]);
+
   const swipePanResponder = useMemo(
     () =>
       PanResponder.create({
@@ -1118,10 +1209,15 @@ function AppShell() {
           }
           // No live follow: at the threshold the view flips and the
           // row swishes to the new page (locked while it slides).
-          if (current === 'schedule' && gestureState.dx < -72) {
-            switchViaDrag('todos');
-          } else if (current === 'todos' && gestureState.dx > 72) {
-            switchViaDrag('schedule');
+          // Leftward brings in the right-hand page, rightward the
+          // left-hand one (order follows the starting screen; the
+          // Schedule rightward week-jump above already returned).
+          if (gestureState.dx < -72) {
+            const rightPage = pageOnRight(current);
+            if (rightPage) switchViaDrag(rightPage);
+          } else if (gestureState.dx > 72) {
+            const leftPage = pageOnLeft(current);
+            if (leftPage) switchViaDrag(leftPage);
           }
         },
         onPanResponderRelease: (_event, gestureState) => {
@@ -1269,13 +1365,18 @@ function AppShell() {
         }
         if (weekSwipedRef.current) return;
         // Flip at the threshold; the row then swishes (locked).
-        if (current === 'schedule' && dx < -72) {
-          if (switchViaDrag('todos')) {
+        // Leftward brings in the right-hand page, rightward the
+        // left-hand one (order follows the starting screen; the
+        // Schedule week-jump above already handled rightward there).
+        if (dx < -72) {
+          const rightPage = pageOnRight(current);
+          if (rightPage && switchViaDrag(rightPage)) {
             mouseDragRef.current = null;
             cleanup();
           }
-        } else if (current === 'todos' && dx > 72) {
-          if (switchViaDrag('schedule')) {
+        } else if (dx > 72) {
+          const leftPage = pageOnLeft(current);
+          if (leftPage && switchViaDrag(leftPage)) {
             mouseDragRef.current = null;
             cleanup();
           }
@@ -2341,6 +2442,9 @@ function AppShell() {
                 styles.carouselPage,
                 {
                   width: pageInnerWidth,
+                  // Page order follows the starting-screen choice:
+                  // Schedule-first (default) or Tasks-first.
+                  order: scheduleFirst ? 0 : 1,
                   // At rest the inactive page is fully invisible and
                   // untouchable (locked on the active page). During
                   // the swish both pages show so the slide reads as
@@ -2519,6 +2623,7 @@ function AppShell() {
                 styles.carouselPage,
                 {
                   width: pageInnerWidth,
+                  order: scheduleFirst ? 1 : 0,
                   opacity: swishing || activeView === 'todos' ? 1 : 0,
                 },
               ]}
