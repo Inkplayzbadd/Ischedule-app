@@ -47,6 +47,7 @@ export default function WeekCalendar({
   onSelect,
   expanded,
   onToggleExpanded,
+  monthGestureRef = null,
 }) {
   const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
@@ -190,6 +191,9 @@ export default function WeekCalendar({
   );
 
   const handleCellLongPress = (iso, event) => {
+    // A swipe that started in a month zone (see App) pages months
+    // smoothly — never grab it into hold-to-scrub week stepping.
+    if (monthGestureRef?.current) return;
     const pageX = event?.nativeEvent?.pageX ?? 0;
     holdRef.current = { active: true, iso, anchorX: pageX, stepped: false };
     setPageDragLocked(true);

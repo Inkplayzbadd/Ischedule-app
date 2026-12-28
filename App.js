@@ -368,24 +368,42 @@ function AppShell() {
   // page-swipe handlers check monthGestureRef before claiming.
   const monthNavRef = useRef(null);
   const monthNavRectRef = useRef(null);
+  // Month-swipe zones beyond the label itself: the whole schedule
+  // calendar container and the selected-day section (heading,
+  // event cards and the "Nothing scheduled" box). Swipes starting
+  // in any zone page months smoothly instead of being grabbed by
+  // the page swipe (or the calendar's hold-to-scrub, which checks
+  // monthGestureRef via WeekCalendar).
+  const weekCardRef = useRef(null);
+  const weekCardRectRef = useRef(null);
+  const daySectionRef = useRef(null);
+  const daySectionRectRef = useRef(null);
   const monthGestureRef = useRef(false);
   // True while the month label's swish slide runs (locked, like the
   // page swish): month gestures are ignored until it lands.
   const monthSwishRef = useRef(false);
   const monthWheelAccRef = useRef(0);
   const measureMonthNav = useCallback(() => {
-    monthNavRef.current?.measureInWindow?.((x, y, w, h) => {
-      if (w > 0 && h > 0) {
-        monthNavRectRef.current = { x, y, width: w, height: h };
-      }
-    });
+    const measure = (ref, store) => {
+      ref.current?.measureInWindow?.((x, y, w, h) => {
+        if (w > 0 && h > 0) {
+          store.current = { x, y, width: w, height: h };
+        }
+      });
+    };
+    measure(monthNavRef, monthNavRectRef);
+    measure(weekCardRef, weekCardRectRef);
+    measure(daySectionRef, daySectionRectRef);
   }, []);
-  const pointInMonthNav = (x, y) => {
-    const r = monthNavRectRef.current;
-    return (
-      !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
+  const pointInMonthNav = (x, y) =>
+    [
+      monthNavRectRef.current,
+      weekCardRectRef.current,
+      daySectionRectRef.current,
+    ].some(
+      (r) =>
+        !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height,
     );
-  };
   useEffect(() => {
     measureMonthNav();
   }, [measureMonthNav, pageInnerWidth, calendarOpen, activeView]);
@@ -2237,6 +2255,8 @@ function AppShell() {
             >
             {/* ---------- week calendar ---------- */}
             <Animated.View
+              ref={weekCardRef}
+              {...(Platform.OS === 'web' ? { onWheel: handleMonthWheel } : {})}
               style={[
                 styles.weekCard,
                 {
@@ -2289,10 +2309,15 @@ function AppShell() {
                 onSelect={selectDay}
                 expanded={calendarOpen}
                 onToggleExpanded={() => setCalendarOpen((v) => !v)}
+                monthGestureRef={monthGestureRef}
               />
             </Animated.View>
 
             {/* ---------- selected day ---------- */}
+            <View
+              ref={daySectionRef}
+              {...(Platform.OS === 'web' ? { onWheel: handleMonthWheel } : {})}
+            >
             <View style={styles.dayHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.dayTitle}>
@@ -2366,6 +2391,7 @@ function AppShell() {
                 ) : null}
               </View>
             )}
+            </View>
             </View>
             <View
               style={[

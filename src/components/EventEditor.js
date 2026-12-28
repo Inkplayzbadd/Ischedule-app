@@ -343,9 +343,28 @@ export default function EventEditor({
               decelerationRate="normal"
               showsVerticalScrollIndicator={false}
             >
+              <View
+                style={[
+                  styles.fieldContainer,
+                  error ? styles.fieldContainerError : null,
+                ]}
+              >
+                <Text style={styles.fieldLabel}>Title</Text>
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                  value={title}
+                  onChangeText={(text) => {
+                    setTitle(text);
+                    if (error) setError('');
+                  }}
+                  style={styles.fieldInput}
+                  accessibilityLabel="Title"
+                  returnKeyType="next"
+                  maxLength={80}
+                />
+              </View>
+
               <View style={styles.calendarCard}>
                 <MonthCalendar bare values={dates} onChange={setDates} />
-                <View style={styles.cardDivider} />
                 <AccordionRow
                   flat
                   title="Starts"
@@ -358,7 +377,6 @@ export default function EventEditor({
                     onChange={handleSliderStart}
                   />
                 </AccordionRow>
-                <View style={styles.cardDivider} />
                 <AccordionRow
                   flat
                   title="Ends"
@@ -407,33 +425,13 @@ export default function EventEditor({
               <Text style={styles.label}>Color</Text>
               <ColorPicker value={color} onChange={setColor} />
 
-              <View
-                style={[
-                  styles.fieldContainer,
-                  error ? styles.fieldContainerError : null,
-                ]}
-              >
-                <Text style={styles.fieldLabel}>Title</Text>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
-                  value={title}
-                  onChangeText={(text) => {
-                    setTitle(text);
-                    if (error) setError('');
-                  }}
-                  style={styles.fieldInput}
-                  accessibilityLabel="Title"
-                  returnKeyType="next"
-                  maxLength={80}
-                />
-              </View>
-
               <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
-                <Text style={styles.fieldLabel}>Description</Text>
+                <Text style={styles.fieldLabel}>Description (optional)</Text>
                 <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={notes}
                   onChangeText={setNotes}
                   style={[styles.fieldInput, styles.notesInput]}
-                  accessibilityLabel="Description"
+                  accessibilityLabel="Description (optional)"
                   multiline
                   maxLength={200}
                 />
@@ -639,18 +637,14 @@ const styles = StyleSheet.create({
     minHeight: 56,
     textAlignVertical: 'top',
   },
-  // Calendar + Starts + Ends joined into ONE card box, separated by
-  // inset hairlines (the calendar and accordion rows render flat
-  // inside it).
+  // Calendar + Starts + Ends joined into ONE card box with no
+  // dividing lines (the calendar and accordion rows render flat
+  // inside it, stacked directly).
   calendarCard: {
     borderRadius: radius.lg,
     backgroundColor: palette.bgElevated,
     overflow: 'hidden',
-  },
-  cardDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: palette.separator,
-    marginHorizontal: spacing.md,
+    marginTop: spacing.lg,
   },
   summaryRow: {
     flexDirection: 'row',
