@@ -18,7 +18,7 @@ const OPTIONS = [
   { key: 'todos', label: 'Assignments', icon: 'list-outline' },
 ];
 
-/** iOS-style switch shown on the right of each First screen row: blue
+/** iOS-style switch shown on the right of each Starting screen row: blue
  * track + thumb slid right when that screen opens first, grey +
  * thumb left when it doesn't. Thumb (transform) and track fill
  * (opacity) animate on the native driver. */
@@ -27,8 +27,8 @@ function FirstScreenSwitch({ on }) {
   useEffect(() => {
     Animated.timing(anim, {
       toValue: on ? 1 : 0,
-      duration: 200,
-      easing: Easing.out(Easing.cubic),
+      duration: 220,
+      easing: Easing.inOut(Easing.cubic),
       useNativeDriver: true,
     }).start();
   }, [on, anim]);
@@ -167,13 +167,13 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
             paddingTop: insets.top + spacing.lg,
             paddingBottom: insets.bottom + spacing.xl,
             opacity: progress.interpolate({
-              inputRange: [0.25, 1],
+              inputRange: [0.4, 1],
               outputRange: [0, 1],
             }),
             transform: [
               {
                 translateY: progress.interpolate({
-                  inputRange: [0.35, 1],
+                  inputRange: [0.45, 1],
                   outputRange: [12, 0],
                 }),
               },
@@ -197,7 +197,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           </Pressable>
         </View>
 
-        <Text style={styles.label}>First screen</Text>
+        <Text style={styles.label}>Starting screen</Text>
         <View style={styles.optionsCard}>
           {OPTIONS.map((option) => {
             const selected = startView === option.key;
@@ -277,10 +277,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     textTransform: 'uppercase',
     color: palette.textFaint,
-    marginTop: spacing.lg,
-    marginBottom: spacing.sm,
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
   },
   optionsCard: {
+    alignSelf: 'flex-start',
     borderRadius: radius.lg,
     backgroundColor: palette.surface2,
     overflow: 'hidden',
@@ -288,8 +289,8 @@ const styles = StyleSheet.create({
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 52,
+    gap: 8,
+    minHeight: 48,
     paddingHorizontal: spacing.md,
   },
   optionRowPressed: {
