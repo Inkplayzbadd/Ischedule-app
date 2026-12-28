@@ -2336,7 +2336,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.material,
   },
   modeBlurEdit: {
-    backgroundColor: 'rgba(82, 115, 168, 0.22)',
+    backgroundColor: 'rgba(37, 99, 235, 0.20)',
   },
   modeBlurDelete: {
     backgroundColor: palette.dangerSoft,

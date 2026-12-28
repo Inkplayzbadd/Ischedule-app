@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, softHex } from '../theme';
+import { LinearGradient } from 'expo-linear-gradient';
+import { palette } from '../theme';
 import {
   addDays,
   buildMonthMatrix,
@@ -108,18 +109,34 @@ export default function WeekCalendar({
           pressed && styles.columnPressed,
         ]}
       >
-        <View style={[styles.cell, isSelected && styles.cellSelected]}>
+        <View style={styles.cell}>
+          {isSelected ? (
+            <View style={styles.cellBubbleWrap}>
+              <LinearGradient
+                colors={['#5E93FF', palette.accent, palette.accentDeep]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={styles.cellBubble}
+              >
+                <View style={styles.cellGloss} pointerEvents="none" />
+                <View style={styles.cellGlossLow} pointerEvents="none" />
+              </LinearGradient>
+            </View>
+          ) : null}
           <Text
             style={[
               styles.number,
               outside && styles.numberOutside,
               isToday && !isSelected && styles.numberToday,
+              isSelected && styles.numberSelected,
             ]}
           >
             {day.getDate()}
           </Text>
           {hasEvents ? (
-            <View style={styles.eventLine} />
+            <View
+              style={[styles.eventLine, isSelected && styles.eventLineSelected]}
+            />
           ) : isToday && !isSelected ? (
             <View style={styles.todayDot} />
           ) : null}
@@ -211,7 +228,7 @@ const styles = StyleSheet.create({
   weekday: {
     flex: 1,
     textAlign: 'center',
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '700',
     letterSpacing: 0.5,
     color: palette.text,
@@ -222,17 +239,63 @@ const styles = StyleSheet.create({
   cell: {
     width: '100%',
     height: ROW_H,
-    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cellSelected: {
-    backgroundColor: softHex(palette.accent, 0.22),
+  // Glossy circle around the selected day: a 40x40 gradient bubble
+  // centred in the 48pt row (top 4 = (48 - 40) / 2, marginLeft -20
+  // centres it horizontally), with a white gloss highlight at the
+  // top and a faint bounce light at the bottom.
+  cellBubbleWrap: {
+    position: 'absolute',
+    top: 4,
+    left: '50%',
+    marginLeft: -20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    shadowColor: palette.accent,
+    shadowOpacity: 0.55,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  cellBubble: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cellGloss: {
+    position: 'absolute',
+    top: 3,
+    left: 7,
+    width: 26,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.38)',
+  },
+  cellGlossLow: {
+    position: 'absolute',
+    bottom: 3,
+    left: 10,
+    width: 20,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
   },
   number: {
     fontSize: 17,
     fontWeight: '700',
     color: palette.text,
+  },
+  numberSelected: {
+    color: '#FFFFFF',
+    fontWeight: '800',
   },
   numberToday: {
     color: palette.accentText,
@@ -250,6 +313,10 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: palette.accent,
+  },
+  // On the selected bubble the line sits on dark blue, so flip it white.
+  eventLineSelected: {
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
   },
   todayDot: {
     position: 'absolute',

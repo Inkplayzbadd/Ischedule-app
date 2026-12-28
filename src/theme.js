@@ -26,10 +26,10 @@ export const palette = {
   textDim: '#E8ECF3',
   textFaint: '#C6CEDD',
 
-  // Muted, low-saturation steel-blue accent (not neon).
-  accent: '#5273A8',
-  accentDeep: '#3C587F',
-  accentText: '#9FB6DB',
+  // Dark blue accent.
+  accent: '#2563EB',
+  accentDeep: '#1E40AF',
+  accentText: '#8AB4FF',
   onAccent: '#FFFFFF',
 
   glass: '#1C1C1E',
