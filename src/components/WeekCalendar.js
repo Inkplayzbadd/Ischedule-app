@@ -18,10 +18,8 @@ const ROW_H = 48;
  * month. Week rows are completed with a few dimmed days from the
  * neighbouring months (e.g. Jan 1-3 in December's last week);
  * tapping one selects it and flips to that month. Collapsed it
- * shows just one week row: normally
- * the selected day's row, but collapsing while still on this month
- * (not stepped to next month) rests it on the month's first week
- * (the 1st's row) instead of the last week. The arrow below the
+ * shows just the selected day's week row, so the strip always
+ * matches the date on display in the expanded month. The arrow below the
  * calendar springs it open to the whole month (rows above and
  * below reveal in place) and flips up to collapse it back. Cells
  * are styled like the month calendar
@@ -76,34 +74,6 @@ export default function WeekCalendar({
       ? weekdayIndex(todayDate)
       : -1;
 
-  const selectedIsTodayMonth =
-    selectedDate.getFullYear() === todayDate.getFullYear() &&
-    selectedDate.getMonth() === todayDate.getMonth();
-
-  // Where the collapsed strip rests. Normally the selected day's week
-  // row; collapsing while still on this month (not stepped to next
-  // month) rests on the month's first week row instead of the last
-  // week. Any selection change while collapsed (week arrows, tapping
-  // a day in the strip) hands the rest position back to the selected
-  // day's row.
-  const [restRow, setRestRow] = useState(null);
-  const prevExpandedRef = useRef(expanded);
-  useEffect(() => {
-    const wasExpanded = prevExpandedRef.current;
-    prevExpandedRef.current = expanded;
-    if (wasExpanded && !expanded) {
-      setRestRow(selectedIsTodayMonth ? 0 : null);
-    }
-  }, [expanded, selectedIsTodayMonth]);
-  const prevSelectedRef = useRef(selectedISO);
-  useEffect(() => {
-    if (prevSelectedRef.current !== selectedISO) {
-      prevSelectedRef.current = selectedISO;
-      if (!expanded) {
-        setRestRow(null);
-      }
-    }
-  }, [selectedISO, expanded]);
 
   const datesWithEvents = useMemo(
     () => new Set((events || []).map((event) => event.date)),
@@ -114,7 +84,7 @@ export default function WeekCalendar({
     inputRange: [0, 1],
     outputRange: [ROW_H, totalRows * ROW_H],
   });
-  const collapsedRow = restRow ?? selectedRow;
+  const collapsedRow = selectedRow;
   const gridTranslateY = progress.interpolate({
     inputRange: [0, 1],
     outputRange: [-collapsedRow * ROW_H, 0],
