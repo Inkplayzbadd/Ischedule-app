@@ -25,7 +25,8 @@
     },
     "scheme": "ischedule",
     "plugins": [
-      "./plugins/withIosDeploymentTarget"
+      "./plugins/withIosDeploymentTarget",
+      "./plugins/withFmtXcode26Workaround"
     ]
   }
 }

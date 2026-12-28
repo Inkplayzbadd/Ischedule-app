@@ -8,6 +8,9 @@ workflows:
       # Pin the toolchain Expo SDK 54 was tested with: Xcode 27.x's
       # Swift compiler / iOS 27 SDK breaks ExpoModulesCore (SwiftCompile
       # dies importing Expo-umbrella.h). 26.6 is the stable SDK-54-era pin.
+      # Keep this pin stable across builds (no floating "latest"): Xcode
+      # 26.6's clang is what the fmt 11.0.2 workaround in
+      # plugins/withFmtXcode26Workaround.js is written and verified for.
       xcode: "26.6"
       # Signing (optional): set TEAM_ID (10-character Apple Developer Team
       # ID) in Codemagic project variables and upload a development
@@ -17,6 +20,13 @@ workflows:
       # it exports an unsigned IPA (Payload zip) that can be signed later.
 
     scripts:
+      - name: Show Xcode version
+        script: |
+          # Fail loudly in the log if the pinned Xcode is not the active
+          # one (an earlier run drifted to Xcode 27.2 despite the pin).
+          xcodebuild -version
+          xcode-select -p
+
       - name: Install dependencies
         script: |
           npm ci
@@ -27,7 +37,7 @@ workflows:
 
       - name: Set iOS 17.0 deployment target and install pods
         script: |
-          cd ios && sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '17.0'/" Podfile && find ../node_modules -name "*.podspec" -exec sed -i '' "s/deployment_target = '[0-9.]*'/deployment_target = '17.0'/g" {} \; && pod install
+          rm -rf ios/Pods ios/Podfile.lock && cd ios && sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '17.0'/" Podfile && find ../node_modules -name "*.podspec" -exec sed -i '' "s/deployment_target = '[0-9.]*'/deployment_target = '17.0'/g" {} \; && pod install
 
       - name: Set up signing (if configured)
         script: |
@@ -45,7 +55,8 @@ workflows:
             SIGNING_ARGS=""
             echo "Signing configured — building a signed archive."
           fi
-          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/Schedule.xcarchive $SIGNING_ARGS IPHONEOS_DEPLOYMENT_TARGET=17.0
+          rm -rf build/Schedule.xcarchive build/DerivedData
+          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/Schedule.xcarchive -derivedDataPath build/DerivedData $SIGNING_ARGS IPHONEOS_DEPLOYMENT_TARGET=17.0
 
       - name: Export archive
         script: |
