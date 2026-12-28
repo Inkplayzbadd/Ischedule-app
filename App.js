@@ -50,6 +50,7 @@ import { describeError } from './src/data/eventsRepository';
 import {
   getTodoDragSession,
   setTodoDragCrossPage,
+  setTodoDragHoverFab,
   subscribeTodoDragPointer,
 } from './src/utils/todoDragSession';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
@@ -176,6 +177,25 @@ function AppShell() {
   const [menuRestoreAnchor, setMenuRestoreAnchor] = useState(null);
   const [menuRestoreOpen, setMenuRestoreOpen] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
+  const searchDropAnim = useRef(new Animated.Value(0)).current;
+  const selectedISORef = useRef(selectedISO);
+  selectedISORef.current = selectedISO;
+  // Blue + FAB: measured on demand while an assignment carries over
+  // to Schedule, so dropping onto it can add the event (see the
+  // cross-page drag subscriber below). fabHotAnim springs the FAB
+  // up while the dragged row hovers it.
+  const fabRef = useRef(null);
+  const fabRectRef = useRef(null);
+  const fabHoverRef = useRef(false);
+  const fabHotAnim = useRef(new Animated.Value(1)).current;
+  const [fabDragHover, setFabDragHover] = useState(false);
+  useEffect(() => {
+    Animated.spring(fabHotAnim, {
+      toValue: fabDragHover ? 1.18 : 1,
+      ...FAB_PRESS_IN_SPRING,
+      useNativeDriver: true,
+    }).start();
+  }, [fabDragHover, fabHotAnim]);
   const menuButtonRef = useRef(null);
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -207,27 +227,38 @@ function AppShell() {
     inputRange: [0, 1],
     outputRange: [1, 6],
   });
+  // NOTE: the press feel is pure decoration — a throw inside it (e.g.
+  // an Animated native-driver connection failing on iOS) must never
+  // cancel the Pressable's own onPress, which read as a dead + button.
   const handleFabPressIn = useCallback(() => {
-    fabScaleAnim.stopAnimation();
-    Animated.spring(fabScaleAnim, {
-      toValue: 0.92,
-      ...FAB_PRESS_IN_SPRING,
-      useNativeDriver: true,
-    }).start();
-    Animated.timing(fabShadowAnim, {
-      toValue: 1,
-      duration: 180,
-      useNativeDriver: false,
-    }).start();
+    try {
+      fabScaleAnim.stopAnimation();
+      Animated.spring(fabScaleAnim, {
+        toValue: 0.92,
+        ...FAB_PRESS_IN_SPRING,
+        useNativeDriver: true,
+      }).start();
+      Animated.timing(fabShadowAnim, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: false,
+      }).start();
+    } catch (e) {
+      // Press feel failed; the press itself still counts.
+    }
   }, [fabScaleAnim, fabShadowAnim]);
   const handleFabPressOut = useCallback(() => {
-    fabScaleAnim.stopAnimation();
-    animatePressRelease(fabScaleAnim).start();
-    Animated.timing(fabShadowAnim, {
-      toValue: 0,
-      duration: 260,
-      useNativeDriver: false,
-    }).start();
+    try {
+      fabScaleAnim.stopAnimation();
+      animatePressRelease(fabScaleAnim).start();
+      Animated.timing(fabShadowAnim, {
+        toValue: 0,
+        duration: 260,
+        useNativeDriver: false,
+      }).start();
+    } catch (e) {
+      // Press feel failed; the press itself still counts.
+    }
   }, [fabScaleAnim, fabShadowAnim]);
 
   // Cross-page assignment drag triggers: while a row drag is locked
@@ -239,24 +270,64 @@ function AppShell() {
     () =>
       subscribeTodoDragPointer(() => {
         const s = getTodoDragSession();
-        if (!s.active || s.pointerX == null || s.pointerY == null) return;
+        if (!s.active) {
+          fabRectRef.current = null;
+          if (fabHoverRef.current) {
+            fabHoverRef.current = false;
+            setFabDragHover(false);
+          }
+          return;
+        }
+        if (s.pointerX == null || s.pointerY == null) return;
         const topZone = insets.top + 96;
+        // Dragging the row hamburger into the Schedule side flips the
+        // page mid-drag: reaching the left screen edge (or the old
+        // top-left zone) goes to Schedule, the right edge (or top-right
+        // zone) comes back — the finger never leaves the handle.
         if (
           !s.crossedPage &&
           activeViewRef.current === 'todos' &&
-          s.pointerY <= topZone &&
-          s.pointerX < width / 2
+          ((s.pointerY <= topZone && s.pointerX < width / 2) ||
+            s.pointerX <= 64)
         ) {
           setTodoDragCrossPage('schedule');
           switchViewRef.current('schedule');
         } else if (
           s.crossedPage === 'schedule' &&
           activeViewRef.current === 'schedule' &&
-          s.pointerY <= topZone &&
-          s.pointerX >= width / 2
+          ((s.pointerY <= topZone && s.pointerX >= width / 2) ||
+            s.pointerX >= width - 64)
         ) {
           setTodoDragCrossPage(null);
           switchViewRef.current('todos');
+        }
+        // Blue + drop target while carrying the row over Schedule:
+        // hovering it springs the FAB up and marks the drop, which
+        // adds the event on the date currently on screen.
+        if (getTodoDragSession().crossedPage === 'schedule') {
+          if (!fabRectRef.current) {
+            fabRef.current?.measureInWindow?.((x, y, w, h) => {
+              if (w > 0 && h > 0) {
+                fabRectRef.current = { x, y, width: w, height: h };
+              }
+            });
+          }
+          const r = fabRectRef.current;
+          const overFab = r
+            ? s.pointerX >= r.x - 14 &&
+              s.pointerX <= r.x + r.width + 14 &&
+              s.pointerY >= r.y - 14 &&
+              s.pointerY <= r.y + r.height + 14
+            : false;
+          setTodoDragHoverFab(overFab, selectedISORef.current);
+          if (fabHoverRef.current !== overFab) {
+            fabHoverRef.current = overFab;
+            setFabDragHover(overFab);
+          }
+        } else if (fabHoverRef.current) {
+          fabHoverRef.current = false;
+          setFabDragHover(false);
+          setTodoDragHoverFab(false, null);
         }
       }),
     // insets/width only re-subscribe the listener; refs do the rest.
@@ -1658,6 +1729,124 @@ function AppShell() {
     [normalizedSearch, todos],
   );
 
+  // Global search: events on ANY date, assignments and assignment
+  // lists (categories). Ranked starts-with > word-start > contains >
+  // fuzzy subsequence, so typing "si" already surfaces similar words
+  // live as you type.
+  const searchResults = useMemo(() => {
+    const q = normalizedSearch;
+    if (!q) return [];
+    const rankOf = (text) => {
+      const t = String(text || '').toLowerCase();
+      if (!t) return -1;
+      if (t.startsWith(q)) return 0;
+      const words = t.split(/[^a-z0-9]+/).filter(Boolean);
+      if (words.some((w) => w.startsWith(q))) return 1;
+      if (t.includes(q)) return 2;
+      let i = 0;
+      for (const ch of t) {
+        if (ch === q[i]) {
+          i += 1;
+          if (i === q.length) return 3;
+        }
+      }
+      return -1;
+    };
+    const bestOf = (a, b) => {
+      const x = rankOf(a);
+      const y = rankOf(b);
+      if (x < 0) return y;
+      if (y < 0) return x;
+      return Math.min(x, y);
+    };
+    const out = [];
+    for (const ev of events || []) {
+      const r = bestOf(ev.title, ev.notes);
+      if (r >= 0) {
+        out.push({
+          key: `e-${ev.id}`,
+          kind: 'event',
+          rank: r,
+          title: ev.title,
+          event: ev,
+          dateISO: ev.date,
+          start: ev.start,
+        });
+      }
+    }
+    for (const todo of todos || []) {
+      const r = bestOf(todo.title, todo.category);
+      if (r >= 0) {
+        out.push({
+          key: `t-${todo.id}`,
+          kind: 'todo',
+          rank: r,
+          title: todo.title,
+          todo,
+          category: todo.category,
+        });
+      }
+    }
+    for (const cat of todoCategories) {
+      const r = rankOf(cat.category);
+      if (r >= 0) {
+        out.push({
+          key: `c-${cat.key}`,
+          kind: 'category',
+          rank: r,
+          title: cat.category,
+          category: cat.category,
+        });
+      }
+    }
+    const kindOrder = { event: 0, todo: 1, category: 2 };
+    out.sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        kindOrder[a.kind] - kindOrder[b.kind] ||
+        String(a.title).localeCompare(String(b.title)),
+    );
+    return out.slice(0, 7);
+  }, [normalizedSearch, events, todos, todoCategories]);
+
+  // Tapping a result closes search and takes you straight to it:
+  // events open on their date, assignments open their editor, and a
+  // list (category) filters the board down to that list.
+  const handleSearchResultPress = useCallback(
+    (result) => {
+      if (!result) return;
+      toggleSearch();
+      if (result.kind === 'event' && result.event) {
+        switchView('schedule');
+        if (result.dateISO) {
+          setSelectedISO(result.dateISO);
+          setWeekStart(startOfWeek(fromISODate(result.dateISO)));
+        }
+        openEditEvent(result.event);
+      } else if (result.kind === 'todo' && result.todo) {
+        switchView('todos');
+        openEditTodo(result.todo);
+      } else if (result.kind === 'category') {
+        switchView('todos');
+        setSearchQuery(result.category || '');
+      }
+    },
+    [toggleSearch, switchView, openEditEvent, openEditTodo],
+  );
+
+  // Dropdown entrance: quick fade + rise whenever it (re)appears or
+  // the query changes, so live results feel animated, not jumpy.
+  useEffect(() => {
+    if (!searchOpen || !normalizedSearch) return;
+    searchDropAnim.setValue(0);
+    Animated.timing(searchDropAnim, {
+      toValue: 1,
+      duration: 190,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [searchOpen, normalizedSearch, searchDropAnim]);
+
   const activeNotice = activeView === 'todos' ? todoNotice : eventNotice;
   const activeLoading =
     activeView === 'todos' ? todoStatus === 'loading' : eventStatus === 'loading';
@@ -1695,6 +1884,7 @@ function AppShell() {
         ]}
         decelerationRate="normal"
         showsVerticalScrollIndicator={false}
+        scrollEnabled={activeView === 'todos'}
         onTouchStart={handleViewTouchStart}
         onTouchEnd={handleViewTouchEnd}
         refreshControl={
@@ -1796,6 +1986,78 @@ function AppShell() {
                   <Ionicons name="close" size={23} color={palette.textFaint} />
                 </Pressable>
               </Animated.View>
+              {searchOpen && normalizedSearch ? (
+                <Animated.View
+                  style={[
+                    styles.searchDropdown,
+                    {
+                      width: searchMaxWidth,
+                      opacity: searchDropAnim,
+                      transform: [
+                        {
+                          translateY: searchDropAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [8, 0],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  {searchResults.length === 0 ? (
+                    <View style={styles.searchResultRow}>
+                      <Text style={styles.searchResultSub} numberOfLines={1}>
+                        No results for \u201C{searchQuery.trim()}\u201D
+                      </Text>
+                    </View>
+                  ) : (
+                    searchResults.map((result, index) => (
+                      <Pressable
+                        key={result.key}
+                        onPress={() => handleSearchResultPress(result)}
+                        accessibilityRole="button"
+                        accessibilityLabel={result.title}
+                        style={({ pressed }) => [
+                          styles.searchResultRow,
+                          pressed && styles.searchResultPressed,
+                        ]}
+                      >
+                        <View style={styles.searchResultHead}>
+                          <Ionicons
+                            name={
+                              result.kind === 'event'
+                                ? 'calendar-outline'
+                                : result.kind === 'category'
+                                  ? 'list-outline'
+                                  : 'checkbox-outline'
+                            }
+                            size={16}
+                            color={
+                              result.kind === 'event'
+                                ? palette.accentText
+                                : palette.textFaint
+                            }
+                          />
+                          <Text style={styles.searchResultTitle} numberOfLines={1}>
+                            {result.title}
+                          </Text>
+                        </View>
+                        <View style={styles.searchResultDivider} />
+                        <Text style={styles.searchResultSub} numberOfLines={1}>
+                          {result.kind === 'event'
+                            ? `Schedule \u00B7 ${result.dateISO ? formatDayHeading(result.dateISO) : ''}${result.start ? ` \u00B7 ${result.start}` : ''}`
+                            : result.kind === 'category'
+                              ? 'Assignments list'
+                              : `Assignments \u00B7 ${result.category || ''}${result.todo?.completed ? ' \u00B7 done' : ''}`}
+                        </Text>
+                        {index < searchResults.length - 1 ? (
+                          <View style={styles.searchResultSeparator} />
+                        ) : null}
+                      </Pressable>
+                    ))
+                  )}
+                </Animated.View>
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -2073,57 +2335,6 @@ function AppShell() {
         onSelect={handleRestoreSource}
       />
 
-      {/* ---------- floating buttons ---------- */}
-      {activeView === 'todos' ? (
-        <Pressable
-          onPress={() => {
-            closeMenu();
-            setNewCategoryOpen(true);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="New category"
-          style={({ pressed }) => [
-            styles.newCategoryFab,
-            { right: fabInset + 84, bottom: insets.bottom + spacing.xl },
-            pressed && styles.fabPressed,
-          ]}
-        >
-          <GlossSheenFill />
-          <View style={styles.categoryIcon}>
-            {[0, 1, 2].map((row) => (
-              <View key={row} style={styles.categoryIconLineRow}>
-                <View style={styles.categoryIconDot} />
-                <View style={styles.categoryIconBar} />
-              </View>
-            ))}
-          </View>
-        </Pressable>
-      ) : null}
-
-      <Pressable
-        onPress={openCreateForActiveView}
-        onPressIn={handleFabPressIn}
-        onPressOut={handleFabPressOut}
-        accessibilityRole="button"
-        accessibilityLabel={activeView === 'todos' ? 'Add assignment' : 'Add event'}
-        style={{ position: 'absolute', right: fabInset, bottom: insets.bottom + spacing.xl }}
-      >
-        <Animated.View
-          style={[
-            styles.fab,
-            {
-              transform: [{ scale: fabScaleAnim }],
-              shadowOpacity: fabShadowOpacity,
-              shadowRadius: fabShadowRadius,
-              shadowOffset: { width: 0, height: fabShadowOffsetY },
-            },
-          ]}
-        >
-          <AccentGlossFill />
-          <Ionicons name="add" size={32} color={palette.onAccent} />
-        </Animated.View>
-      </Pressable>
-
       <CrossPageDragGhost />
 
       {/* ---------- toast ---------- */}
@@ -2203,6 +2414,66 @@ function AppShell() {
         onClose={() => setOverviewOpen(false)}
         onShare={handleShareAssignments}
       />
+
+      {/* ---------- floating buttons ---------- */}
+      {activeView === 'todos' ? (
+        <Pressable
+          onPress={() => {
+            closeMenu();
+            setNewCategoryOpen(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="New category"
+            hitSlop={10}
+          style={({ pressed }) => [
+            styles.newCategoryFab,
+            { right: fabInset + 84, bottom: insets.bottom + spacing.xl },
+            pressed && styles.fabPressed,
+          ]}
+        >
+          <GlossSheenFill />
+          <View style={styles.categoryIcon}>
+            {[0, 1, 2].map((row) => (
+              <View key={row} style={styles.categoryIconLineRow}>
+                <View style={styles.categoryIconDot} />
+                <View style={styles.categoryIconBar} />
+              </View>
+            ))}
+          </View>
+        </Pressable>
+      ) : null}
+
+      <Pressable
+        ref={fabRef}
+        onPress={openCreateForActiveView}
+        onPressIn={handleFabPressIn}
+        onPressOut={handleFabPressOut}
+        hitSlop={10}
+        accessibilityRole="button"
+        accessibilityLabel={activeView === 'todos' ? 'Add assignment' : 'Add event'}
+        style={{
+          position: 'absolute',
+          right: fabInset,
+          bottom: insets.bottom + spacing.xl,
+          zIndex: 60,
+          elevation: 60,
+        }}
+      >
+        <Animated.View
+          style={[
+            styles.fab,
+            {
+              transform: [{ scale: fabScaleAnim }, { scale: fabHotAnim }],
+              shadowOpacity: fabShadowOpacity,
+              shadowRadius: fabShadowRadius,
+              shadowOffset: { width: 0, height: fabShadowOffsetY },
+            },
+          ]}
+        >
+          <AccentGlossFill />
+          <Ionicons name="add" size={32} color={palette.onAccent} />
+        </Animated.View>
+      </Pressable>
     </View>
   );
 }
@@ -2347,6 +2618,54 @@ const styles = StyleSheet.create({
     color: palette.text,
     userSelect: 'auto',
     outlineStyle: 'none',
+  },
+  searchDropdown: {
+    position: 'absolute',
+    top: 54,
+    right: 100,
+    backgroundColor: palette.surface2,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.separator,
+    overflow: 'hidden',
+    zIndex: 80,
+    ...shadow.card,
+  },
+  searchResultRow: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+  },
+  searchResultPressed: {
+    backgroundColor: palette.surface3,
+  },
+  searchResultHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  searchResultTitle: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 15,
+    fontWeight: '600',
+    color: palette.text,
+  },
+  searchResultDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: palette.separator,
+    marginVertical: 5,
+    marginLeft: 24,
+  },
+  searchResultSub: {
+    fontSize: 12,
+    color: palette.textDim,
+    marginLeft: 24,
+  },
+  searchResultSeparator: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: palette.separator,
+    marginTop: 9,
+    marginHorizontal: -spacing.md,
   },
 
   /* banners */

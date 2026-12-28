@@ -35,6 +35,8 @@ let session = {
   pointerY: null,
   crossedPage: null,
   hoverDateISO: null,
+  hoverFab: false,
+  fabDateISO: null,
 };
 
 function notifyPointer() {
@@ -108,6 +110,8 @@ export function startTodoDrag({ todoId, fromKey, title, colorHex }) {
     pointerY: null,
     crossedPage: null,
     hoverDateISO: null,
+    hoverFab: false,
+    fabDateISO: null,
   };
   setPageDragLocked(true);
   measureAllCards();
@@ -139,6 +143,8 @@ export function setTodoDragCrossPage(page) {
     ...session,
     crossedPage: page,
     hoverDateISO: null,
+    hoverFab: page === 'schedule' ? session.hoverFab : false,
+    fabDateISO: page === 'schedule' ? session.fabDateISO : null,
     targetKey:
       page === 'schedule' ? null : session.targetKey === '__schedule__' ? null : session.targetKey,
     targetIndex: page === 'schedule' ? null : session.targetIndex,
@@ -162,6 +168,17 @@ export function setTodoDragHoverDate(iso) {
   const key = iso ? '__schedule__' : null;
   if (session.hoverDateISO === iso && session.targetKey === key) return;
   session = { ...session, hoverDateISO: iso, targetKey: key };
+  notify();
+}
+
+// Pointer over the blue + (add-event FAB) while on Schedule: dropping
+// there converts the assignment into an event on the date currently
+// on screen (fabDateISO, supplied by App from its selected date).
+export function setTodoDragHoverFab(hover, iso) {
+  if (!session.active || session.crossedPage !== 'schedule') return;
+  const fabDateISO = hover ? iso || null : null;
+  if (session.hoverFab === hover && session.fabDateISO === fabDateISO) return;
+  session = { ...session, hoverFab: hover, fabDateISO };
   notify();
 }
 
@@ -214,6 +231,8 @@ export function endTodoDrag() {
     pointerY: null,
     crossedPage: null,
     hoverDateISO: null,
+    hoverFab: false,
+    fabDateISO: null,
   };
   setPageDragLocked(false);
   notify();

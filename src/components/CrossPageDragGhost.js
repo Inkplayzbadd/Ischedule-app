@@ -31,9 +31,10 @@ export default function CrossPageDragGhost() {
     return null;
   }
 
-  const dateLabel = session.hoverDateISO
-    ? formatDayHeading(session.hoverDateISO)
-    : null;
+  const hoverISO = session.hoverFab && session.fabDateISO
+    ? session.fabDateISO
+    : session.hoverDateISO;
+  const dateLabel = hoverISO ? formatDayHeading(hoverISO) : null;
 
   return (
     <View
@@ -43,7 +44,7 @@ export default function CrossPageDragGhost() {
         {
           left: session.pointerX - 90,
           top: session.pointerY - 72,
-          borderColor: session.hoverDateISO ? palette.accent : palette.separator,
+          borderColor: hoverISO ? palette.accent : palette.separator,
         },
       ]}
     >
@@ -59,7 +60,9 @@ export default function CrossPageDragGhost() {
         </Text>
         {dateLabel ? (
           <Text style={styles.date} numberOfLines={1}>
-            {dateLabel}
+            {session.hoverFab && hoverISO === session.fabDateISO
+              ? `Add event · ${dateLabel}`
+              : dateLabel}
           </Text>
         ) : null}
       </View>
