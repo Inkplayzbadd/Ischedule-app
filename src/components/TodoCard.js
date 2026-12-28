@@ -32,6 +32,7 @@ export default function TodoCard({
   onDelete,
   onDeleteCategory,
   onRenameCategory,
+  onDropTodoOnDate,
   onAdd,
   onReorderTodos,
   onMoveTodoToCategory,
@@ -285,8 +286,16 @@ export default function TodoCard({
     const fromIndex = visibleItems.findIndex((todo) => todo.id === id);
     if (fromIndex < 0) return;
     // Begin the shared cross-container session: locks the page swipe
-    // and measures every card as a potential drop target.
-    startTodoDrag({ todoId: id, fromKey: group.key });
+    // and measures every card as a potential drop target. Title/colour
+    // ride along for the floating ghost when the drag crosses onto
+    // the Schedule page.
+    const draggedTodo = visibleItems.find((todo) => String(todo.id) === String(id));
+    startTodoDrag({
+      todoId: id,
+      fromKey: group.key,
+      title: draggedTodo?.title || '',
+      colorHex: draggedTodo ? colorFor(draggedTodo.color).hex : null,
+    });
     setDrag({
       id,
       dy: 0,
@@ -335,6 +344,19 @@ export default function TodoCard({
     const draggedTodo = visibleItems.find(
       (todo) => String(todo.id) === String(id),
     );
+    // Dropped on a Schedule date after crossing pages: the assignment
+    // becomes an event on that day (handled in App).
+    if (
+      dragSession &&
+      dragSession.crossedPage === 'schedule' &&
+      dragSession.targetKey === '__schedule__' &&
+      dragSession.hoverDateISO &&
+      onDropTodoOnDate &&
+      draggedTodo
+    ) {
+      onDropTodoOnDate({ todo: draggedTodo, dateISO: dragSession.hoverDateISO });
+      return;
+    }
     if (
       dragSession &&
       dragSession.targetKey &&

@@ -1,10 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { palette } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import { setPageDragLocked } from '../utils/pageDragLock';
+import {
+  getTodoDragSession,
+  setTodoDragHoverDate,
+  subscribeTodoDragPointer,
+  subscribeTodoDragSession,
+} from '../utils/todoDragSession';
 import {
   addDays,
   buildMonthMatrix,
@@ -193,16 +199,105 @@ export default function WeekCalendar({
     tickHaptic();
   };
 
+  // Cross-page assignment drag: while an assignment row is held over
+  // the Schedule page, hit-test the pointer against the day cells and
+  // report the hovered date to the drag session (the drop creates an
+  // event there). Rects are (re)measured when the session crosses to
+  // Schedule and again after the carousel slide settles, via
+  // measureInWindow so carousel transforms are accounted for.
+  const dragCellNodesRef = useRef({});
+  const dragRectsRef = useRef([]);
+  const dragWindowRef = useRef(null);
+  const dragWindowRectRef = useRef(null);
+  const measureTimerRef = useRef(null);
+  const [, bumpDragSession] = useReducer((c) => c + 1, 0);
+
+  const measureDragCells = () => {
+    // Visible-window rect: collapsed rows outside it are clipped by
+    // overflow hidden but still have geometry, so hits must be
+    // intersected with the window or invisible rows false-trigger.
+    dragWindowRef.current?.measureInWindow?.((x, y, w, h) => {
+      if (w > 0 && h > 0) dragWindowRectRef.current = { x, y, width: w, height: h };
+    });
+    const rects = [];
+    Object.entries(dragCellNodesRef.current).forEach(([iso, node]) => {
+      try {
+        node?.measureInWindow?.((x, y, w, h) => {
+          if (w > 0 && h > 0) rects.push({ iso, x, y, width: w, height: h });
+        });
+      } catch (e) {
+        // Measurement is best-effort; the next session change retries.
+      }
+    });
+    dragRectsRef.current = rects;
+  };
+
+  useEffect(
+    () =>
+      subscribeTodoDragSession(() => {
+        bumpDragSession();
+        const s = getTodoDragSession();
+        if (s.active && s.crossedPage === 'schedule') {
+          measureDragCells();
+          if (measureTimerRef.current) clearTimeout(measureTimerRef.current);
+          measureTimerRef.current = setTimeout(measureDragCells, 380);
+        } else {
+          dragRectsRef.current = [];
+        }
+      }),
+    [],
+  );
+
+  useEffect(
+    () =>
+      subscribeTodoDragPointer(() => {
+        const s = getTodoDragSession();
+        if (!s.active || s.crossedPage !== 'schedule') return;
+        const { pointerX, pointerY } = s;
+        if (pointerX == null || pointerY == null) return;
+        const win = dragWindowRectRef.current;
+        const inWindow =
+          !win ||
+          (pointerX >= win.x &&
+            pointerX <= win.x + win.width &&
+            pointerY >= win.y &&
+            pointerY <= win.y + win.height);
+        const hit = inWindow
+          ? dragRectsRef.current.find(
+              (r) =>
+                pointerX >= r.x &&
+                pointerX <= r.x + r.width &&
+                pointerY >= r.y &&
+                pointerY <= r.y + r.height,
+            )
+          : null;
+        setTodoDragHoverDate(hit ? hit.iso : null);
+      }),
+    [],
+  );
+
+  useEffect(
+    () => () => {
+      if (measureTimerRef.current) clearTimeout(measureTimerRef.current);
+    },
+    [],
+  );
+
   const renderCell = (day, outside = false) => {
     const iso = toISODate(day);
     const isToday = iso === todayISO;
     const isSelected = iso === selectedISO;
+    const isDragHover = getTodoDragSession().hoverDateISO === iso;
     const isHeld = iso === holdingISO;
     const hasEvents = datesWithEvents.has(iso);
 
     return (
       <Pressable
         key={iso}
+        ref={(node) => {
+          if (node) dragCellNodesRef.current[iso] = node;
+          else delete dragCellNodesRef.current[iso];
+        }}
         onPress={() => {
           cleanupHold();
           if (suppressTapRef.current) {
@@ -251,6 +346,9 @@ export default function WeekCalendar({
         ]}
       >
         <View style={[styles.cell, isHeld && styles.cellHeld]}>
+          {isDragHover && !isSelected ? (
+            <View pointerEvents="none" style={styles.dragHoverBubble} />
+          ) : null}
           {isSelected ? (
             <View style={styles.cellBubbleWrap}>
               <View style={styles.cellBubble}>
@@ -309,6 +407,7 @@ export default function WeekCalendar({
       </View>
 
       <Animated.View
+        ref={dragWindowRef}
         {...weekHoldPanResponder.panHandlers}
         style={[styles.gridWindow, { height: gridHeight }]}
       >
@@ -408,6 +507,19 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.28)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // Drop-target ring while an assignment is dragged over this day.
+  dragHoverBubble: {
+    position: 'absolute',
+    top: 4,
+    left: '50%',
+    marginLeft: -20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: palette.accent,
+    backgroundColor: 'rgba(37, 99, 235, 0.35)',
   },
   // The held/swiped day pops slightly while the finger is down.
   cellHeld: {

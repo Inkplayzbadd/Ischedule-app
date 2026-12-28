@@ -20,6 +20,21 @@ import { accentGlossOverlay, accentGradient } from '../theme';
  *     ...icon/text...
  *   </Pressable>
  */
+/** Sheen only (no blue base) - for dark glossy surfaces like the
+ * category FAB, which keeps its own dark fill underneath. */
+export function GlossSheenFill() {
+  return (
+    <LinearGradient
+      colors={accentGlossOverlay}
+      locations={[0, 0.45, 1]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 0, y: 1 }}
+      style={StyleSheet.absoluteFill}
+      pointerEvents="none"
+    />
+  );
+}
+
 export default function AccentGlossFill() {
   return (
     <>

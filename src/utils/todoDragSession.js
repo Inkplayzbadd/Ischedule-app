@@ -7,20 +7,45 @@ import { setPageDragLocked } from './pageDragLock';
  * whether the pointer is inside it and where the row would land.
  * Starting a drag also locks the Schedule/Assignments page swipe
  * (see pageDragLock) until the drag ends.
+ *
+ * Cross-page drag: dragging into the top Schedule zone flips
+ * crossedPage to 'schedule' (App switches the page while the finger
+ * is still down); the Schedule calendar then hit-tests the pointer
+ * and reports the hovered date via hoverDateISO, and dropping there
+ * converts the assignment into an event on that date. Pointer moves
+ * go to dedicated pointer listeners so session subscribers (cards)
+ * are not re-rendered on every move.
  */
 const cards = new Map(); // categoryKey -> { measure, handleMove, cardRect, rowsRect }
 const listeners = new Set();
+const pointerListeners = new Set();
 
 let session = {
   active: false,
   todoId: null,
+  title: null,
+  colorHex: null,
   fromKey: null,
   targetKey: null,
   targetIndex: null,
   targetCategory: null,
   targetColorKey: null,
   targetIds: null,
+  pointerX: null,
+  pointerY: null,
+  crossedPage: null,
+  hoverDateISO: null,
 };
+
+function notifyPointer() {
+  pointerListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch (e) {
+      // A broken listener must never break the drag.
+    }
+  });
+}
 
 function notify() {
   listeners.forEach((listener) => {
@@ -39,6 +64,11 @@ export function getTodoDragSession() {
 export function subscribeTodoDragSession(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+export function subscribeTodoDragPointer(listener) {
+  pointerListeners.add(listener);
+  return () => pointerListeners.delete(listener);
 }
 
 export function registerTodoCard(key, entry) {
@@ -62,16 +92,22 @@ function measureAllCards() {
   });
 }
 
-export function startTodoDrag({ todoId, fromKey }) {
+export function startTodoDrag({ todoId, fromKey, title, colorHex }) {
   session = {
     active: true,
     todoId: String(todoId),
+    title: title || null,
+    colorHex: colorHex || null,
     fromKey,
     targetKey: null,
     targetIndex: null,
     targetCategory: null,
     targetColorKey: null,
     targetIds: null,
+    pointerX: null,
+    pointerY: null,
+    crossedPage: null,
+    hoverDateISO: null,
   };
   setPageDragLocked(true);
   measureAllCards();
@@ -80,14 +116,53 @@ export function startTodoDrag({ todoId, fromKey }) {
 
 export function moveTodoDrag(x, y) {
   if (!session.active) return;
-  cards.forEach((entry, key) => {
-    if (key === session.fromKey) return;
-    try {
-      entry.handleMove?.(x, y, entry);
-    } catch (e) {
-      // Keep other cards responsive even if one handler fails.
-    }
-  });
+  session = { ...session, pointerX: x, pointerY: y };
+  // While crossed onto Schedule, category hit-testing is suspended:
+  // the Schedule calendar owns the pointer (hoverDateISO) until the
+  // drag crosses back to Assignments.
+  if (session.crossedPage !== 'schedule') {
+    cards.forEach((entry, key) => {
+      if (key === session.fromKey) return;
+      try {
+        entry.handleMove?.(x, y, entry);
+      } catch (e) {
+        // Keep other cards responsive even if one handler fails.
+      }
+    });
+  }
+  notifyPointer();
+}
+
+export function setTodoDragCrossPage(page) {
+  if (!session.active || session.crossedPage === page) return;
+  session = {
+    ...session,
+    crossedPage: page,
+    hoverDateISO: null,
+    targetKey:
+      page === 'schedule' ? null : session.targetKey === '__schedule__' ? null : session.targetKey,
+    targetIndex: page === 'schedule' ? null : session.targetIndex,
+    targetCategory: page === 'schedule' ? null : session.targetCategory,
+    targetColorKey: page === 'schedule' ? null : session.targetColorKey,
+    targetIds: page === 'schedule' ? null : session.targetIds,
+  };
+  if (page === null) {
+    // Back on Assignments: refresh card rects now and again once the
+    // carousel slide settles (measurements during the slide are stale).
+    measureAllCards();
+    setTimeout(() => {
+      if (session.active && session.crossedPage === null) measureAllCards();
+    }, 380);
+  }
+  notify();
+}
+
+export function setTodoDragHoverDate(iso) {
+  if (!session.active || session.crossedPage !== 'schedule') return;
+  const key = iso ? '__schedule__' : null;
+  if (session.hoverDateISO === iso && session.targetKey === key) return;
+  session = { ...session, hoverDateISO: iso, targetKey: key };
+  notify();
 }
 
 export function setTodoDragTarget(key, index, meta = {}) {
@@ -127,12 +202,18 @@ export function endTodoDrag() {
   session = {
     active: false,
     todoId: null,
+    title: null,
+    colorHex: null,
     fromKey: null,
     targetKey: null,
     targetIndex: null,
     targetCategory: null,
     targetColorKey: null,
     targetIds: null,
+    pointerX: null,
+    pointerY: null,
+    crossedPage: null,
+    hoverDateISO: null,
   };
   setPageDragLocked(false);
   notify();
