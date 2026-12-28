@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_EVENT_COLOR, palette, radius, spacing } from '../theme';
@@ -413,7 +414,7 @@ export default function EventEditor({
                 ]}
               >
                 <Text style={styles.fieldLabel}>Title</Text>
-                <TextInput
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={title}
                   onChangeText={(text) => {
                     setTitle(text);
@@ -428,7 +429,7 @@ export default function EventEditor({
 
               <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
                 <Text style={styles.fieldLabel}>Description</Text>
-                <TextInput
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={notes}
                   onChangeText={setNotes}
                   style={[styles.fieldInput, styles.notesInput]}

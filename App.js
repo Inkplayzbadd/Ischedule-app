@@ -24,6 +24,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
 import CrossPageDragGhost from './src/components/CrossPageDragGhost';
+import KeyboardDoneAccessory, {
+  KEYBOARD_DONE_ACCESSORY_ID,
+} from './src/components/KeyboardDoneAccessory';
 import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
@@ -2064,7 +2067,7 @@ function AppShell() {
                 ]}
               >
                 <Ionicons name="search-outline" size={18} color={palette.textFaint} />
-                <TextInput
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={searchQuery}
                   onChangeText={setSearchQuery}
                   placeholder={activeView === 'schedule' ? 'Search events' : 'Search tasks'}
@@ -2485,6 +2488,9 @@ function AppShell() {
       />
 
       <CrossPageDragGhost />
+
+      {/* iOS keyboard accessory (Done button); null on web/Android. */}
+      <KeyboardDoneAccessory />
 
       {/* ---------- toast ---------- */}
       {toast ? (

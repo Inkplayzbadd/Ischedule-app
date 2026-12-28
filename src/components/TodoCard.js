@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Animated, Easing, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { colorFor, palette, radius, spacing } from '../theme';
@@ -737,7 +738,7 @@ export default function TodoCard({
                 <Text style={styles.renameTitle} numberOfLines={1}>
                   {`Edit mode - ${group.category}`}
                 </Text>
-                <TextInput
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={renameDraft}
                   onChangeText={(text) => {

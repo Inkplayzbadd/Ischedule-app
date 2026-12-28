@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
@@ -158,7 +159,7 @@ export default function TodoEditor({
               showsVerticalScrollIndicator={false}
             >
               <Text style={styles.label}>Assignment</Text>
-              <TextInput
+              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={title}
                 onChangeText={(text) => {
                   setTitle(text);
@@ -172,7 +173,7 @@ export default function TodoEditor({
               />
 
               <Text style={styles.label}>Category</Text>
-              <TextInput
+              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={category}
                 onChangeText={handleCategoryChange}
                 placeholder="To-do LIST"

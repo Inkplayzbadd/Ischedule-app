@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
@@ -165,7 +166,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
             ) : null}
 
             <View style={styles.inputRow}>
-              <TextInput
+              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={title}
                 onChangeText={setTitle}
                 placeholder="New assignment"

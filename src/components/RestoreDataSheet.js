@@ -14,6 +14,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -578,7 +579,7 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
                               ]}
                             />
                             {isEditing ? (
-                              <TextInput
+                              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                                 style={styles.renameInput}
                                 value={renameDraft}
                                 onChangeText={setRenameDraft}
