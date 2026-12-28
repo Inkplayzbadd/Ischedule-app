@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Animated, Easing, Modal, PanResponder, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -7,7 +7,9 @@ import { EVENT_COLORS, colorFor, palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
 import AccentGlossFill from './AccentGlossFill';
-import { animateExpand } from '../utils/motion';
+import { animateExpand, PANEL_EXPAND_SPRING } from '../utils/motion';
+import HsvColorPicker from './HsvColorPicker';
+import useRecentColors from '../hooks/useRecentColors';
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
@@ -96,6 +98,18 @@ export default function TodoCard({
   // pencil is the only place colour changes; item pencils offer a
   // name-only panel). Seeded from the group when the panel opens.
   const [renameColorDraft, setRenameColorDraft] = useState(group.colorKey);
+  // Colour picking mirrors the new-category creator exactly: preset/
+  // recent dots record immediately, HSV drags record once settled.
+  const { recents: renameRecents, record: recordRenameColor } =
+    useRecentColors();
+  const handleRenameDotPress = (key) => {
+    recordRenameColor(key, { immediate: true });
+    setRenameColorDraft(key);
+  };
+  const handleRenameHsvChange = (next) => {
+    recordRenameColor(next);
+    setRenameColorDraft(next);
+  };
   const [pencilAnchor, setPencilAnchor] = useState(null);
   const pencilRef = useRef(null);
   const renameAnim = useRef(new Animated.Value(0)).current;
@@ -103,7 +117,7 @@ export default function TodoCard({
   useEffect(() => {
     if (!renameOpen) return;
     renameAnim.setValue(0);
-    animateExpand(renameAnim, 1).start();
+    animateExpand(renameAnim, 1, { spring: PANEL_EXPAND_SPRING }).start();
   }, [renameOpen, renameAnim]);
 
   const openRename = () => {
@@ -166,7 +180,7 @@ export default function TodoCard({
   useEffect(() => {
     if (!itemRenameOpen) return;
     itemRenameAnim.setValue(0);
-    animateExpand(itemRenameAnim, 1).start();
+    animateExpand(itemRenameAnim, 1, { spring: PANEL_EXPAND_SPRING }).start();
   }, [itemRenameOpen, itemRenameAnim]);
 
   const openItemRename = (todo, anchor) => {
@@ -869,6 +883,65 @@ export default function TodoCard({
                 <Text style={styles.renameTitle} numberOfLines={1}>
                   {`Edit mode - ${group.category}`}
                 </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.renameDotsRow}
+                  style={styles.renameDotsScroller}
+                >
+                  {EVENT_COLORS.map((item) => {
+                    const isSelected = renameColorDraft === item.key;
+                    return (
+                      <Pressable
+                        key={item.key}
+                        onPress={() => handleRenameDotPress(item.key)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${item.label} colour`}
+                        accessibilityState={{ selected: isSelected }}
+                        style={({ pressed }) => [
+                          styles.renameDot,
+                          { backgroundColor: item.hex },
+                          isSelected && styles.renameDotSelected,
+                          pressed && styles.renameDotPressed,
+                        ]}
+                      />
+                    );
+                  })}
+
+                  {renameRecents.length > 0 ? (
+                    <>
+                      <View style={styles.renameRecentDivider} />
+                      {renameRecents.map((recent) => {
+                        const recentColor = colorFor(recent);
+                        const isSelected = renameColorDraft === recent;
+                        return (
+                          <Pressable
+                            key={`recent-${recent}`}
+                            onPress={() => handleRenameDotPress(recent)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Recent colour ${recentColor.label}`}
+                            accessibilityState={{ selected: isSelected }}
+                            style={({ pressed }) => [
+                              styles.renameDot,
+                              styles.renameRecentDot,
+                              { backgroundColor: recentColor.hex },
+                              isSelected && styles.renameDotSelected,
+                              pressed && styles.renameDotPressed,
+                            ]}
+                          />
+                        );
+                      })}
+                    </>
+                  ) : null}
+                </ScrollView>
+
+                <View style={styles.renameHsvWrap}>
+                  <HsvColorPicker
+                    value={renameColorDraft}
+                    onChange={handleRenameHsvChange}
+                    squareHeight={144}
+                  />
+                </View>
                 <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={renameDraft}
@@ -898,30 +971,6 @@ export default function TodoCard({
                 {renameError ? (
                   <Text style={styles.renameError}>{renameError}</Text>
                 ) : null}
-                <View style={styles.renameColorRow}>
-                  {EVENT_COLORS.map((c) => {
-                    const selected = c.key === renameColorDraft;
-                    return (
-                      <Pressable
-                        key={c.key}
-                        onPress={() => setRenameColorDraft(c.key)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${c.label} colour`}
-                        accessibilityState={{ selected }}
-                        hitSlop={6}
-                        style={({ pressed }) => [
-                          styles.renameSwatch,
-                          { backgroundColor: c.hex },
-                          pressed && styles.renameSwatchPressed,
-                        ]}
-                      >
-                        {selected ? (
-                          <Ionicons name="checkmark" size={17} color="#0B0D12" />
-                        ) : null}
-                      </Pressable>
-                    );
-                  })}
-                </View>
                 <View style={styles.renameActions}>
                   <Pressable
                     onPress={closeRename}
@@ -1522,21 +1571,44 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.onAccent,
   },
-  renameColorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  // Colour dots + HSV square mirror the new-category creator's
+  // layout and metrics exactly (see TodoCategoryCreator styles).
+  renameDotsScroller: {
+    flexGrow: 0,
+    marginBottom: spacing.md,
+  },
+  renameDotsRow: {
     gap: spacing.sm,
-    marginTop: spacing.md,
-  },
-  renameSwatch: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingRight: spacing.lg,
   },
-  renameSwatchPressed: {
+  renameDot: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    overflow: 'hidden',
+  },
+  renameDotSelected: {
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
+  },
+  renameDotPressed: {
+    opacity: 0.8,
     transform: [{ scale: 0.92 }],
+  },
+  renameRecentDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 38,
+    backgroundColor: palette.separator,
+    marginHorizontal: spacing.xs,
+  },
+  renameRecentDot: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+  renameHsvWrap: {
+    marginBottom: spacing.md,
   },
   items: {
     gap: 2,
