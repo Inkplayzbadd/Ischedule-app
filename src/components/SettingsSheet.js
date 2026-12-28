@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
+import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -42,12 +43,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   const startingTriggerRef = useRef(null);
   const chevronAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(chevronAnim, {
-      toValue: startingOpen ? 1 : 0,
-      duration: 200,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    animateExpand(chevronAnim, startingOpen ? 1 : 0).start();
   }, [startingOpen, chevronAnim]);
 
   useEffect(() => {
@@ -56,10 +52,10 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
     setRendered(true);
     progress.setValue(0);
     dragY.setValue(0);
-    Animated.timing(progress, {
-      toValue: 1,
-      duration: 340,
-      easing: Easing.inOut(Easing.cubic),
+    // Shared expand spring (layout flavour: the morph rect spans
+    // the whole window, so it glides in without overshooting).
+    animateExpand(progress, 1, {
+      spring: EXPAND_LAYOUT_SPRING,
       useNativeDriver: false,
     }).start();
   }, [visible, progress]);
@@ -115,21 +111,11 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
               useNativeDriver: true,
             }).start(() => handleClose());
           } else {
-            Animated.spring(dragY, {
-              toValue: 0,
-              speed: 24,
-              bounciness: 4,
-              useNativeDriver: true,
-            }).start();
+            animateExpand(dragY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
           }
         },
         onPanResponderTerminate: () => {
-          Animated.spring(dragY, {
-            toValue: 0,
-            speed: 24,
-            bounciness: 4,
-            useNativeDriver: true,
-          }).start();
+          animateExpand(dragY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
         },
       }),
     [dragY, handleClose, windowHeight],

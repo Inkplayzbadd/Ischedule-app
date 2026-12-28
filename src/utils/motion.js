@@ -1,0 +1,64 @@
+import { Animated } from 'react-native';
+
+/**
+ * Shared expand motion: the smooth spring feel of the Schedule +
+ * FAB. Pressing the FAB springs it down, overshoots slightly on
+ * release, then settles — every expand/open animation in the app
+ * (sheets, popovers, morphs, calendar, accordions, search, rename
+ * panel) now drives off these presets so they all grow with the
+ * same feel instead of each timing over its own duration/easing.
+ *
+ * Two flavours, chosen by what the animated value drives:
+ *
+ * - `EXPAND_SPRING` (the FAB's own settle spring) for normalised
+ *   0->1 progress values whose outputs are small ranges (a scale
+ *   of 0.92->1, a few px of rise, an opacity). Its slight
+ *   overshoot past 1 reads as the same gentle pop the FAB lands
+ *   with.
+ * - `EXPAND_LAYOUT_SPRING` for values that drive large geometry
+ *   (a sheet rising a full window height, a full-screen morph
+ *   rect, a pixel height). The same overshoot there would fling
+ *   the surface well past its resting frame, so this sibling is
+ *   critically damped: same stiffness family, glides in and
+ *   stops dead on target like the Restore sheet already did.
+ */
+export const FAB_PRESS_IN_SPRING = { stiffness: 420, damping: 13, mass: 0.8 };
+export const FAB_RELEASE_SPRING = { stiffness: 320, damping: 11, mass: 0.9 };
+export const FAB_SETTLE_SPRING = { stiffness: 300, damping: 16, mass: 1 };
+
+export const EXPAND_SPRING = FAB_SETTLE_SPRING;
+export const EXPAND_LAYOUT_SPRING = { stiffness: 260, damping: 30, mass: 0.9 };
+
+/**
+ * Build (but don't start) the shared expand spring for `anim`
+ * towards `toValue`. Returns the animation so callers can start
+ * it, chain a completion callback, or stop it in an effect
+ * cleanup exactly as they did with Animated.timing/spring.
+ */
+export function animateExpand(anim, toValue, options = {}) {
+  const { spring = EXPAND_SPRING, useNativeDriver = true } = options;
+  return Animated.spring(anim, {
+    toValue,
+    ...spring,
+    useNativeDriver,
+  });
+}
+
+/**
+ * The FAB release feel: spring past the resting value to
+ * `overshootValue`, then settle back to `restingValue`.
+ */
+export function animatePressRelease(anim, restingValue = 1, overshootValue = 1.05) {
+  return Animated.sequence([
+    Animated.spring(anim, {
+      toValue: overshootValue,
+      ...FAB_RELEASE_SPRING,
+      useNativeDriver: true,
+    }),
+    Animated.spring(anim, {
+      toValue: restingValue,
+      ...FAB_SETTLE_SPRING,
+      useNativeDriver: true,
+    }),
+  ]);
+}

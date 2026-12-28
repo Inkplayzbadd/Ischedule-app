@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Animated, Easing, PanResponder } from 'react-native';
+import { Animated, PanResponder } from 'react-native';
+import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 
 /**
  * Swipe-down-to-dismiss for bottom sheets. Attach `panHandlers` to the
@@ -11,7 +12,8 @@ import { Animated, Easing, PanResponder } from 'react-native';
 export default function useSwipeDismiss(onClose, visible) {
   const panY = useRef(new Animated.Value(0)).current;
   // Shared-element style entrance: sheets grow out of their button with a
-  // slight scale-up + rise + fade whenever they open.
+  // slight scale-up + rise + fade whenever they open, on the shared
+  // FAB expand spring (see src/utils/motion.js).
   const enter = useRef(new Animated.Value(0)).current;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -20,12 +22,7 @@ export default function useSwipeDismiss(onClose, visible) {
     if (!visible) return;
     panY.setValue(0);
     enter.setValue(0);
-    Animated.timing(enter, {
-      toValue: 1,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    animateExpand(enter, 1).start();
   }, [visible, panY, enter]);
 
   const panHandlers = useMemo(
@@ -46,21 +43,11 @@ export default function useSwipeDismiss(onClose, visible) {
               useNativeDriver: true,
             }).start(() => onCloseRef.current());
           } else {
-            Animated.spring(panY, {
-              toValue: 0,
-              speed: 24,
-              bounciness: 4,
-              useNativeDriver: true,
-            }).start();
+            animateExpand(panY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
           }
         },
         onPanResponderTerminate: () => {
-          Animated.spring(panY, {
-            toValue: 0,
-            speed: 24,
-            bounciness: 4,
-            useNativeDriver: true,
-          }).start();
+          animateExpand(panY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
         },
       }),
     [panY],

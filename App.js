@@ -39,6 +39,11 @@ import {
   toISODate,
   todayISO,
 } from './src/utils/date';
+import {
+  FAB_PRESS_IN_SPRING,
+  animateExpand,
+  animatePressRelease,
+} from './src/utils/motion';
 import { useEvents } from './src/hooks/useEvents';
 import { useTodos } from './src/hooks/useTodos';
 import { describeError } from './src/data/eventsRepository';
@@ -182,8 +187,9 @@ function AppShell() {
   const dragX = useRef(new Animated.Value(0)).current;
   // Blue + FAB press feel: scale springs down to 0.92 on press
   // (low-damping spring), overshoots to 1.05 on release, then
-  // settles at 1.0; the shadow grows while pressed. Applied to the
-  // + button only for now so it can be tested there first.
+  // settles at 1.0; the shadow grows while pressed. These presets
+  // live in src/utils/motion.js and now drive every expand
+  // animation in the app, so the whole UI grows with this feel.
   const fabScaleAnim = useRef(new Animated.Value(1)).current;
   const fabShadowAnim = useRef(new Animated.Value(0)).current;
   const fabShadowOpacity = fabShadowAnim.interpolate({
@@ -202,9 +208,7 @@ function AppShell() {
     fabScaleAnim.stopAnimation();
     Animated.spring(fabScaleAnim, {
       toValue: 0.92,
-      stiffness: 420,
-      damping: 13,
-      mass: 0.8,
+      ...FAB_PRESS_IN_SPRING,
       useNativeDriver: true,
     }).start();
     Animated.timing(fabShadowAnim, {
@@ -215,22 +219,7 @@ function AppShell() {
   }, [fabScaleAnim, fabShadowAnim]);
   const handleFabPressOut = useCallback(() => {
     fabScaleAnim.stopAnimation();
-    Animated.sequence([
-      Animated.spring(fabScaleAnim, {
-        toValue: 1.05,
-        stiffness: 320,
-        damping: 11,
-        mass: 0.9,
-        useNativeDriver: true,
-      }),
-      Animated.spring(fabScaleAnim, {
-        toValue: 1,
-        stiffness: 300,
-        damping: 16,
-        mass: 1,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    animatePressRelease(fabScaleAnim).start();
     Animated.timing(fabShadowAnim, {
       toValue: 0,
       duration: 260,
@@ -516,12 +505,7 @@ function AppShell() {
     } else {
       setSearchOpen(true);
       setSearchMounted(true);
-      Animated.timing(searchAnim, {
-        toValue: 1,
-        duration: 300,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }).start();
+      animateExpand(searchAnim, 1, { useNativeDriver: false }).start();
     }
   }, [searchOpen, searchAnim]);
 

@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colorFor, palette, radius, spacing } from '../theme';
+import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 
 /**
  * Assignments overview, presented full-screen with the same
@@ -41,10 +42,10 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
     setRendered(true);
     progress.setValue(0);
     dragY.setValue(0);
-    Animated.timing(progress, {
-      toValue: 1,
-      duration: 340,
-      easing: Easing.inOut(Easing.cubic),
+    // Shared expand spring (layout flavour: the morph rect spans
+    // the whole window, so it glides in without overshooting).
+    animateExpand(progress, 1, {
+      spring: EXPAND_LAYOUT_SPRING,
       useNativeDriver: false,
     }).start();
   }, [visible, progress]);
@@ -84,21 +85,11 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
               useNativeDriver: true,
             }).start(() => handleClose());
           } else {
-            Animated.spring(dragY, {
-              toValue: 0,
-              speed: 24,
-              bounciness: 4,
-              useNativeDriver: true,
-            }).start();
+            animateExpand(dragY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
           }
         },
         onPanResponderTerminate: () => {
-          Animated.spring(dragY, {
-            toValue: 0,
-            speed: 24,
-            bounciness: 4,
-            useNativeDriver: true,
-          }).start();
+          animateExpand(dragY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
         },
       }),
     [dragY, handleClose, windowHeight],

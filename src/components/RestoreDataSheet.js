@@ -20,6 +20,7 @@ import * as Haptics from 'expo-haptics';
 import { palette, radius, spacing } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import { extractStructuredList } from '../services/visionExtraction';
+import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 
 /**
  * Restore Data: turn a photo of a list into structured categories.
@@ -169,13 +170,7 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
     sheetY.setValue(windowHeightRef.current);
     heightAnim.setValue(startHeight);
     backdropAnim.setValue(0);
-    Animated.spring(sheetY, {
-      toValue: 0,
-      stiffness: 260,
-      damping: 30,
-      mass: 0.9,
-      useNativeDriver: true,
-    }).start();
+    animateExpand(sheetY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
     Animated.timing(backdropAnim, {
       toValue: 1,
       duration: 220,
@@ -190,20 +185,12 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
   useEffect(() => {
     const target = targetHeightFor(stage);
     currentHeightRef.current = target;
-    Animated.spring(heightAnim, {
-      toValue: target,
-      stiffness: 240,
-      damping: 32,
-      mass: 0.9,
+    animateExpand(heightAnim, target, {
+      spring: EXPAND_LAYOUT_SPRING,
       useNativeDriver: false,
     }).start();
     contentAnim.setValue(0);
-    Animated.timing(contentAnim, {
-      toValue: 1,
-      duration: 200,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    animateExpand(contentAnim, 1).start();
     // targetHeightFor reads live insets/windowHeight.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, heightAnim, contentAnim]);
@@ -227,12 +214,8 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
     closingRef.current = true;
     abortRef.current?.abort?.();
     setDrag(null);
-    Animated.spring(sheetY, {
-      toValue: windowHeightRef.current,
-      stiffness: 300,
-      damping: 32,
-      mass: 0.9,
-      useNativeDriver: true,
+    animateExpand(sheetY, windowHeightRef.current, {
+      spring: EXPAND_LAYOUT_SPRING,
     }).start(({ finished }) => {
       if (finished) onCloseRef.current();
     });
@@ -257,21 +240,11 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
           if (gesture.dy > 90 || gesture.vy > 0.5) {
             animateClose();
           } else {
-            Animated.spring(sheetY, {
-              toValue: 0,
-              speed: 24,
-              bounciness: 4,
-              useNativeDriver: true,
-            }).start();
+            animateExpand(sheetY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
           }
         },
         onPanResponderTerminate: () => {
-          Animated.spring(sheetY, {
-            toValue: 0,
-            speed: 24,
-            bounciness: 4,
-            useNativeDriver: true,
-          }).start();
+          animateExpand(sheetY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
         },
       }),
     [sheetY, animateClose],

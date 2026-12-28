@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { palette, radius, shadow, spacing } from '../theme';
+import { animateExpand } from '../utils/motion';
 
 /**
  * Small popover anchored to a tapped element: a rounded panel with an
@@ -49,12 +50,7 @@ export default function AnchoredPopover({
       mountedRef.current = true;
       setMounted(true);
       anim.setValue(0);
-      Animated.timing(anim, {
-        toValue: 1,
-        duration: 200,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
+      animateExpand(anim, 1).start();
     } else if (mountedRef.current) {
       Animated.timing(anim, {
         toValue: 0,
