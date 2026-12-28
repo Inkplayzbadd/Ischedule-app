@@ -818,9 +818,15 @@ function TodoRow({
   // claim), so the next genuine tap still works.
   const grabbedRef = useRef(false);
   const releaseTimerRef = useRef(null);
+  // Press-and-hold gate: the row drag only engages after the handle
+  // has been held for 500ms. Before that, moves are ignored and a
+  // release ends the touch with no drag at all.
+  const dragReadyRef = useRef(false);
+  const holdTimerRef = useRef(null);
   useEffect(
     () => () => {
       if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current);
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     },
     [],
   );
@@ -890,8 +896,18 @@ function TodoRow({
   }, [shiftY, dragActive, shiftAnim]);
 
   const endGrab = (gesture) => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    const wasReady = dragReadyRef.current;
+    dragReadyRef.current = false;
     animateHandle(0);
-    dragCallbacksRef.current.onDragEnd?.(todo.id, gesture);
+    // Released before the 500ms hold completed: no drag ever
+    // started, so there is no drag to end.
+    if (wasReady) {
+      dragCallbacksRef.current.onDragEnd?.(todo.id, gesture);
+    }
     if (releaseTimerRef.current) clearTimeout(releaseTimerRef.current);
     releaseTimerRef.current = setTimeout(() => {
       grabbedRef.current = false;
@@ -913,10 +929,20 @@ function TodoRow({
             clearTimeout(releaseTimerRef.current);
             releaseTimerRef.current = null;
           }
-          animateHandle(1);
-          dragCallbacksRef.current.onDragStart?.(todo.id);
+          // Hold-to-drag: engage only after 500ms of holding. The
+          // handle's grab feedback and the drag start both wait for
+          // the hold to complete; releasing earlier does nothing.
+          dragReadyRef.current = false;
+          if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+          holdTimerRef.current = setTimeout(() => {
+            holdTimerRef.current = null;
+            dragReadyRef.current = true;
+            animateHandle(1);
+            dragCallbacksRef.current.onDragStart?.(todo.id);
+          }, 500);
         },
         onPanResponderMove: (_event, gesture) => {
+          if (!dragReadyRef.current) return;
           dragCallbacksRef.current.onDragMove?.(todo.id, gesture);
         },
         onPanResponderRelease: (event, gesture) => {
@@ -1018,7 +1044,7 @@ function TodoRow({
         {...panResponder.panHandlers}
         style={styles.dragHandle}
         accessibilityRole="button"
-        accessibilityLabel={`Drag to reorder ${todo.title}`}
+        accessibilityLabel={`Hold and drag to reorder ${todo.title}`}
       >
         <Animated.View
           style={{
