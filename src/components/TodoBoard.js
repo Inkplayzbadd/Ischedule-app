@@ -1,9 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colorFor, DEFAULT_TODO_COLOR, palette, spacing } from '../theme';
+import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import TodoCard from './TodoCard';
+import AnchoredPopover from './AnchoredPopover';
 
 /**
  * Groups todos by category while preserving first-appearance order.
@@ -134,47 +135,45 @@ export default function TodoBoard({
     [todos, todoOrder],
   );
 
-  // Empty-box settings menu (gear beside the + on top): same expanding
-  // Edit/Delete pills as the category cards, driving the global modes.
+  // Empty-box settings (gear beside the + on top): anchored Edit/Delete
+  // popover like the category cards, driving the global modes.
   const [emptyActionsOpen, setEmptyActionsOpen] = useState(false);
-  const [emptyActionsMounted, setEmptyActionsMounted] = useState(false);
-  const [emptyActionsHeight, setEmptyActionsHeight] = useState(0);
   const [emptyCardWidth, setEmptyCardWidth] = useState(0);
-  const emptyActionsAnim = useRef(new Animated.Value(0)).current;
-  const emptyActionsTargetRef = useRef(0);
-
-  const animateEmptyActions = (to) => {
-    emptyActionsTargetRef.current = to;
-    Animated.timing(emptyActionsAnim, {
-      toValue: to,
-      duration: 220,
+  const emptyGearRef = useRef(null);
+  const [emptyAnchor, setEmptyAnchor] = useState(null);
+  const emptyGearAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(emptyGearAnim, {
+      toValue: emptyActionsOpen ? 1 : 0,
+      duration: 200,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start(({ finished }) => {
-      if (finished && to === 0) setEmptyActionsMounted(false);
-    });
-  };
+      useNativeDriver: true,
+    }).start();
+  }, [emptyActionsOpen, emptyGearAnim]);
 
   const toggleEmptyActions = () => {
     if (emptyActionsOpen) {
       setEmptyActionsOpen(false);
-      animateEmptyActions(0);
+      return;
+    }
+    const node = emptyGearRef.current;
+    if (node) {
+      node.measureInWindow((px, py, w, h) => {
+        setEmptyAnchor({ x: px, y: py, width: w, height: h });
+        setEmptyActionsOpen(true);
+      });
     } else {
       setEmptyActionsOpen(true);
-      setEmptyActionsMounted(true);
-      if (emptyActionsHeight > 0) animateEmptyActions(1);
     }
   };
 
   const handleGlobalEdit = () => {
     setEmptyActionsOpen(false);
-    animateEmptyActions(0);
     if (onGlobalEditMode) onGlobalEditMode();
   };
 
   const handleGlobalDelete = () => {
     setEmptyActionsOpen(false);
-    animateEmptyActions(0);
     if (onGlobalDeleteMode) onGlobalDeleteMode();
   };
 
@@ -240,6 +239,7 @@ export default function TodoBoard({
           {!deleteMode ? (
             <View style={styles.emptyHeaderActions}>
               <Pressable
+                ref={emptyGearRef}
                 onPress={toggleEmptyActions}
                 hitSlop={8}
                 accessibilityRole="button"
@@ -256,7 +256,7 @@ export default function TodoBoard({
                   style={{
                     transform: [
                       {
-                        rotate: emptyActionsAnim.interpolate({
+                        rotate: emptyGearAnim.interpolate({
                           inputRange: [0, 1],
                           outputRange: ['0deg', '90deg'],
                         }),
@@ -290,65 +290,37 @@ export default function TodoBoard({
             </View>
           ) : null}
         </View>
-        {emptyActionsMounted ? (
-          <Animated.View
-            style={[
-              styles.actionsExpand,
-              {
-                height: emptyActionsAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, emptyActionsHeight],
-                }),
-                opacity: emptyActionsAnim.interpolate({
-                  inputRange: [0, 0.5, 1],
-                  outputRange: [0, 1, 1],
-                }),
-              },
+        <AnchoredPopover
+          open={emptyActionsOpen}
+          anchorRect={emptyAnchor}
+          onClose={() => setEmptyActionsOpen(false)}
+          width={188}
+        >
+          <Pressable
+            onPress={handleGlobalEdit}
+            accessibilityRole="button"
+            accessibilityLabel="Edit assignments"
+            style={({ pressed }) => [
+              styles.popRow,
+              pressed && styles.popRowPressed,
             ]}
           >
-            <View
-              style={styles.actionsRowWrap}
-              onLayout={(event) => {
-                const h = event.nativeEvent.layout.height;
-                if (Math.abs(h - emptyActionsHeight) > 0.5) {
-                  setEmptyActionsHeight(h);
-                  if (emptyActionsOpen && emptyActionsTargetRef.current !== 1) {
-                    animateEmptyActions(1);
-                  }
-                }
-              }}
-            >
-              <View style={styles.actionsRow}>
-                <Pressable
-                  onPress={handleGlobalEdit}
-                  accessibilityRole="button"
-                  accessibilityLabel="Edit assignments"
-                  style={({ pressed }) => [
-                    styles.actionPill,
-                    styles.actionPillEdit,
-                    pressed && styles.actionPillPressed,
-                  ]}
-                >
-                  <Ionicons name="pencil-outline" size={22} color={palette.text} />
-                  <Text style={styles.actionText}>Edit</Text>
-                </Pressable>
-                <Pressable
-                  onPress={handleGlobalDelete}
-                  accessibilityRole="button"
-                  accessibilityLabel="Delete assignments"
-                  style={({ pressed }) => [
-                    styles.actionPill,
-                    styles.actionPillDelete,
-                    pressed && styles.actionPillPressed,
-                  ]}
-                >
-                  <Ionicons name="trash-outline" size={22} color={palette.danger} />
-                  <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
-                </Pressable>
-              </View>
-            </View>
-          </Animated.View>
-        ) : null}
+            <Ionicons name="pencil-outline" size={22} color={palette.text} />
+            <Text style={styles.actionText}>Edit</Text>
+          </Pressable>
+          <Pressable
+            onPress={handleGlobalDelete}
+            accessibilityRole="button"
+            accessibilityLabel="Delete assignments"
+            style={({ pressed }) => [
+              styles.popRow,
+              pressed && styles.popRowPressed,
+            ]}
+          >
+            <Ionicons name="trash-outline" size={22} color={palette.danger} />
+            <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
+          </Pressable>
+        </AnchoredPopover>
         <View style={styles.emptyBody} />
           </View>
         </View>
@@ -443,35 +415,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 2,
   },
-  actionsExpand: {
-    overflow: 'hidden',
-  },
-  actionsRowWrap: {
-    paddingBottom: spacing.sm,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  actionPill: {
-    flex: 1,
+  popRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 40,
-    paddingHorizontal: spacing.sm,
-    borderRadius: 999,
-    overflow: 'hidden',
+    gap: spacing.sm,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
   },
-  actionPillEdit: {
-    backgroundColor: palette.surface2,
-  },
-  actionPillDelete: {
-    backgroundColor: palette.dangerSoft,
-  },
-  actionPillPressed: {
-    opacity: 0.8,
+  popRowPressed: {
+    backgroundColor: palette.surface3,
   },
   actionText: {
     fontSize: 13,

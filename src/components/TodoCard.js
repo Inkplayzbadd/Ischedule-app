@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colorFor, palette, radius, spacing } from '../theme';
+import AnchoredPopover from './AnchoredPopover';
 import {
   clearTodoDragTarget,
   endTodoDrag,
@@ -40,34 +41,34 @@ export default function TodoCard({
   const [cardWidth, setCardWidth] = useState(0);
   const [expanded, setExpanded] = useState(false);
 
-  // Header settings menu (gear beside the +): expands downward to reveal
-  // Edit (pencil) and Delete (red trash) pills scoped to this category.
+  // Header settings (gear beside the +): anchored popover with Edit
+  // (pencil) and Delete (red trash) scoped to this category.
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [actionsMounted, setActionsMounted] = useState(false);
-  const [actionsHeight, setActionsHeight] = useState(0);
-  const actionsAnim = useRef(new Animated.Value(0)).current;
-  const actionsTargetRef = useRef(0);
-
-  const animateActions = (to) => {
-    actionsTargetRef.current = to;
-    Animated.timing(actionsAnim, {
-      toValue: to,
-      duration: 220,
+  const [gearAnchor, setGearAnchor] = useState(null);
+  const gearRef = useRef(null);
+  const gearAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(gearAnim, {
+      toValue: actionsOpen ? 1 : 0,
+      duration: 200,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start(({ finished }) => {
-      if (finished && to === 0) setActionsMounted(false);
-    });
-  };
+      useNativeDriver: true,
+    }).start();
+  }, [actionsOpen, gearAnim]);
 
   const toggleActions = () => {
     if (actionsOpen) {
       setActionsOpen(false);
-      animateActions(0);
+      return;
+    }
+    const node = gearRef.current;
+    if (node) {
+      node.measureInWindow((px, py, w, h) => {
+        setGearAnchor({ x: px, y: py, width: w, height: h });
+        setActionsOpen(true);
+      });
     } else {
       setActionsOpen(true);
-      setActionsMounted(true);
-      if (actionsHeight > 0) animateActions(1);
     }
   };
 
@@ -368,13 +369,11 @@ export default function TodoCard({
 
   const handleEnterEdit = () => {
     setActionsOpen(false);
-    animateActions(0);
     if (onEnterEditMode) onEnterEditMode(group.key);
   };
 
   const handleEnterDelete = () => {
     setActionsOpen(false);
-    animateActions(0);
     if (onEnterDeleteMode) onEnterDeleteMode(group.key);
   };
 
@@ -407,6 +406,7 @@ export default function TodoCard({
         {!deleteMode ? (
           <View style={styles.headerActions}>
             <Pressable
+              ref={gearRef}
               onPress={toggleActions}
               hitSlop={8}
               accessibilityRole="button"
@@ -425,7 +425,7 @@ export default function TodoCard({
                 style={{
                   transform: [
                     {
-                      rotate: actionsAnim.interpolate({
+                      rotate: gearAnim.interpolate({
                         inputRange: [0, 1],
                         outputRange: ['0deg', '90deg'],
                       }),
@@ -435,7 +435,7 @@ export default function TodoCard({
               >
                 <Ionicons
                   name="settings-outline"
-                  size={20}
+                  size={24}
                   color={palette.textFaint}
                 />
               </Animated.View>
@@ -460,65 +460,37 @@ export default function TodoCard({
         ) : null}
       </View>
 
-      {actionsMounted ? (
-        <Animated.View
-          style={[
-            styles.actionsExpand,
-            {
-              height: actionsAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, actionsHeight],
-              }),
-              opacity: actionsAnim.interpolate({
-                inputRange: [0, 0.5, 1],
-                outputRange: [0, 1, 1],
-              }),
-            },
+      <AnchoredPopover
+        open={actionsOpen}
+        anchorRect={gearAnchor}
+        onClose={() => setActionsOpen(false)}
+        width={188}
+      >
+        <Pressable
+          onPress={handleEnterEdit}
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${group.category} assignments`}
+          style={({ pressed }) => [
+            styles.popRow,
+            pressed && styles.popRowPressed,
           ]}
         >
-          <View
-            style={styles.actionsRowWrap}
-            onLayout={(event) => {
-              const h = event.nativeEvent.layout.height;
-              if (Math.abs(h - actionsHeight) > 0.5) {
-                setActionsHeight(h);
-                if (actionsOpen && actionsTargetRef.current !== 1) {
-                  animateActions(1);
-                }
-              }
-            }}
-          >
-            <View style={styles.actionsRow}>
-              <Pressable
-                onPress={handleEnterEdit}
-                accessibilityRole="button"
-                accessibilityLabel={`Edit ${group.category} assignments`}
-                style={({ pressed }) => [
-                  styles.actionPill,
-                  styles.actionPillEdit,
-                  pressed && styles.actionPillPressed,
-                ]}
-              >
-                <Ionicons name="pencil-outline" size={22} color={palette.text} />
-                <Text style={styles.actionText}>Edit</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleEnterDelete}
-                accessibilityRole="button"
-                accessibilityLabel={`Delete ${group.category} assignments`}
-                style={({ pressed }) => [
-                  styles.actionPill,
-                  styles.actionPillDelete,
-                  pressed && styles.actionPillPressed,
-                ]}
-              >
-                <Ionicons name="trash-outline" size={22} color={palette.danger} />
-                <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
-              </Pressable>
-            </View>
-          </View>
-        </Animated.View>
-      ) : null}
+          <Ionicons name="pencil-outline" size={22} color={palette.text} />
+          <Text style={styles.actionText}>Edit</Text>
+        </Pressable>
+        <Pressable
+          onPress={handleEnterDelete}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${group.category} assignments`}
+          style={({ pressed }) => [
+            styles.popRow,
+            pressed && styles.popRowPressed,
+          ]}
+        >
+          <Ionicons name="trash-outline" size={22} color={palette.danger} />
+          <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
+        </Pressable>
+      </AnchoredPopover>
 
       <View ref={itemsRef} style={styles.items}>
         {visibleItems.map((todo, index) => (
@@ -877,35 +849,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 2,
   },
-  actionsExpand: {
-    overflow: 'hidden',
-  },
-  actionsRowWrap: {
-    paddingBottom: spacing.sm,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  actionPill: {
-    flex: 1,
+  popRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 48,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.pill,
-    overflow: 'hidden',
+    gap: spacing.sm,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
   },
-  actionPillEdit: {
-    backgroundColor: palette.surface2,
-  },
-  actionPillDelete: {
-    backgroundColor: palette.dangerSoft,
-  },
-  actionPillPressed: {
-    opacity: 0.8,
+  popRowPressed: {
+    backgroundColor: palette.surface3,
   },
   actionText: {
     fontSize: 15,

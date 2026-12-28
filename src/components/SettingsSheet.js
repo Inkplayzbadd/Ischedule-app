@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, shadow, spacing } from '../theme';
+import AnchoredPopover from './AnchoredPopover';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -61,6 +62,18 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [rendered, setRendered] = useState(false);
+  const [startingOpen, setStartingOpen] = useState(false);
+  const [startingAnchor, setStartingAnchor] = useState(null);
+  const startingTriggerRef = useRef(null);
+  const chevronAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(chevronAnim, {
+      toValue: startingOpen ? 1 : 0,
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [startingOpen, chevronAnim]);
 
   useEffect(() => {
     if (!visible) return;
@@ -92,6 +105,22 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
       }
     });
   }, [progress]);
+
+  const toggleStarting = () => {
+    if (startingOpen) {
+      setStartingOpen(false);
+      return;
+    }
+    const node = startingTriggerRef.current;
+    if (node) {
+      node.measureInWindow((px, py, w, h) => {
+        setStartingAnchor({ x: px, y: py, width: w, height: h });
+        setStartingOpen(true);
+      });
+    } else {
+      setStartingOpen(true);
+    }
+  };
 
   const dragHandlers = useMemo(
     () =>
@@ -139,6 +168,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
     width: 0,
     height: 0,
   };
+  const currentOption = OPTIONS.find((o) => o.key === startView) || OPTIONS[0];
   const morph = (from, to) =>
     progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
 
@@ -199,12 +229,56 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
 
         <Text style={styles.label}>Starting screen</Text>
         <View style={styles.optionsCard}>
+          <Pressable
+            ref={startingTriggerRef}
+            onPress={toggleStarting}
+            accessibilityRole="button"
+            accessibilityLabel={`Starting screen: ${currentOption.label}`}
+            accessibilityState={{ expanded: startingOpen }}
+            style={({ pressed }) => [
+              styles.optionRow,
+              pressed && styles.optionRowPressed,
+            ]}
+          >
+            <Ionicons
+              name={currentOption.icon}
+              size={26}
+              color={palette.text}
+            />
+            <Text style={[styles.optionText, styles.optionTextSelected]}>
+              {currentOption.label}
+            </Text>
+            <Animated.View
+              style={{
+                transform: [
+                  {
+                    rotate: chevronAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['0deg', '180deg'],
+                    }),
+                  },
+                ],
+              }}
+            >
+              <Ionicons name="chevron-down" size={24} color={palette.textFaint} />
+            </Animated.View>
+          </Pressable>
+        </View>
+        <AnchoredPopover
+          open={startingOpen}
+          anchorRect={startingAnchor}
+          onClose={() => setStartingOpen(false)}
+          width={260}
+        >
           {OPTIONS.map((option) => {
             const selected = startView === option.key;
             return (
               <Pressable
                 key={option.key}
-                onPress={() => onSelect(option.key)}
+                onPress={() => {
+                  onSelect(option.key);
+                  setStartingOpen(false);
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={`Open on ${option.label}`}
                 accessibilityState={{ selected }}
@@ -230,7 +304,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
               </Pressable>
             );
           })}
-        </View>
+        </AnchoredPopover>
       </Animated.View>
     </Animated.View>
   );
