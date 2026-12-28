@@ -60,7 +60,7 @@ import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked } from './src/utils/pageDragLock';
 import WeekCalendar from './src/components/WeekCalendar';
-import MonthStrip from './src/components/MonthStrip';
+import MonthLabel from './src/components/MonthLabel';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
 import TodoBoard, { groupTodos } from './src/components/TodoBoard';
@@ -369,6 +369,10 @@ function AppShell() {
   const monthNavRef = useRef(null);
   const monthNavRectRef = useRef(null);
   const monthGestureRef = useRef(false);
+  // True while the month label's swish slide runs (locked, like the
+  // page swish): month gestures are ignored until it lands.
+  const monthSwishRef = useRef(false);
+  const monthWheelAccRef = useRef(0);
   const measureMonthNav = useCallback(() => {
     monthNavRef.current?.measureInWindow?.((x, y, w, h) => {
       if (w > 0 && h > 0) {
@@ -849,10 +853,18 @@ function AppShell() {
 
       const dx = (touch.pageX ?? touch.locationX ?? start.x) - start.x;
       const dy = (touch.pageY ?? touch.locationY ?? start.y) - start.y;
-      // Gestures starting on the month strip scroll the strip
-      // itself (touch); it reports the settled month. They must
-      // never fall through to the page switch below.
-      if (wasMonthGesture) return;
+      // Swiping on the month/year label pages the month (the label
+      // swishes to it, locked while sliding); never a page switch.
+      if (wasMonthGesture) {
+        if (
+          !monthSwishRef.current &&
+          Math.abs(dx) > 28 &&
+          Math.abs(dx) > Math.abs(dy) * 1.5
+        ) {
+          goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
+        }
+        return;
+      }
       if (Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
 
       switchView(dx < 0 ? 'todos' : 'schedule');
@@ -1112,6 +1124,7 @@ function AppShell() {
         }
         // Dragging on the month/year label pages months instead.
         if (monthGestureRef.current) {
+          if (monthSwishRef.current) return;
           const mdx = moveEvent.clientX - drag.startX;
           const mdy = moveEvent.clientY - drag.startY;
           if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
@@ -1234,6 +1247,28 @@ function AppShell() {
   // they reach the latest goCalendarMonth through this ref.
   const goCalendarMonthRef = useRef(goCalendarMonth);
   goCalendarMonthRef.current = goCalendarMonth;
+
+  // Web: scrolling (wheel/trackpad) while over the month/year label
+  // pages months; the label then swishes like the page switch.
+  const handleMonthWheel = useCallback((event) => {
+    if (activeViewRef.current !== 'schedule' || monthSwishRef.current) return;
+    const native = event?.nativeEvent || {};
+    const delta = (native.deltaX || 0) + (native.deltaY || 0);
+    if (!delta) return;
+    if (
+      monthWheelAccRef.current !== 0 &&
+      Math.sign(monthWheelAccRef.current) !== Math.sign(delta)
+    ) {
+      monthWheelAccRef.current = delta;
+      return;
+    }
+    monthWheelAccRef.current += delta;
+    if (Math.abs(monthWheelAccRef.current) > 24) {
+      const dir = monthWheelAccRef.current > 0 ? 1 : -1;
+      monthWheelAccRef.current = 0;
+      goCalendarMonthRef.current?.(dir);
+    }
+  }, []);
 
   /* ---------------- event editor ---------------- */
 
@@ -2221,10 +2256,21 @@ function AppShell() {
                   size={25}
                   style={styles.weekNavButton}
                 />
-                <View ref={monthNavRef} style={styles.weekNavCenter}>
-                  <MonthStrip
+                <View
+                  ref={monthNavRef}
+                  style={styles.weekNavCenter}
+                  {...(Platform.OS === 'web'
+                    ? { onWheel: handleMonthWheel }
+                    : {})}
+                >
+                  <MonthLabel
                     currentMonthKey={selectedISO.slice(0, 7)}
-                    onMonthDelta={goCalendarMonth}
+                    onSwishStart={() => {
+                      monthSwishRef.current = true;
+                    }}
+                    onSwishEnd={() => {
+                      monthSwishRef.current = false;
+                    }}
                   />
                 </View>
                 <IconButton
