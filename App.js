@@ -1658,10 +1658,12 @@ function AppShell() {
     closeMenu();
   }, []);
 
-  // Note: tapping an item's pencil in edit mode no longer opens
-  // TodoEditor - TodoCard shows its simple name-only rename panel
-  // (handleRenameTodo above). The editor is for creating assignments
-  // only now, so editingTodo stays null.
+  // Note: neither tapping an item's pencil in edit mode nor a
+  // category card's + button opens TodoEditor any more - TodoCard
+  // shows its simple name-only panels for both (handleRenameTodo /
+  // handleAddTodoToCategory above). The full editor now opens only
+  // from the blank-state box's + (no category exists yet there),
+  // so editingTodo stays null.
 
   const closeTodoEditor = useCallback(() => {
     setTodoEditorOpen(false);
@@ -1883,6 +1885,33 @@ function AppShell() {
       return true;
     },
     [editTodo, showToast],
+  );
+
+  // Add an assignment from a category card's + button: the simple
+  // name-only panel (same UI as the item pencil rename). The new
+  // assignment lands in that card's category with its colour, and
+  // the green "Assignment added" pill confirms it. Returns true on
+  // success, or an error string for the panel to show.
+  const handleAddTodoToCategory = useCallback(
+    async (group, rawTitle) => {
+      const title = String(rawTitle || '').replace(/\s+/g, ' ').trim();
+      if (!title) return 'Give the assignment a name first.';
+      if (!group?.category) return 'Category not found.';
+      try {
+        await addTodo({
+          title,
+          category: group.category,
+          color: group.colorKey || DEFAULT_TODO_COLOR,
+          completed: false,
+        });
+      } catch (error) {
+        showToast(describeTodoError(error));
+        return 'Could not add the assignment.';
+      }
+      setAssignmentAddedNonce((n) => n + 1);
+      return true;
+    },
+    [addTodo, showToast],
   );
 
   const handleSelectStartView = useCallback((view) => {
@@ -2798,6 +2827,7 @@ function AppShell() {
                 onRenameCategory={handleRenameCategory}
                 onDropTodoOnDate={handleDropTodoOnDate}
                 onAdd={openCreateTodo}
+                onAddTodoToCategory={handleAddTodoToCategory}
                 highlightedTodoId={
                   searchHighlight?.kind === 'todo' ? searchHighlight.id : null
                 }

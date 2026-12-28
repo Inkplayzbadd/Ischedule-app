@@ -25,12 +25,13 @@ import { BlurView } from 'expo-blur';
 import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
 
 /**
- * Quick-add panel that expands from the bottom blue + button: a row of
- * colour-coded category chips (selected one filled), then an input row
- * with an Add button. Adding keeps the panel open with a cleared input
- * so several assignments can be entered in a row; the X or a tap outside
- * dismisses it. New categories/colours still go through the full editor
- * via a box's own + button.
+ * Quick-add panel that expands from the bottom blue + button: a row
+ * of squircle category chips filled with their category colour (the
+ * selected one wears a white outline outside it) with the close X
+ * pinned to the right end in the selected category's colour, then an
+ * input row with an Add button. Adding keeps the panel open with a
+ * cleared input so several assignments can be entered in a row; the
+ * X or a tap outside dismisses it.
  */
 export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd }) {
   const closePress = useInstantPress(onClose);
@@ -51,6 +52,11 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   }
 
   const selected = categories.find((item) => item.key === selectedKey) || null;
+  // The close X takes the selected category's colour, like the
+  // chips take their own (blue fallback when nothing is selected).
+  const selectedHex = colorFor(
+    selected?.colorKey || DEFAULT_TODO_COLOR,
+  ).hex;
   const canAdd = Boolean(title.trim());
 
   const handleAdd = async () => {
@@ -132,29 +138,29 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
                   const hex = colorFor(item.colorKey || DEFAULT_TODO_COLOR).hex;
                   const isSelected = selectedKey === item.key;
                   return (
-                    <Pressable
+                    <View
                       key={item.key}
-                      onPress={() => setSelectedKey(item.key)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Add to ${item.category}`}
-                      accessibilityState={{ selected: isSelected }}
-                      style={({ pressed }) => [
-                        styles.chip,
-                        { borderColor: hex },
-                        isSelected && { backgroundColor: hex },
-                        pressed && styles.chipPressed,
+                      style={[
+                        styles.chipRing,
+                        isSelected && styles.chipRingSelected,
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: isSelected ? '#FFFFFF' : hex },
+                      <Pressable
+                        onPress={() => setSelectedKey(item.key)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Add to ${item.category}`}
+                        accessibilityState={{ selected: isSelected }}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          { backgroundColor: hex },
+                          pressed && styles.chipPressed,
                         ]}
-                        numberOfLines={1}
                       >
-                        {item.category}
-                      </Text>
-                    </Pressable>
+                        <Text style={styles.chipText} numberOfLines={1}>
+                          {item.category}
+                        </Text>
+                      </Pressable>
+                    </View>
                   );
                 })}
               </ScrollView>
@@ -168,10 +174,11 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
                 accessibilityLabel="Close quick add"
                 style={({ pressed }) => [
                   styles.closeButton,
+                  { backgroundColor: selectedHex },
                   pressed && styles.closeButtonPressed,
                 ]}
               >
-                <Ionicons name="close" size={25} color={palette.text} />
+                <Ionicons name="close" size={25} color="#FFFFFF" />
               </Pressable>
             </View>
 
@@ -273,12 +280,13 @@ const styles = StyleSheet.create({
   closeButton: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   closeButtonPressed: {
-    backgroundColor: palette.glass,
+    opacity: 0.8,
+    transform: [{ scale: 0.92 }],
   },
   chipsScroller: {
     flex: 1,
@@ -288,11 +296,22 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingRight: spacing.lg,
   },
+  // Squircle chips filled with their category colour; the selected
+  // chip wears a white outline just outside the squircle (the ring
+  // wrapper keeps its size whether selected or not).
+  chipRing: {
+    padding: 2,
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  chipRingSelected: {
+    borderColor: '#FFFFFF',
+  },
   chip: {
-    height: 44,
+    height: 40,
     paddingHorizontal: 16,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -305,6 +324,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
+    color: '#FFFFFF',
   },
   inputRow: {
     flexDirection: 'row',

@@ -44,7 +44,7 @@ export default function TodoCard({
   onDeleteCategory,
   onRenameCategory,
   onDropTodoOnDate,
-  onAdd,
+  onAddTodoToCategory,
   onReorderTodos,
   onMoveTodoToCategory,
   highlightedTodoId = null,
@@ -214,6 +214,74 @@ export default function TodoCard({
       setItemRenameOpen(false);
     } else if (typeof result === 'string') {
       setItemRenameError(result);
+    }
+  };
+
+  // Add-assignment panel: the header + button opens the same kind
+  // of simple panel as the item pencil rename (expanding out of
+  // the button to screen centre) with a single name field - the
+  // new item always lands in this card's category with its colour,
+  // so there is nothing else to choose here.
+  const [addOpen, setAddOpen] = useState(false);
+  const [addDraft, setAddDraft] = useState('');
+  const [addError, setAddError] = useState('');
+  const [addAnchor, setAddAnchor] = useState(null);
+  const addRef = useRef(null);
+  const addAnchorRef = useRef(null);
+  const addAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!addOpen) return;
+    addAnim.setValue(0);
+    animateExpand(addAnim, 1, { spring: PANEL_EXPAND_SPRING }).start();
+  }, [addOpen, addAnim]);
+
+  const openAddItem = () => {
+    setAddDraft('');
+    setAddError('');
+    // Open on the press itself from the layout-cached rect (like the
+    // gear popover), then refine it - no measure delay.
+    if (addAnchorRef.current) {
+      setAddAnchor(addAnchorRef.current);
+      setAddOpen(true);
+      addRef.current?.measureInWindow?.((px, py, w, h) => {
+        if (w > 0 && h > 0) {
+          const rect = { x: px, y: py, width: w, height: h };
+          addAnchorRef.current = rect;
+          setAddAnchor(rect);
+        }
+      });
+      return;
+    }
+    const node = addRef.current;
+    if (node) {
+      node.measureInWindow((px, py, w, h) => {
+        const rect = { x: px, y: py, width: w, height: h };
+        addAnchorRef.current = rect;
+        setAddAnchor(rect);
+        setAddOpen(true);
+      });
+    } else {
+      setAddOpen(true);
+    }
+  };
+
+  const closeAddItem = () => setAddOpen(false);
+
+  const trimmedAddTitle = addDraft.replace(/\s+/g, ' ').trim();
+  const canSaveAddItem = trimmedAddTitle.length > 0;
+
+  const handleSaveAddItem = async () => {
+    if (!trimmedAddTitle) {
+      setAddError('Give the assignment a name first.');
+      return;
+    }
+    if (!onAddTodoToCategory) return;
+    const result = await onAddTodoToCategory(group, trimmedAddTitle);
+    if (result === true) {
+      setAddOpen(false);
+    } else if (typeof result === 'string') {
+      setAddError(result);
     }
   };
 
@@ -585,7 +653,7 @@ export default function TodoCard({
 
   // Icon buttons fire on press-in (no release delay).
   const gearPress = useInstantPress(toggleActions);
-  const addPress = useInstantPress(() => onAdd(group));
+  const addPress = useInstantPress(openAddItem);
   const popEditPress = useInstantPress(handleEnterEdit);
   const popDeletePress = useInstantPress(handleEnterDelete);
   const emptyTrashPress = useInstantPress(() => onDeleteCategory(group));
@@ -634,6 +702,26 @@ export default function TodoCard({
     outputRange: [itemCenterY - screenHeight / 2, 0],
   });
   const itemScale = itemRenameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.35, 1],
+  });
+
+  // The add panel expands out of the header + button the same way.
+  const addCenterX = addAnchor
+    ? addAnchor.x + addAnchor.width / 2
+    : screenWidth / 2;
+  const addCenterY = addAnchor
+    ? addAnchor.y + addAnchor.height / 2
+    : screenHeight / 2;
+  const addTranslateX = addAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [addCenterX - screenWidth / 2, 0],
+  });
+  const addTranslateY = addAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [addCenterY - screenHeight / 2, 0],
+  });
+  const addScale = addAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [0.35, 1],
   });
@@ -724,7 +812,15 @@ export default function TodoCard({
               </Animated.View>
             </Pressable>
             <Pressable
+              ref={addRef}
               {...addPress}
+              onLayout={() => {
+                addRef.current?.measureInWindow?.((px, py, w, h) => {
+                  if (w > 0 && h > 0) {
+                    addAnchorRef.current = { x: px, y: py, width: w, height: h };
+                  }
+                });
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`Add task to ${group.category}`}
@@ -1099,6 +1195,107 @@ export default function TodoCard({
                   >
                     <AccentGlossFill />
                     <Text style={styles.renameSaveText}>Save</Text>
+                  </Pressable>
+                </View>
+              </Animated.View>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={addOpen}
+        transparent
+        animationType="none"
+        onRequestClose={closeAddItem}
+      >
+        <Pressable
+          style={styles.renameBackdrop}
+          onPress={closeAddItem}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel adding assignment"
+        >
+          <BlurView
+            intensity={55}
+            tint="dark"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+          <View style={styles.renameCenter} pointerEvents="box-none">
+            <Pressable
+              onPress={() => {}}
+              accessibilityRole="button"
+              accessibilityLabel={`Add assignment to ${group.category}`}
+              style={styles.renamePanelWrap}
+            >
+              <Animated.View
+                style={[
+                  styles.renamePanel,
+                  {
+                    opacity: addAnim,
+                    transform: [
+                      { translateX: addTranslateX },
+                      { translateY: addTranslateY },
+                      { scale: addScale },
+                    ],
+                  },
+                ]}
+              >
+                <Text style={styles.renameTitle} numberOfLines={1}>
+                  {group.category}
+                </Text>
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                  style={styles.renameInput}
+                  value={addDraft}
+                  onChangeText={(text) => {
+                    setAddDraft(text);
+                    if (addError) setAddError('');
+                    syncAccessoryFromField(text);
+                  }}
+                  onFocus={() =>
+                    focusAccessoryTarget(
+                      (text) => {
+                        setAddDraft(text);
+                        setAddError('');
+                      },
+                      addDraft,
+                    )
+                  }
+                  onBlur={blurAccessoryTarget}
+                  placeholder="New assignment"
+                  placeholderTextColor={palette.textFaint}
+                  autoFocus
+                  returnKeyType="done"
+                  onSubmitEditing={handleSaveAddItem}
+                  accessibilityLabel="New assignment name"
+                />
+                {addError ? (
+                  <Text style={styles.renameError}>{addError}</Text>
+                ) : null}
+                <View style={styles.renameActions}>
+                  <Pressable
+                    onPress={closeAddItem}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel adding assignment"
+                    style={({ pressed }) => [
+                      styles.renameCancel,
+                      pressed && styles.renameCancelPressed,
+                    ]}
+                  >
+                    <Text style={styles.renameCancelText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleSaveAddItem}
+                    accessibilityRole="button"
+                    accessibilityLabel="Add assignment"
+                    style={({ pressed }) => [
+                      styles.renameSave,
+                      !canSaveAddItem && styles.renameSaveDisabled,
+                      pressed && styles.renameSavePressed,
+                    ]}
+                  >
+                    <AccentGlossFill />
+                    <Text style={styles.renameSaveText}>Add</Text>
                   </Pressable>
                 </View>
               </Animated.View>
