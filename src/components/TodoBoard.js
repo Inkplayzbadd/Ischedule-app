@@ -427,8 +427,9 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface3,
   },
   actionText: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '500',
+    lineHeight: 22,
     color: palette.text,
   },
   actionTextDanger: {

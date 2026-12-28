@@ -268,7 +268,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           open={startingOpen}
           anchorRect={startingAnchor}
           onClose={() => setStartingOpen(false)}
-          width={228}
+          width={248}
         >
           {OPTIONS.map((option) => {
             const selected = startView === option.key;
@@ -296,8 +296,8 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
                 <Text
                   style={[
                     styles.optionText,
-                    styles.popOptionText,
                     selected ? styles.optionTextSelected : null,
+                    styles.popOptionText,
                   ]}
                 >
                   {option.label}
@@ -377,7 +377,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   popOptionText: {
-    fontSize: 16,
+    fontSize: 17,
+    fontWeight: '500',
+    lineHeight: 22,
   },
   optionText: {
     flex: 1,

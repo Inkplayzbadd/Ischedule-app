@@ -8,7 +8,8 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { palette, radius, shadow, spacing } from '../theme';
+import { BlurView } from 'expo-blur';
+import { radius, shadow, spacing } from '../theme';
 
 /**
  * Small popover anchored to a tapped element: a rounded panel with an
@@ -41,7 +42,7 @@ export default function AnchoredPopover({
       anim.setValue(0);
       Animated.timing(anim, {
         toValue: 1,
-        duration: 180,
+        duration: 200,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
@@ -62,16 +63,17 @@ export default function AnchoredPopover({
 
   if (!mounted || !anchorRect) return null;
 
+  const popWidth = Math.min(width, 300, windowWidth - 16);
   const centerX = anchorRect.x + anchorRect.width / 2;
   const left = Math.max(
     8,
-    Math.min(centerX - width / 2, windowWidth - width - 8),
+    Math.min(centerX - popWidth / 2, windowWidth - popWidth - 8),
   );
   const arrowX = centerX - left;
-  const arrowPct = (arrowX / width) * 100;
+  const arrowPct = (arrowX / popWidth) * 100;
   const scale = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.85, 1],
+    outputRange: [0.92, 1],
   });
 
   return (
@@ -89,7 +91,7 @@ export default function AnchoredPopover({
             {
               left,
               top: anchorRect.y + anchorRect.height + 8,
-              width,
+              width: popWidth,
               opacity: anim,
               transform: [{ scale }],
               transformOrigin: `${arrowPct}% 0%`,
@@ -97,8 +99,17 @@ export default function AnchoredPopover({
           ]}
           pointerEvents="box-none"
         >
-          <View style={[styles.arrow, { left: arrowX - 7 }]} />
-          {children}
+          <BlurView
+            intensity={55}
+            tint="dark"
+            style={styles.blur}
+            pointerEvents="none"
+          />
+          <View
+            style={[styles.arrow, { left: arrowX - 4 }]}
+            pointerEvents="none"
+          />
+          <View style={styles.content}>{children}</View>
         </Animated.View>
       </View>
     </Modal>
@@ -118,17 +129,30 @@ const styles = StyleSheet.create({
   },
   popover: {
     position: 'absolute',
-    backgroundColor: palette.surface2,
-    borderRadius: radius.lg,
-    padding: spacing.xs,
+    borderRadius: radius.md,
+    maxWidth: 300,
     ...shadow.card,
+  },
+  blur: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(44, 44, 46, 0.72)',
+  },
+  content: {
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
   },
   arrow: {
     position: 'absolute',
-    top: -7,
-    width: 14,
-    height: 14,
-    backgroundColor: palette.surface2,
+    top: -4,
+    width: 8,
+    height: 8,
+    backgroundColor: 'rgba(44, 44, 46, 0.72)',
     borderRadius: 2,
     transform: [{ rotate: '45deg' }],
   },
