@@ -2,6 +2,7 @@
   "expo": {
     "name": "Schedule",
     "slug": "ischedule",
+    "icon": "./assets/icon.png",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -17,7 +18,8 @@
       "edgeToEdgeEnabled": false
     },
     "web": {
-      "bundler": "metro"
+      "bundler": "metro",
+      "favicon": "./assets/icon.png"
     },
     "extra": {
       "supabaseUrl": "",
