@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import ColorPicker from './ColorPicker';
@@ -123,6 +124,7 @@ export default function TodoEditor({
             ]}
           >
           <Pressable style={styles.sheet} onPress={() => {}}>
+            <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
             </View>
@@ -267,13 +269,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'flex-end',
   },
+  sheetBlur: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    overflow: 'hidden',
+    backgroundColor: palette.material,
+  },
   sheet: {
     width: '100%',
     maxWidth: 640,
     maxHeight: '92%',
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    backgroundColor: palette.sheetGlass,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: palette.separator,
     paddingTop: spacing.sm,
   },
   sheetAnimated: {
@@ -289,7 +303,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 4,
     borderRadius: 2,
-    backgroundColor: palette.borderStrong,
+    backgroundColor: palette.separator,
     marginBottom: spacing.md,
   },
   header: {

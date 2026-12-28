@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import HsvColorPicker from './HsvColorPicker';
+import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, EVENT_COLORS, palette, radius, spacing } from '../theme';
 
 /**
@@ -98,6 +99,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
             style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
             onPress={() => {}}
           >
+            <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
             </View>
@@ -196,12 +198,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'flex-end',
   },
+  sheetBlur: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    overflow: 'hidden',
+    backgroundColor: palette.material,
+  },
   sheet: {
     width: '100%',
     maxWidth: 640,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
-    backgroundColor: palette.sheetGlass,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: palette.separator,
     paddingTop: spacing.xs,
     paddingHorizontal: spacing.lg,
   },
@@ -217,7 +231,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 4,
     borderRadius: 2,
-    backgroundColor: palette.borderStrong,
+    backgroundColor: palette.separator,
   },
   closeRow: {
     flexDirection: 'row',

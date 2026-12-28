@@ -335,11 +335,11 @@ export default function TodoCard({
       backgroundColor: palette.surface2,
       borderRadius: radius.sm,
       shadowColor: '#000000',
-      shadowOpacity: 0.45,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 5 },
+      shadowOpacity: 0.28,
+      shadowRadius: 4,
+      shadowOffset: { width: 0, height: 1 },
       zIndex: 10,
-      elevation: 12,
+      elevation: 4,
     };
   };
 
@@ -881,7 +881,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 2,
     borderColor: palette.accent,
-    backgroundColor: 'rgba(37, 99, 235, 0.10)',
+    backgroundColor: 'rgba(82, 115, 168, 0.12)',
   },
   showMoreButton: {
     flexDirection: 'row',
