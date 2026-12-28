@@ -11,7 +11,7 @@ workflows:
 
       - name: Expo prebuild (iOS)
         script: |
-          npx expo prebuild --platform ios
+          npx expo prebuild --platform ios --clean
 
       - name: Install pods
         script: |
