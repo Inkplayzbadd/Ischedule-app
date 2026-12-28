@@ -2010,7 +2010,7 @@ function AppShell() {
         open={menuOpen}
         anchorRect={menuAnchor}
         onClose={closeMenu}
-        width={208}
+        width={140}
         borderRadius={10}
         contentStyle={styles.menuPopContent}
         solid
@@ -2271,14 +2271,14 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
   menuPopContent: {
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.sm,
     paddingHorizontal: 0,
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 36,
+    minHeight: 48,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: 8,
