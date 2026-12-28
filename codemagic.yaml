@@ -19,7 +19,7 @@ workflows:
 
       - name: Archive
         script: |
-          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/Schedule.xcarchive CODE_SIGNING_ALLOWED=NO
+          xcodebuild archive -workspace ios/Schedule.xcworkspace -scheme Schedule -configuration Release -archivePath build/Schedule.xcarchive CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=17.0
 
       - name: Export archive
         script: |

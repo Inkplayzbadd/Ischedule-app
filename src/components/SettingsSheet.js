@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, shadow, spacing } from '../theme';
+import AnchoredPopover from './AnchoredPopover';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -32,7 +33,7 @@ function FirstScreenSwitch({ on }) {
       useNativeDriver: true,
     }).start();
   }, [on, anim]);
-  const thumbX = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 22] });
+  const thumbX = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 20] });
   return (
     <View style={styles.switchTrack}>
       <Animated.View
@@ -61,6 +62,18 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [rendered, setRendered] = useState(false);
+  const [startingOpen, setStartingOpen] = useState(false);
+  const [startingAnchor, setStartingAnchor] = useState(null);
+  const startingTriggerRef = useRef(null);
+  const chevronAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(chevronAnim, {
+      toValue: startingOpen ? 1 : 0,
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [startingOpen, chevronAnim]);
 
   useEffect(() => {
     if (!visible) return;
@@ -92,6 +105,22 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
       }
     });
   }, [progress]);
+
+  const toggleStarting = () => {
+    if (startingOpen) {
+      setStartingOpen(false);
+      return;
+    }
+    const node = startingTriggerRef.current;
+    if (node) {
+      node.measureInWindow((px, py, w, h) => {
+        setStartingAnchor({ x: px, y: py, width: w, height: h });
+        setStartingOpen(true);
+      });
+    } else {
+      setStartingOpen(true);
+    }
+  };
 
   const dragHandlers = useMemo(
     () =>
@@ -139,6 +168,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
     width: 0,
     height: 0,
   };
+  const currentOption = OPTIONS.find((o) => o.key === startView) || OPTIONS[0];
   const morph = (from, to) =>
     progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
 
@@ -199,29 +229,75 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
 
         <Text style={styles.label}>Starting screen</Text>
         <View style={styles.optionsCard}>
+          <Pressable
+            ref={startingTriggerRef}
+            onPress={toggleStarting}
+            accessibilityRole="button"
+            accessibilityLabel={`Starting screen: ${currentOption.label}`}
+            accessibilityState={{ expanded: startingOpen }}
+            style={({ pressed }) => [
+              styles.optionRow,
+              pressed && styles.optionRowPressed,
+            ]}
+          >
+            <Ionicons
+              name={currentOption.icon}
+              size={26}
+              color={palette.text}
+            />
+            <Text style={[styles.optionText, styles.optionTextSelected]}>
+              {currentOption.label}
+            </Text>
+            <Animated.View
+              style={{
+                transform: [
+                  {
+                    rotate: chevronAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['0deg', '180deg'],
+                    }),
+                  },
+                ],
+              }}
+            >
+              <Ionicons name="chevron-down" size={24} color={palette.textFaint} />
+            </Animated.View>
+          </Pressable>
+        </View>
+        <AnchoredPopover
+          open={startingOpen}
+          anchorRect={startingAnchor}
+          onClose={() => setStartingOpen(false)}
+          width={248}
+        >
           {OPTIONS.map((option) => {
             const selected = startView === option.key;
             return (
               <Pressable
                 key={option.key}
-                onPress={() => onSelect(option.key)}
+                onPress={() => {
+                  onSelect(option.key);
+                  setStartingOpen(false);
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={`Open on ${option.label}`}
                 accessibilityState={{ selected }}
                 style={({ pressed }) => [
                   styles.optionRow,
+                  styles.popOptionRow,
                   pressed && styles.optionRowPressed,
                 ]}
               >
                 <Ionicons
                   name={option.icon}
-                  size={20}
+                  size={22}
                   color={selected ? palette.text : palette.textDim}
                 />
                 <Text
                   style={[
                     styles.optionText,
                     selected ? styles.optionTextSelected : null,
+                    styles.popOptionText,
                   ]}
                 >
                   {option.label}
@@ -230,7 +306,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
               </Pressable>
             );
           })}
-        </View>
+        </AnchoredPopover>
       </Animated.View>
     </Animated.View>
   );
@@ -296,9 +372,18 @@ const styles = StyleSheet.create({
   optionRowPressed: {
     opacity: 0.75,
   },
+  popOptionRow: {
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
+  },
+  popOptionText: {
+    fontSize: 17,
+    fontWeight: '500',
+    lineHeight: 22,
+  },
   optionText: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '600',
     color: palette.textDim,
   },
@@ -306,9 +391,9 @@ const styles = StyleSheet.create({
     color: palette.text,
   },
   switchTrack: {
-    width: 58,
-    height: 36,
-    borderRadius: 18,
+    width: 51,
+    height: 31,
+    borderRadius: 16,
     backgroundColor: palette.surface3,
     justifyContent: 'center',
     overflow: 'hidden',
@@ -320,15 +405,15 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 18,
+    borderRadius: 16,
     backgroundColor: palette.accent,
   },
   switchThumb: {
     position: 'absolute',
     left: 3,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 25,
+    height: 25,
+    borderRadius: 13,
     backgroundColor: '#FFFFFF',
     ...shadow.card,
   },

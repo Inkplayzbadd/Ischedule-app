@@ -1,0 +1,159 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Modal,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { BlurView } from 'expo-blur';
+import { radius, shadow, spacing } from '../theme';
+
+/**
+ * Small popover anchored to a tapped element: a rounded panel with an
+ * arrow on its top edge pointing at the trigger, scaling + fading in
+ * from the anchor point (transformOrigin at the arrow tip). A
+ * transparent backdrop fills the screen behind the panel — tapping
+ * anywhere outside dismisses it via `onClose`.
+ *
+ * `anchorRect` is the trigger's window rect ({ x, y, width, height }
+ * from measure()); the panel is centered under the trigger, clamped
+ * to the screen edges. `open` drives visibility — the exit animation
+ * runs before the modal unmounts.
+ */
+export default function AnchoredPopover({
+  open,
+  anchorRect,
+  onClose,
+  width = 208,
+  children,
+}) {
+  const { width: windowWidth } = useWindowDimensions();
+  const anim = useRef(new Animated.Value(0)).current;
+  const [mounted, setMounted] = useState(false);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    if (open) {
+      mountedRef.current = true;
+      setMounted(true);
+      anim.setValue(0);
+      Animated.timing(anim, {
+        toValue: 1,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    } else if (mountedRef.current) {
+      Animated.timing(anim, {
+        toValue: 0,
+        duration: 150,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) {
+          mountedRef.current = false;
+          setMounted(false);
+        }
+      });
+    }
+  }, [open, anim]);
+
+  if (!mounted || !anchorRect) return null;
+
+  const popWidth = Math.min(width, 300, windowWidth - 16);
+  const centerX = anchorRect.x + anchorRect.width / 2;
+  const left = Math.max(
+    8,
+    Math.min(centerX - popWidth / 2, windowWidth - popWidth - 8),
+  );
+  const arrowX = centerX - left;
+  const arrowPct = (arrowX / popWidth) * 100;
+  const scale = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.92, 1],
+  });
+
+  return (
+    <Modal transparent visible animationType="none" onRequestClose={onClose}>
+      <View style={styles.root}>
+        <Pressable
+          style={styles.backdrop}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close popover"
+        />
+        <Animated.View
+          style={[
+            styles.popover,
+            {
+              left,
+              top: anchorRect.y + anchorRect.height + 8,
+              width: popWidth,
+              opacity: anim,
+              transform: [{ scale }],
+              transformOrigin: `${arrowPct}% 0%`,
+            },
+          ]}
+          pointerEvents="box-none"
+        >
+          <BlurView
+            intensity={55}
+            tint="dark"
+            style={styles.blur}
+            pointerEvents="none"
+          />
+          <View
+            style={[styles.arrow, { left: arrowX - 4 }]}
+            pointerEvents="none"
+          />
+          <View style={styles.content}>{children}</View>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  popover: {
+    position: 'absolute',
+    borderRadius: radius.md,
+    maxWidth: 300,
+    ...shadow.card,
+  },
+  blur: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(44, 44, 46, 0.72)',
+  },
+  content: {
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+  },
+  arrow: {
+    position: 'absolute',
+    top: -4,
+    width: 8,
+    height: 8,
+    backgroundColor: 'rgba(44, 44, 46, 0.72)',
+    borderRadius: 2,
+    transform: [{ rotate: '45deg' }],
+  },
+});
