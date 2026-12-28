@@ -370,10 +370,13 @@ function AppShell() {
   const monthNavRectRef = useRef(null);
   // Month-swipe zones beyond the label itself: the whole schedule
   // calendar container and the selected-day section (heading,
-  // event cards and the "Nothing scheduled" box). Swipes starting
-  // in any zone page months smoothly instead of being grabbed by
-  // the page swipe (or the calendar's hold-to-scrub, which checks
-  // monthGestureRef via WeekCalendar).
+  // event cards and the "Nothing scheduled" box). Those containers
+  // tag their own physical touches during touch-start capture
+  // (markMonthGesture below), so a sideways swipe starting inside
+  // them pages the month smoothly instead of being grabbed by the
+  // page swipe - no rect hit-testing needed on device. The rects
+  // remain as a web fallback for the label area.
+  const monthZoneStampRef = useRef(null);
   const weekCardRef = useRef(null);
   const weekCardRectRef = useRef(null);
   const daySectionRef = useRef(null);
@@ -848,10 +851,17 @@ function AppShell() {
       const x = touch.pageX ?? touch.locationX ?? 0;
       const y = touch.pageY ?? touch.locationY ?? 0;
       touchStartRef.current = { x, y };
-      // A gesture starting on the month/year label pages months,
-      // not views (the PanResponder/mouse handlers check this flag).
+      // A gesture starting in a month zone pages months, not views
+      // (the PanResponder/mouse handlers check this flag). Keep a
+      // flag the zone container set during touch-start capture for
+      // this touch (same-timestamp stamp; the flag is cleared on
+      // every touch end, so a set flag here came from this touch's
+      // capture); otherwise fall back to the cached rects (web).
+      const ts = event.nativeEvent.timestamp;
       monthGestureRef.current =
-        activeViewRef.current === 'schedule' && pointInMonthNav(x, y);
+        monthGestureRef.current ||
+        (ts != null && monthZoneStampRef.current === ts) ||
+        (activeViewRef.current === 'schedule' && pointInMonthNav(x, y));
       if (monthGestureRef.current) measureMonthNav();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -863,6 +873,7 @@ function AppShell() {
       touchStartRef.current = null;
       const wasMonthGesture = monthGestureRef.current;
       monthGestureRef.current = false;
+      monthZoneStampRef.current = null;
       if (!start || dragSwitchedRef.current || swishingRef.current) return;
 
       const touch =
@@ -899,6 +910,21 @@ function AppShell() {
   useEffect(() => {
     activeViewRef.current = activeView;
   }, [activeView]);
+
+  // Physical-touch month tagging: the schedule calendar container
+  // and the selected-day/"Nothing scheduled" section tag touches
+  // that start inside them during the capture phase, before any
+  // move negotiation - so a left/right swipe there pages the month
+  // on release (handled in handleViewTouchEnd / the mouse-drag
+  // path), and nothing inside those containers treats the swipe as
+  // a grab. The timestamp stamp lets the root touch handler match
+  // the capture to its own touch-start for the same gesture.
+  const markMonthGesture = useCallback((event) => {
+    if (activeViewRef.current !== 'schedule') return;
+    monthGestureRef.current = true;
+    monthZoneStampRef.current =
+      event?.nativeEvent?.timestamp ?? event?.timeStamp ?? null;
+  }, []);
 
   const restingXFor = useCallback(
     // Rounded to whole pixels: a fractional page width left a
@@ -1100,9 +1126,12 @@ function AppShell() {
       const startX = nativeEvent?.clientX;
       const startY = nativeEvent?.clientY;
       if (startX == null || startY == null) return;
-      // Starting on the month/year label pages months (below).
+      // Starting in a month zone pages months (below). A container
+      // mouse-down capture may already have flagged this press;
+      // keep it, otherwise fall back to the cached rects.
       monthGestureRef.current =
-        activeViewRef.current === 'schedule' && pointInMonthNav(startX, startY);
+        monthGestureRef.current ||
+        (activeViewRef.current === 'schedule' && pointInMonthNav(startX, startY));
       if (monthGestureRef.current) measureMonthNav();
 
       mouseDragRef.current = { startX, startY, claimed: false };
@@ -1195,6 +1224,7 @@ function AppShell() {
         mouseDragRef.current = null;
         cleanup();
         monthGestureRef.current = false;
+        monthZoneStampRef.current = null;
         if (weekSwipedRef.current) {
           weekSwipedRef.current = false;
           return;
@@ -1215,6 +1245,8 @@ function AppShell() {
         const drag = mouseDragRef.current;
         mouseDragRef.current = null;
         cleanup();
+        monthGestureRef.current = false;
+        monthZoneStampRef.current = null;
         if (drag?.claimed && !dragSwitchedRef.current) springDragBack();
         dragSwitchedRef.current = false;
       };
@@ -2256,7 +2288,10 @@ function AppShell() {
             {/* ---------- week calendar ---------- */}
             <Animated.View
               ref={weekCardRef}
-              {...(Platform.OS === 'web' ? { onWheel: handleMonthWheel } : {})}
+              onTouchStartCapture={markMonthGesture}
+              {...(Platform.OS === 'web'
+                ? { onMouseDownCapture: markMonthGesture }
+                : {})}
               style={[
                 styles.weekCard,
                 {
@@ -2309,14 +2344,16 @@ function AppShell() {
                 onSelect={selectDay}
                 expanded={calendarOpen}
                 onToggleExpanded={() => setCalendarOpen((v) => !v)}
-                monthGestureRef={monthGestureRef}
               />
             </Animated.View>
 
             {/* ---------- selected day ---------- */}
             <View
               ref={daySectionRef}
-              {...(Platform.OS === 'web' ? { onWheel: handleMonthWheel } : {})}
+              onTouchStartCapture={markMonthGesture}
+              {...(Platform.OS === 'web'
+                ? { onMouseDownCapture: markMonthGesture }
+                : {})}
             >
             <View style={styles.dayHeader}>
               <View style={{ flex: 1 }}>
