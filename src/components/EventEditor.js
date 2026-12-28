@@ -103,9 +103,13 @@ export default function EventEditor({
     };
   }, []);
 
-  // Re-seed the form every time the sheet opens.
-  useEffect(() => {
-    if (!visible) return;
+  // Re-seed the form every time the sheet opens — synchronously
+  // during render (React's adjust-state-during-render pattern), NOT
+  // in an effect: an effect runs after the first paint, so the sheet
+  // visibly flashed the previous session's values for a frame.
+  const [wasVisible, setWasVisible] = useState(false);
+  if (visible && !wasVisible) {
+    setWasVisible(true);
     setTitle(initial?.title || '');
     setDates([initial?.date || defaultDate || todayISO()]);
     setStartMin(initial?.start ? timeToMinutes(initial.start) : 9 * 60);
@@ -115,7 +119,9 @@ export default function EventEditor({
     setColor(initial?.color || DEFAULT_EVENT_COLOR);
     setNotes(initial?.notes || '');
     setError('');
-  }, [visible, initial, defaultDate]);
+  } else if (!visible && wasVisible) {
+    setWasVisible(false);
+  }
 
   const changeStart = (value) => {
     setStartMin(value);
@@ -539,6 +545,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.xl,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.separator,
+    // Solid base under the BlurView so the sheet's first frame is
+    // never transparent/sharp before the blur snapshot lands.
+    backgroundColor: palette.material,
     paddingTop: spacing.sm,
   },
   sheetAnimated: {

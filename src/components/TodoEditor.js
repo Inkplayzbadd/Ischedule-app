@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Animated,
   KeyboardAvoidingView,
@@ -38,8 +38,11 @@ export default function TodoEditor({
   const isEditing = Boolean(initialTodo);
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
 
-  useEffect(() => {
-    if (!visible) return;
+  // Seed synchronously on open (during render) — an effect seed
+  // flashed the previous values for a frame on open.
+  const [wasVisible, setWasVisible] = useState(false);
+  if (visible && !wasVisible) {
+    setWasVisible(true);
     if (initialTodo) {
       setTitle(initialTodo.title || '');
       setCategory(initialTodo.category || '');
@@ -50,7 +53,9 @@ export default function TodoEditor({
       setColor(initialColor || DEFAULT_TODO_COLOR);
     }
     setError('');
-  }, [visible, initialCategory, initialColor, initialTodo]);
+  } else if (!visible && wasVisible) {
+    setWasVisible(false);
+  }
 
   const selectCategory = (item) => {
     setCategory(item.category);
@@ -84,7 +89,7 @@ export default function TodoEditor({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType="none"
       transparent
       statusBarTranslucent
       onRequestClose={onClose}
@@ -288,6 +293,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.xl,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.separator,
+    backgroundColor: palette.material,
     paddingTop: spacing.sm,
   },
   sheetAnimated: {
