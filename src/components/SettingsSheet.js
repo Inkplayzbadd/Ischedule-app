@@ -229,8 +229,11 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           open={startingOpen}
           anchorRect={startingAnchor}
           onClose={() => setStartingOpen(false)}
-          width={232}
+          width={208}
+          borderRadius={10}
+          contentStyle={styles.popContent}
           solid
+          arrowOffset={16}
         >
           {OPTIONS.map((option) => {
             const selected = startView === option.key;
@@ -247,18 +250,18 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
                 style={({ pressed }) => [
                   styles.optionRow,
                   styles.popOptionRow,
-                  pressed && styles.optionRowPressed,
+                  pressed && styles.popOptionRowPressed,
                 ]}
               >
                 <Ionicons
                   name={option.icon}
-                  size={22}
-                  color={selected ? palette.text : palette.textDim}
+                  size={20}
+                  color={palette.text}
                 />
                 <Text
                   style={[
                     styles.optionText,
-                    selected ? styles.optionTextSelected : null,
+                    styles.optionTextSelected,
                     styles.popOptionText,
                   ]}
                 >
@@ -268,7 +271,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
                   {selected ? (
                     <Ionicons
                       name="checkmark"
-                      size={22}
+                      size={20}
                       color={palette.accentText}
                     />
                   ) : null}
@@ -343,17 +346,27 @@ const styles = StyleSheet.create({
   optionRowPressed: {
     opacity: 0.75,
   },
+  // Same treatment as the main hamburger dropdown (App.js menu popover):
+  // tight content padding, 36px rows with 8px radius, 15px medium text.
+  popContent: {
+    paddingVertical: spacing.xs,
+    paddingHorizontal: 0,
+  },
   popOptionRow: {
-    minHeight: 44,
-    paddingHorizontal: spacing.sm,
+    minHeight: 36,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: 8,
+  },
+  popOptionRowPressed: {
+    backgroundColor: palette.glassStrong,
   },
   popOptionText: {
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '500',
-    lineHeight: 22,
   },
   checkSlot: {
-    width: 22,
+    width: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },

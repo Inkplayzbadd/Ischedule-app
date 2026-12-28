@@ -2,23 +2,25 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { palette, radius, spacing } from '../theme';
+import AccentGlossFill from './AccentGlossFill';
 
 /**
  * Mini segmented slider for the editor's quick-time presets — the same
  * treatment as the main Schedule/Assignments toggle: frosted-glass
- * track, solid dark-blue pill that slides to the selected segment and
+ * track, glossy blue pill that slides to the selected segment and
  * squashes when grabbed, held, dragged, or changed. Tap a segment, or
  * hold-drag the pill either way and it snaps to the nearest on release.
  *
  * Props: options [{ label, ... }], activeIndex (-1 when no preset
- * matches, pill hidden), onSelect(option).
+ * matches — the pill still stays visible, parked at its last spot),
+ * onSelect(option).
  */
 export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
   const count = options.length;
   const [trackWidth, setTrackWidth] = useState(0);
   const progress = useRef(new Animated.Value(activeIndex >= 0 ? activeIndex : 0)).current;
   const squash = useRef(new Animated.Value(0)).current;
-  const pillOpacity = useRef(new Animated.Value(activeIndex >= 0 ? 1 : 0)).current;
+  const pillOpacity = useRef(new Animated.Value(1)).current;
   const progressValueRef = useRef(activeIndex >= 0 ? activeIndex : 0);
   const dragStartProgressRef = useRef(0);
   const squashHeldRef = useRef(false);
@@ -59,9 +61,11 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
 
   useEffect(() => {
     if (activeIndex < 0) {
-      // Custom times picked elsewhere: pill fades away.
+      // Custom times picked elsewhere: the pill stays visible,
+      // parked where it was (the editor normally passes the nearest
+      // preset instead of -1, so this is just a safety net).
       Animated.timing(pillOpacity, {
-        toValue: 0,
+        toValue: 1,
         duration: 150,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
@@ -180,7 +184,9 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
               transform: [{ translateX }, { scaleX: pillScaleX }, { scaleY: pillScaleY }],
             },
           ]}
-        />
+        >
+          <AccentGlossFill />
+        </Animated.View>
       ) : null}
 
       {options.map((option, index) => {
@@ -220,7 +226,7 @@ const styles = StyleSheet.create({
   },
   activePill: {
     position: 'absolute',
-    backgroundColor: palette.accent,
+    // Glossy blue fill is the AccentGlossFill child (like the + FAB).
     top: 4,
     bottom: 4,
     left: 4,
