@@ -415,6 +415,21 @@ function AppShell() {
   // True while the month label's swish slide runs (locked, like the
   // page swish): month gestures are ignored until it lands.
   const monthSwishRef = useRef(false);
+  // 0.3s inside-container delay before a month swipe commits: the
+  // timer starts on the sideways threshold inside the schedule
+  // container, pays out the month page if the finger is still in
+  // there when it fires, and is cancelled (Tasks page instead) if
+  // the finger slides out of the container first. monthDelayDxRef
+  // tracks the latest sideways distance for the commit direction.
+  const monthDelayTimerRef = useRef(null);
+  const monthDelayDxRef = useRef(0);
+  const clearMonthDelayTimer = useCallback(() => {
+    if (monthDelayTimerRef.current) {
+      clearTimeout(monthDelayTimerRef.current);
+      monthDelayTimerRef.current = null;
+    }
+    monthDelayDxRef.current = 0;
+  }, []);
   const monthWheelAccRef = useRef(0);
   const measureMonthNav = useCallback(() => {
     const measure = (ref, store) => {
@@ -909,6 +924,7 @@ function AppShell() {
       const y = touch.pageY ?? touch.locationY ?? 0;
       touchStartRef.current = { x, y };
       monthPagedRef.current = false;
+      clearMonthDelayTimer();
       // A gesture starting in a month zone pages months, not views
       // (the PanResponder/mouse handlers check this flag). Keep a
       // flag the zone container set during touch-start capture for
@@ -933,6 +949,16 @@ function AppShell() {
       const wasMonthGesture = monthGestureRef.current;
       monthGestureRef.current = false;
       monthZoneStampRef.current = null;
+      clearMonthDelayTimer();
+      // The month responder already flipped to Tasks when the
+      // finger slid out of the container mid-swipe; the page
+      // responder never claimed this gesture, so its release
+      // handler won't clear dragSwitchedRef - stand it down here.
+      if (wasMonthGesture && dragSwitchedRef.current) {
+        dragSwitchedRef.current = false;
+        monthPagedRef.current = false;
+        return;
+      }
       if (!start || dragSwitchedRef.current || swishingRef.current) return;
 
       const touch =
@@ -950,7 +976,16 @@ function AppShell() {
           Math.abs(dx) > 28 &&
           Math.abs(dx) > Math.abs(dy) * 1.5
         ) {
-          goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
+          // Released before the 0.3s month delay elapsed: finger
+          // still inside the container pays out the month page;
+          // already outside it goes to the Tasks page instead.
+          const releaseX = touch.pageX ?? touch.locationX ?? start.x;
+          const releaseY = touch.pageY ?? touch.locationY ?? start.y;
+          if (pointInMonthNav(releaseX, releaseY)) {
+            goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
+          } else {
+            switchView('todos');
+          }
         }
         monthPagedRef.current = false;
         return;
@@ -1244,8 +1279,10 @@ function AppShell() {
 
   // Physical-touch month swipe inside the schedule container
   // (week card): claims sideways finger movement during the move
-  // itself and pages the month as soon as the swipe crosses the
-  // threshold (the release handler in handleViewTouchEnd sees
+  // itself, then waits 0.3s before paging the month - still
+  // inside the container when the delay elapses pays out the
+  // month page, sliding out of it before then goes to the Tasks
+  // page instead (the release handler in handleViewTouchEnd sees
   // monthPagedRef and does not page a second time). Native only -
   // web uses mouse/wheel paths.
   const monthSwipePanResponder = useMemo(
@@ -1264,13 +1301,40 @@ function AppShell() {
         onPanResponderMove: (_event, gestureState) => {
           if (monthPagedRef.current || monthSwishRef.current) return;
           if (
-            Math.abs(gestureState.dx) > 28 &&
-            Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5
+            Math.abs(gestureState.dx) <= 28 ||
+            Math.abs(gestureState.dx) <= Math.abs(gestureState.dy) * 1.5
           ) {
+            return;
+          }
+          monthDelayDxRef.current = gestureState.dx;
+          // Slid out of the container mid-swipe: abandon the month
+          // page and go to the Tasks page instead. (monthPagedRef
+          // suppresses the release handler's month page;
+          // handleViewTouchEnd stands the gesture down and clears
+          // dragSwitchedRef, since the page responder never
+          // claimed this gesture.)
+          if (!pointInMonthNav(gestureState.moveX, gestureState.moveY)) {
+            clearMonthDelayTimer();
             monthPagedRef.current = true;
-            goCalendarMonthRef.current?.(gestureState.dx < 0 ? 1 : -1);
+            dragSwitchedRef.current = true;
+            switchViewRef.current?.('todos');
+            return;
+          }
+          // Still inside: start the 0.3s delay; paging the month
+          // only commits if the finger is still here when it fires.
+          if (!monthDelayTimerRef.current) {
+            monthDelayTimerRef.current = setTimeout(() => {
+              monthDelayTimerRef.current = null;
+              if (monthPagedRef.current || monthSwishRef.current) return;
+              monthPagedRef.current = true;
+              goCalendarMonthRef.current?.(
+                monthDelayDxRef.current < 0 ? 1 : -1,
+              );
+            }, 300);
           }
         },
+        onPanResponderRelease: () => clearMonthDelayTimer(),
+        onPanResponderTerminate: () => clearMonthDelayTimer(),
       }),
     [],
   );
@@ -1294,6 +1358,7 @@ function AppShell() {
         (activeViewRef.current === 'schedule' && pointInMonthNav(startX, startY));
       // Refresh the cached rects for the next gesture either way.
       measureMonthNav();
+      clearMonthDelayTimer();
 
       mouseDragRef.current = { startX, startY, claimed: false };
       dragSwitchedRef.current = false;
@@ -1305,6 +1370,7 @@ function AppShell() {
       dragTargetRef.current = restX;
 
       const cleanup = () => {
+        clearMonthDelayTimer();
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
         window.removeEventListener('blur', onBlur);
@@ -1330,16 +1396,36 @@ function AppShell() {
           drag.claimed = false;
           return;
         }
-        // Dragging on the month/year label pages months instead.
+        // Dragging inside the schedule container pages months
+        // after the same 0.3s delay as touch: still inside when
+        // the delay fires pays out the month page; sliding out
+        // of the container before then goes to the Tasks page
+        // (cleanup clears the timer, mouseup then stands down
+        // via dragSwitchedRef).
         if (monthGestureRef.current) {
           if (monthSwishRef.current) return;
           const mdx = moveEvent.clientX - drag.startX;
           const mdy = moveEvent.clientY - drag.startY;
           if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
-            monthGestureRef.current = false;
-            goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
-            mouseDragRef.current = null;
-            cleanup();
+            monthDelayDxRef.current = mdx;
+            if (!pointInMonthNav(moveEvent.clientX, moveEvent.clientY)) {
+              switchViaDrag('todos');
+              mouseDragRef.current = null;
+              cleanup();
+              return;
+            }
+            if (!monthDelayTimerRef.current) {
+              monthDelayTimerRef.current = setTimeout(() => {
+                monthDelayTimerRef.current = null;
+                if (monthSwishRef.current) return;
+                monthGestureRef.current = false;
+                goCalendarMonthRef.current?.(
+                  monthDelayDxRef.current < 0 ? 1 : -1,
+                );
+                mouseDragRef.current = null;
+                cleanup();
+              }, 300);
+            }
           }
           return;
         }
@@ -1385,11 +1471,31 @@ function AppShell() {
 
       const onMouseUp = (upEvent) => {
         const drag = mouseDragRef.current;
+        const wasMonthGesture = Boolean(drag) && monthGestureRef.current;
         mouseDragRef.current = null;
         cleanup();
         monthGestureRef.current = false;
         monthZoneStampRef.current = null;
         monthPagedRef.current = false;
+        // Released during the 0.3s month delay: still inside the
+        // container pays out the month page; already outside it
+        // goes to the Tasks page.
+        if (
+          wasMonthGesture &&
+          !dragSwitchedRef.current &&
+          !monthSwishRef.current
+        ) {
+          const mdx = upEvent.clientX - drag.startX;
+          const mdy = upEvent.clientY - drag.startY;
+          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
+            if (pointInMonthNav(upEvent.clientX, upEvent.clientY)) {
+              goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            } else {
+              switchViewRef.current?.('todos');
+            }
+          }
+          return;
+        }
         if (dragSwitchedRef.current) {
           dragSwitchedRef.current = false;
           return; // settle animation from the switch is already running
