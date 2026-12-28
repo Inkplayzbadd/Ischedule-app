@@ -22,7 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BlurView } from 'expo-blur';
-import AccentGlossFill, { GlossSheenFill } from './src/components/AccentGlossFill';
+import AccentGlossFill from './src/components/AccentGlossFill';
 import CrossPageDragGhost from './src/components/CrossPageDragGhost';
 import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
 import {
@@ -170,6 +170,9 @@ function AppShell() {
   const [todoPreset, setTodoPreset] = useState({ category: '', colorKey: undefined });
   const [toast, setToast] = useState('');
   const [showLiveUpdate, setShowLiveUpdate] = useState(false);
+  // Nonce for the "Assignment added" pill (same slide-up animation
+  // as the live-update pill, green tick instead of lime).
+  const [assignmentAddedNonce, setAssignmentAddedNonce] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -209,6 +212,13 @@ function AppShell() {
       }),
     [],
   );
+  // Page swish state: true while the Schedule<->Tasks slide runs.
+  // The screen locks for the duration (switches and swipes are
+  // ignored) and both pages stay visible so the slide reads as one
+  // continuous move; at rest the inactive page hides again.
+  const [swishing, setSwishing] = useState(false);
+  const swishingRef = useRef(false);
+  const swishingTimeoutRef = useRef(null);
   const menuButtonRef = useRef(null);
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -220,10 +230,9 @@ function AppShell() {
   const toastTimer = useRef(null);
   const toastAnim = useRef(new Animated.Value(0)).current;
   // dragX = carousel row translateX: 0 = Schedule centred, -pageWidth = Assignments centred.
-  // The row never animates between pages any more: switches cut
-  // instantly to the resting offset (see settleCarouselTo), so
-  // Schedule and Assignments are never on screen together sliding
-  // over each other.
+  // View switches swish the row between these resting offsets
+  // (settleCarouselTo) with input locked during the slide; at rest
+  // the inactive page is hidden, so nothing peeks or overlaps.
   const dragX = useRef(new Animated.Value(0)).current;
   // Blue + FAB press feel: scale springs down to 0.92 on press
   // (low-damping spring), overshoots to 1.05 on release, then
@@ -346,6 +355,29 @@ function AppShell() {
   const prevViewRef = useRef('schedule');
   const pendingEventIdRef = useRef(null);
   const touchStartRef = useRef(null);
+  // Month/year swipe: the label's window rect (cached via
+  // measureInWindow) decides whether a gesture that starts on it
+  // pages the month instead of switching Schedule<->Tasks. The
+  // page-swipe handlers check monthGestureRef before claiming.
+  const monthNavRef = useRef(null);
+  const monthNavRectRef = useRef(null);
+  const monthGestureRef = useRef(false);
+  const measureMonthNav = useCallback(() => {
+    monthNavRef.current?.measureInWindow?.((x, y, w, h) => {
+      if (w > 0 && h > 0) {
+        monthNavRectRef.current = { x, y, width: w, height: h };
+      }
+    });
+  }, []);
+  const pointInMonthNav = (x, y) => {
+    const r = monthNavRectRef.current;
+    return (
+      !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
+    );
+  };
+  useEffect(() => {
+    measureMonthNav();
+  }, [measureMonthNav, pageInnerWidth, calendarOpen, activeView]);
   const pendingBuildRef = useRef(null);
   const reloadTimerRef = useRef(null);
   const eventEditorOpenRef = useRef(false);
@@ -395,6 +427,7 @@ function AppShell() {
         if (pref === 'todos') {
           activateTodos();
           dragTargetRef.current = -Math.round(pageWidthRef.current);
+          dragCurrentRef.current = -Math.round(pageWidthRef.current);
           dragX.setValue(-Math.round(pageWidthRef.current));
           prevViewRef.current = 'todos';
           setActiveView('todos');
@@ -503,7 +536,15 @@ function AppShell() {
 
   const switchView = useCallback(
     (view) => {
+      // Locked while a swish is running: no queueing page flips.
+      if (swishingRef.current) return;
       if (view === 'todos') activateTodos();
+      if (view !== activeView) {
+        // Start the lock in this same tick so both pages render
+        // visible for the slide (no blank frame before it begins).
+        swishingRef.current = true;
+        setSwishing(true);
+      }
       setActiveView(view);
       closeMenu();
       setSearchQuery('');
@@ -775,18 +816,25 @@ function AppShell() {
     const touch =
       event.nativeEvent.touches?.[0] || event.nativeEvent.changedTouches?.[0];
     if (touch) {
-      touchStartRef.current = {
-        x: touch.pageX ?? touch.locationX ?? 0,
-        y: touch.pageY ?? touch.locationY ?? 0,
-      };
+      const x = touch.pageX ?? touch.locationX ?? 0;
+      const y = touch.pageY ?? touch.locationY ?? 0;
+      touchStartRef.current = { x, y };
+      // A gesture starting on the month/year label pages months,
+      // not views (the PanResponder/mouse handlers check this flag).
+      monthGestureRef.current =
+        activeViewRef.current === 'schedule' && pointInMonthNav(x, y);
+      if (monthGestureRef.current) measureMonthNav();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleViewTouchEnd = useCallback(
     (event) => {
       const start = touchStartRef.current;
       touchStartRef.current = null;
-      if (!start || dragSwitchedRef.current) return;
+      const wasMonthGesture = monthGestureRef.current;
+      monthGestureRef.current = false;
+      if (!start || dragSwitchedRef.current || swishingRef.current) return;
 
       const touch =
         event.nativeEvent.changedTouches?.[0] || event.nativeEvent.touches?.[0];
@@ -794,6 +842,13 @@ function AppShell() {
 
       const dx = (touch.pageX ?? touch.locationX ?? start.x) - start.x;
       const dy = (touch.pageY ?? touch.locationY ?? start.y) - start.y;
+      // Month/year swipe: left for next month, right for previous.
+      if (wasMonthGesture) {
+        if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
+        }
+        return;
+      }
       if (Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
 
       switchView(dx < 0 ? 'todos' : 'schedule');
@@ -825,16 +880,44 @@ function AppShell() {
     dragRafRef.current = null;
   }, []);
 
-  // Instant cut, no slide: the old 330ms timing animated the row
-  // across, so Schedule and Assignments were visible together with
-  // Assignments sliding over Schedule. Pages now swap in one frame.
+  // Smooth swish to a resting offset, with the screen locked while
+  // it runs: switchView and the swipe handlers ignore input until
+  // the slide lands (see the swishing guards). A safety timeout
+  // releases the lock even if the animation is interrupted.
   const settleCarouselTo = useCallback(
-    (targetX) => {
+    (targetX, duration = 320) => {
       stopDragSmoothing();
-      dragX.stopAnimation();
       dragTargetRef.current = targetX;
-      dragCurrentRef.current = targetX;
-      dragX.setValue(targetX);
+      if (dragCurrentRef.current === targetX && !swishingRef.current) {
+        dragX.setValue(targetX);
+        return;
+      }
+      if (swishingTimeoutRef.current) {
+        clearTimeout(swishingTimeoutRef.current);
+        swishingTimeoutRef.current = null;
+      }
+      swishingRef.current = true;
+      setSwishing(true);
+      const endSwish = () => {
+        if (swishingTimeoutRef.current) {
+          clearTimeout(swishingTimeoutRef.current);
+          swishingTimeoutRef.current = null;
+        }
+        swishingRef.current = false;
+        setSwishing(false);
+      };
+      Animated.timing(dragX, {
+        toValue: targetX,
+        duration,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) {
+          dragCurrentRef.current = targetX;
+          endSwish();
+        }
+      });
+      swishingTimeoutRef.current = setTimeout(endSwish, duration + 250);
     },
     [dragX, stopDragSmoothing],
   );
@@ -857,7 +940,7 @@ function AppShell() {
       }
       if (target !== current) {
         stopDragSmoothing();
-        switchViewRef.current(target); // instant cut to the new page
+        switchViewRef.current(target); // swishes to the new page
       } else {
         settleDragToCenter();
       }
@@ -867,8 +950,8 @@ function AppShell() {
 
   // Switch immediately when a held drag crosses the threshold, then stop
   // holding the slider: further movement is ignored until the next press.
-  // The switch itself is an instant cut (see the during-render adjust
-  // near the carousel below) — the pages never slide over each other.
+  // The view-change effect above then swishes the row to the new page
+  // (input locked during the slide).
   const switchViaDrag = useCallback(
     (target) => {
       if (target === activeViewRef.current) return false;
@@ -880,10 +963,15 @@ function AppShell() {
     [stopDragSmoothing],
   );
 
-  /* View changes cut instantly to the resting offset during render
-     (see the prevViewRef adjust just before the carousel style
-     below) — no slide animation, so the two pages are never visible
-     together and Assignments never slides over Schedule. */
+  /* View changes swish the row to the new resting offset (screen
+     locked during the slide, see settleCarouselTo). The startup
+     preference path syncs prevViewRef itself, so first load still
+     lands directly on its page with no slide. */
+  useEffect(() => {
+    if (prevViewRef.current === activeView) return;
+    prevViewRef.current = activeView;
+    settleCarouselTo(restingXFor(activeView));
+  }, [activeView, restingXFor, settleCarouselTo]);
 
   /* Keep the resting offset correct after a resize/rotation. */
   useEffect(() => {
@@ -893,6 +981,13 @@ function AppShell() {
     dragX.setValue(rest);
     dragCurrentRef.current = rest;
     dragTargetRef.current = rest;
+    // A snap mid-swish (resize) ends the slide: release the lock.
+    if (swishingTimeoutRef.current) {
+      clearTimeout(swishingTimeoutRef.current);
+      swishingTimeoutRef.current = null;
+    }
+    swishingRef.current = false;
+    setSwishing(false);
   }, [pageInnerWidth, dragX, restingXFor]);
 
   const swipePanResponder = useMemo(
@@ -903,6 +998,8 @@ function AppShell() {
         // vertical scrolling keeps working as normal.
         onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
           !isPageDragLocked() &&
+          !swishingRef.current &&
+          !monthGestureRef.current &&
           Math.abs(gestureState.dx) > 14 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
         onPanResponderGrant: () => {
@@ -929,8 +1026,8 @@ function AppShell() {
             goWeekRef.current?.(1);
             return;
           }
-          // No live slide: the page only changes at the threshold
-          // below, cutting instantly to the other page.
+          // No live follow: at the threshold the view flips and the
+          // row swishes to the new page (locked while it slides).
           if (current === 'schedule' && gestureState.dx < -72) {
             switchViaDrag('todos');
           } else if (current === 'todos' && gestureState.dx > 72) {
@@ -964,10 +1061,15 @@ function AppShell() {
     (event) => {
       if (Platform.OS !== 'web' || typeof window === 'undefined') return;
       if (isPageDragLocked()) return;
+      if (swishingRef.current) return;
       const nativeEvent = event?.nativeEvent || event;
       const startX = nativeEvent?.clientX;
       const startY = nativeEvent?.clientY;
       if (startX == null || startY == null) return;
+      // Starting on the month/year label pages months (below).
+      monthGestureRef.current =
+        activeViewRef.current === 'schedule' && pointInMonthNav(startX, startY);
+      if (monthGestureRef.current) measureMonthNav();
 
       mouseDragRef.current = { startX, startY, claimed: false };
       dragSwitchedRef.current = false;
@@ -1004,6 +1106,18 @@ function AppShell() {
           drag.claimed = false;
           return;
         }
+        // Dragging on the month/year label pages months instead.
+        if (monthGestureRef.current) {
+          const mdx = moveEvent.clientX - drag.startX;
+          const mdy = moveEvent.clientY - drag.startY;
+          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
+            monthGestureRef.current = false;
+            goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            mouseDragRef.current = null;
+            cleanup();
+          }
+          return;
+        }
 
         const dx = moveEvent.clientX - drag.startX;
         const dy = moveEvent.clientY - drag.startY;
@@ -1027,7 +1141,7 @@ function AppShell() {
           return;
         }
         if (weekSwipedRef.current) return;
-        // No live slide: flip instantly at the threshold below.
+        // Flip at the threshold; the row then swishes (locked).
         if (current === 'schedule' && dx < -72) {
           if (switchViaDrag('todos')) {
             mouseDragRef.current = null;
@@ -1045,6 +1159,7 @@ function AppShell() {
         const drag = mouseDragRef.current;
         mouseDragRef.current = null;
         cleanup();
+        monthGestureRef.current = false;
         if (weekSwipedRef.current) {
           weekSwipedRef.current = false;
           return;
@@ -1111,6 +1226,10 @@ function AppShell() {
     },
     [selectedISO],
   );
+  // Month-label swipe handlers are registered earlier in the file;
+  // they reach the latest goCalendarMonth through this ref.
+  const goCalendarMonthRef = useRef(goCalendarMonth);
+  goCalendarMonthRef.current = goCalendarMonth;
 
   /* ---------------- event editor ---------------- */
 
@@ -1243,8 +1362,9 @@ function AppShell() {
 
   const openEditTodo = useCallback((todo) => {
     setEditingTodo(todo);
-    setEditMode(false);
-    setScopedEditKey(null);
+    // Edit mode (global or scoped) intentionally stays on while the
+    // editor is open and after it closes — it only ends when the
+    // user presses Done on the edit-mode bar.
     setTodoEditorOpen(true);
   }, []);
 
@@ -1271,7 +1391,7 @@ function AppShell() {
         } else {
           await addTodo(payloadWithColor);
           setTodoEditorOpen(false);
-          showToast('Assignment added');
+          setAssignmentAddedNonce((n) => n + 1);
         }
       } catch (error) {
         setTodoEditorOpen(false);
@@ -1818,19 +1938,6 @@ function AppShell() {
     (width - contentWidth) / 2 + spacing.xl,
   );
 
-  // Instant page cut: when the view changes, snap the carousel row
-  // to the new resting offset during this same render, so the
-  // outgoing page never slides (or peeks) over the incoming one.
-  // Adjusting during render keeps the offset and the page opacity
-  // (keyed off activeView below) in the same frame — no blank flash.
-  if (prevViewRef.current !== activeView) {
-    prevViewRef.current = activeView;
-    const rest = restingXFor(activeView);
-    dragX.setValue(rest);
-    dragTargetRef.current = rest;
-    dragCurrentRef.current = rest;
-  }
-
   const carouselAnimatedStyle = {
     transform: [{ translateX: dragX }],
   };
@@ -2016,7 +2123,7 @@ function AppShell() {
                         <View style={styles.searchResultDivider} />
                         <Text style={styles.searchResultSub} numberOfLines={1}>
                           {result.kind === 'event'
-                            ? `Schedule \u00B7 ${result.dateISO ? formatDayHeading(result.dateISO) : ''}${result.start ? ` \u00B7 ${result.start}` : ''}`
+                            ? `Schedule${result.dateISO ? ` \u00B7 ${formatDayHeading(result.dateISO)}` : ''}${result.start ? ` | ${result.start}` : ''}`
                             : result.kind === 'category'
                               ? 'Assignments list'
                               : `Assignments \u00B7 ${result.category || ''}${result.todo?.completed ? ' \u00B7 done' : ''}`}
@@ -2063,16 +2170,19 @@ function AppShell() {
                 styles.carouselPage,
                 {
                   width: pageInnerWidth,
-                  // Inactive page is fully invisible (it sits offscreen
-                  // in the row, but opacity guarantees no sliver of it
-                  // ever shows over the active page). pointerEvents
-                  // stay auto during a row drag so the dragged row's
+                  // At rest the inactive page is fully invisible and
+                  // untouchable (locked on the active page). During
+                  // the swish both pages show so the slide reads as
+                  // one move, but touches lock; pointerEvents stay
+                  // auto during a row drag so the dragged row's
                   // responder survives a mid-drag page flip.
-                  opacity: activeView === 'schedule' ? 1 : 0,
+                  opacity: swishing || activeView === 'schedule' ? 1 : 0,
                 },
               ]}
               pointerEvents={
-                activeView === 'schedule' || dragActive ? 'auto' : 'none'
+                dragActive || (!swishing && activeView === 'schedule')
+                  ? 'auto'
+                  : 'none'
               }
             >
             {/* ---------- week calendar ---------- */}
@@ -2096,7 +2206,7 @@ function AppShell() {
                   size={25}
                   style={styles.weekNavButton}
                 />
-                <View style={styles.weekNavCenter}>
+                <View ref={monthNavRef} style={styles.weekNavCenter}>
                   <Text style={styles.monthLabel}>{monthLabel}</Text>
                 </View>
                 <IconButton
@@ -2194,22 +2304,20 @@ function AppShell() {
                 styles.carouselPage,
                 {
                   width: pageInnerWidth,
-                  opacity: activeView === 'todos' ? 1 : 0,
+                  opacity: swishing || activeView === 'todos' ? 1 : 0,
                 },
               ]}
               pointerEvents={
-                activeView === 'todos' || dragActive ? 'auto' : 'none'
+                dragActive || (!swishing && activeView === 'todos')
+                  ? 'auto'
+                  : 'none'
               }
             >
             {/* ---------- to-do board ---------- */}
             {editMode || scopedEditKey ? (
               <View style={[styles.deleteModeBar, styles.editModeBar]}>
                   <BlurView intensity={50} tint="dark" style={[styles.modeBlur, styles.modeBlurEdit]} pointerEvents="none" />
-                <Ionicons
-                  name="pencil-outline"
-                  size={16}
-                  color={palette.accentText}
-                />
+                <Text style={styles.deleteModeText}>Edit mode enabled</Text>
                 <Pressable
                   onPress={() => {
                     setEditMode(false);
@@ -2369,6 +2477,18 @@ function AppShell() {
         />
       ) : null}
 
+      {assignmentAddedNonce > 0 ? (
+        <LiveUpdateBanner
+          key={assignmentAddedNonce}
+          message="Assignment added"
+          badgeColor={palette.success}
+          iconColor="#FFFFFF"
+          accessibilityLabel="Assignment added. Tap to dismiss."
+          bottom={insets.bottom + spacing.xl}
+          onDismiss={() => setAssignmentAddedNonce(0)}
+        />
+      ) : null}
+
       <EventEditor
         visible={eventEditorOpen}
         initial={editingEvent}
@@ -2446,7 +2566,6 @@ function AppShell() {
             pressed && styles.fabPressed,
           ]}
         >
-          <GlossSheenFill />
           <View style={styles.categoryIcon}>
             {[0, 1, 2].map((row) => (
               <View key={row} style={styles.categoryIconLineRow}>
@@ -2879,7 +2998,8 @@ const styles = StyleSheet.create({
     borderRadius: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.glass,
+    // Matte grey, no gloss sheen (unlike the blue +).
+    backgroundColor: palette.surface3,
     overflow: 'hidden',
     ...shadow.card,
   },
@@ -2895,13 +3015,13 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: palette.text,
+    backgroundColor: palette.textFaint,
   },
   categoryIconBar: {
     width: 23,
     height: 6,
     borderRadius: 3,
-    backgroundColor: palette.text,
+    backgroundColor: palette.textFaint,
   },
   editModeBar: {},
   modeBlur: {
