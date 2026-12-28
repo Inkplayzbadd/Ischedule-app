@@ -26,7 +26,14 @@
     "scheme": "ischedule",
     "plugins": [
       "./plugins/withIosDeploymentTarget",
-      "./plugins/withFmtXcode26Workaround"
+      "./plugins/withFmtXcode26Workaround",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Schedule to access your photos so you can restore a list from a picture.",
+          "cameraPermission": "Allow Schedule to use the camera so you can photograph a list and restore it."
+        }
+      ]
     ]
   }
 }

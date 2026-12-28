@@ -59,6 +59,8 @@ import TodoEditor from './src/components/TodoEditor';
 import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
+import RestoreDataSheet from './src/components/RestoreDataSheet';
+import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
 import EmptyState from './src/components/EmptyState';
 import IconButton from './src/components/IconButton';
@@ -142,6 +144,7 @@ function AppShell() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const [startView, setStartView] = useState('schedule');
   const [startupViewLoaded, setStartupViewLoaded] = useState(false);
   const [settingsOrigin, setSettingsOrigin] = useState(null);
@@ -1248,6 +1251,42 @@ function AppShell() {
     [addTodo, editTodo, editingTodo, todoCategories, showToast],
   );
 
+  // Restore Data save: the reviewed photo extraction becomes real
+  // assignments, category by category, in order.
+  const handleSaveRestoreData = useCallback(
+    async (categories) => {
+      let count = 0;
+      try {
+        for (const category of categories || []) {
+          for (const rawTitle of category.items || []) {
+            const title = String(rawTitle || '').trim();
+            if (!title) continue;
+            await addTodo({ title, category: category.name, completed: false });
+            count += 1;
+          }
+        }
+      } catch (error) {
+        showToast(describeTodoError(error));
+        return false;
+      }
+      if (count === 0) {
+        showToast('Nothing to restore — every item was removed.');
+        return false;
+      }
+      try {
+        const haptic = Haptics.notificationAsync(
+          Haptics.NotificationFeedbackType.Success,
+        );
+        if (haptic && typeof haptic.catch === 'function') haptic.catch(() => {});
+      } catch (e) {
+        // Haptics are best-effort.
+      }
+      showToast(count === 1 ? 'Restored 1 assignment' : `Restored ${count} assignments`);
+      return true;
+    },
+    [addTodo, showToast],
+  );
+
   const handleCreateCategory = useCallback(
     (name, colorKey) => {
       const category = String(name || '').replace(/\s+/g, ' ').trim();
@@ -2126,6 +2165,13 @@ function AppShell() {
         startView={startView}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
+        onRestoreData={() => setRestoreOpen(true)}
+      />
+
+      <RestoreDataSheet
+        visible={restoreOpen}
+        onClose={() => setRestoreOpen(false)}
+        onSave={handleSaveRestoreData}
       />
 
       <AssignmentsOverview
