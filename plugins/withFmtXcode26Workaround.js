@@ -30,6 +30,13 @@ const { withDangerousMod } = require('@expo/config-plugins');
  *      A `-DFMT_USE_CONSTEVAL=0` build flag cannot work on 11.0.2
  *      because base.h redefines the macro unconditionally; fmt
  *      then uses its fully functional `constexpr` fallback.
+ *      WARNING: the gsub replacement must stay a backslash-free
+ *      literal. The first version used a Ruby gsub backreference
+ *      ('\g<1>0', Perl syntax Ruby does not interpret for unnamed
+ *      groups), so pod install wrote the literal text \g<1>0 into
+ *      base.h line 127 and every TU including fmt headers failed
+ *      with 'expected unqualified-id'. A replacement containing no
+ *      backslashes is inserted verbatim by Ruby - always.
  *   2. Compile only the `fmt` pod target as C++17, where the
  *      consteval format-string code is not compiled at all.
  * Together these cover both fmt's own format.cc and any other
@@ -45,7 +52,11 @@ const FMT_WORKAROUND_SNIPPET = [
   "    fmt_base_h = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')",
   '    if File.exist?(fmt_base_h)',
   '      fmt_base_content = File.read(fmt_base_h)',
-  "      fmt_patched_content = fmt_base_content.gsub(/^(\\s*#\\s*define\\s+FMT_USE_CONSTEVAL\\s+)1\\b/, '\\g<1>0')",
+  "      # NOTE: the replacement string must contain no backslashes -",
+  "      # Ruby gsub inserts backslash-free replacements verbatim, while",
+  "      # backreference syntax (\\1, \\g<1>) is not portable here and",
+  "      # previously corrupted base.h with a literal '\\g<1>0' line.",
+  "      fmt_patched_content = fmt_base_content.gsub(/^\\s*#\\s*define\\s+FMT_USE_CONSTEVAL\\s+1\\b/, '#define FMT_USE_CONSTEVAL 0')",
   '      if fmt_patched_content != fmt_base_content',
   '        File.chmod(0644, fmt_base_h)',
   '        File.write(fmt_base_h, fmt_patched_content)',
