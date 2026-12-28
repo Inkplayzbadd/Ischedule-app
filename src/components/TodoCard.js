@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { colorFor, palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
+import HighlightFlash from './HighlightFlash';
 import AccentGlossFill from './AccentGlossFill';
 import { animateExpand } from '../utils/motion';
 import {
@@ -37,6 +38,8 @@ export default function TodoCard({
   onAdd,
   onReorderTodos,
   onMoveTodoToCategory,
+  highlightedTodoId = null,
+  highlighted = false,
 }) {
   const color = colorFor(group.colorKey);
 
@@ -131,7 +134,12 @@ export default function TodoCard({
   // Collapse long lists inside the square: show only as many rows as
   // fit above a white Show more button (edit/delete modes show all).
   const collapsedLimit = Math.max(2, Math.floor((cardWidth - 96) / 40));
-  const showAll = expanded || editMode || deleteMode;
+  // A search-highlighted task in this box forces it open so the
+  // flashed row is on screen even beyond the collapsed limit.
+  const hasHighlightedTodo =
+    highlightedTodoId != null &&
+    group.items.some((item) => String(item.id) === String(highlightedTodoId));
+  const showAll = expanded || editMode || deleteMode || hasHighlightedTodo;
   const visibleItems =
     showAll || group.items.length <= collapsedLimit
       ? group.items
@@ -507,6 +515,7 @@ export default function TodoCard({
       {isDropTarget ? (
         <View pointerEvents="none" style={styles.dropHighlight} />
       ) : null}
+      <HighlightFlash active={highlighted} borderRadius={10} />
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={[styles.dot, { backgroundColor: color.hex }]} />
@@ -645,6 +654,7 @@ export default function TodoCard({
             onDragStart={handleDragStart}
             onDragMove={handleDragMove}
             onDragEnd={handleDragEnd}
+            highlighted={String(todo.id) === String(highlightedTodoId)}
           />
         ))}
       </View>
@@ -796,6 +806,7 @@ function TodoRow({
   onDragStart,
   onDragMove,
   onDragEnd,
+  highlighted = false,
 }) {
   const completed = Boolean(todo.completed);
 
@@ -1017,6 +1028,8 @@ function TodoRow({
           <Ionicons name="menu" size={24} color={palette.textFaint} />
         </Animated.View>
       </View>
+
+      <HighlightFlash active={highlighted} borderRadius={8} />
     </Animated.View>
   );
 }

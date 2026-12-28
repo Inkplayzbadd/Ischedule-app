@@ -173,6 +173,10 @@ function AppShell() {
   // Nonce for the "Assignment added" pill (same slide-up animation
   // as the live-update pill, green tick instead of lime).
   const [assignmentAddedNonce, setAssignmentAddedNonce] = useState(0);
+  // Search-tap target flashed white for ~1.5s on its page instead of
+  // opening its editor: { kind: 'event'|'todo'|'category', id?, key? }.
+  const [searchHighlight, setSearchHighlight] = useState(null);
+  const searchHighlightTimer = useRef(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1894,22 +1898,36 @@ function AppShell() {
     (result) => {
       if (!result) return;
       toggleSearch();
+      // Just go to the result and flash it white for ~1.5s — no
+      // editor opens. The matching card/row/box keyed by this state
+      // renders HighlightFlash while it is set.
+      const flash = (next) => {
+        if (searchHighlightTimer.current) {
+          clearTimeout(searchHighlightTimer.current);
+        }
+        setSearchHighlight(next);
+        searchHighlightTimer.current = setTimeout(() => {
+          setSearchHighlight(null);
+        }, 1500);
+      };
       if (result.kind === 'event' && result.event) {
         switchView('schedule');
         if (result.dateISO) {
           setSelectedISO(result.dateISO);
           setWeekStart(startOfWeek(fromISODate(result.dateISO)));
         }
-        openEditEvent(result.event);
+        setShowAllDayEvents(true);
+        flash({ kind: 'event', id: result.event.id });
       } else if (result.kind === 'todo' && result.todo) {
         switchView('todos');
-        openEditTodo(result.todo);
+        flash({ kind: 'todo', id: result.todo.id });
       } else if (result.kind === 'category') {
         switchView('todos');
         setSearchQuery(result.category || '');
+        flash({ kind: 'category', key: categoryKey(result.category || '') });
       }
     },
-    [toggleSearch, switchView, openEditEvent, openEditTodo],
+    [toggleSearch, switchView],
   );
 
   // Dropdown entrance: quick fade + rise whenever it (re)appears or
@@ -2279,6 +2297,10 @@ function AppShell() {
                     event={event}
                     onEdit={openEditEvent}
                     onDelete={handleDeleteEvent}
+                    highlighted={
+                      searchHighlight?.kind === 'event' &&
+                      String(searchHighlight.id) === String(event.id)
+                    }
                   />
                 ))}
                 {visibleDayEvents.length > 6 && !showAllDayEvents ? (
@@ -2387,6 +2409,14 @@ function AppShell() {
                 onRenameCategory={handleRenameCategory}
                 onDropTodoOnDate={handleDropTodoOnDate}
                 onAdd={openCreateTodo}
+                highlightedTodoId={
+                  searchHighlight?.kind === 'todo' ? searchHighlight.id : null
+                }
+                highlightedCategoryKey={
+                  searchHighlight?.kind === 'category'
+                    ? searchHighlight.key
+                    : null
+                }
               />
             )}
             </View>

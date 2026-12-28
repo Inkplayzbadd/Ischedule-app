@@ -73,7 +73,7 @@ function chunkRows(groups) {
   return rows;
 }
 
-function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAdd, onReorderTodos, onMoveTodoToCategory }) {
+function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAdd, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null }) {
   const rows = useMemo(() => chunkRows(groups), [groups]);
 
   return (
@@ -97,6 +97,8 @@ function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCatego
                 onAdd={onAdd}
                 onReorderTodos={onReorderTodos}
                 onMoveTodoToCategory={onMoveTodoToCategory}
+                highlightedTodoId={highlightedTodoId}
+                highlighted={group.key === highlightedCategoryKey}
               />
             </View>
           ))}
@@ -134,6 +136,8 @@ export default function TodoBoard({
   onRenameCategory,
   onDropTodoOnDate,
   onAdd,
+  highlightedTodoId = null,
+  highlightedCategoryKey = null,
 }) {
   const allGroups = useMemo(
     () => groupTodos(todos, todoOrder),
@@ -350,6 +354,8 @@ export default function TodoBoard({
       onAdd={onAdd}
       onReorderTodos={onReorderTodos}
       onMoveTodoToCategory={onMoveTodoToCategory}
+      highlightedTodoId={highlightedTodoId}
+      highlightedCategoryKey={highlightedCategoryKey}
     />
   );
 }
