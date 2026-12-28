@@ -1537,16 +1537,14 @@ function AppShell() {
                   returnKeyType="search"
                   autoFocus={searchOpen}
                 />
-                {searchQuery ? (
-                  <Pressable
-                    onPress={() => setSearchQuery('')}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear search"
-                  >
-                    <Ionicons name="close-circle" size={19} color={palette.textFaint} />
-                  </Pressable>
-                ) : null}
+                <Pressable
+                  onPress={toggleSearch}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close search"
+                >
+                  <Ionicons name="close" size={19} color={palette.textFaint} />
+                </Pressable>
               </Animated.View>
             </View>
           ) : null}
