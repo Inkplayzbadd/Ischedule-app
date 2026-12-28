@@ -1658,13 +1658,10 @@ function AppShell() {
     closeMenu();
   }, []);
 
-  const openEditTodo = useCallback((todo) => {
-    setEditingTodo(todo);
-    // Edit mode (global or scoped) intentionally stays on while the
-    // editor is open and after it closes — it only ends when the
-    // user presses Done on the edit-mode bar.
-    setTodoEditorOpen(true);
-  }, []);
+  // Note: tapping an item's pencil in edit mode no longer opens
+  // TodoEditor - TodoCard shows its simple name-only rename panel
+  // (handleRenameTodo above). The editor is for creating assignments
+  // only now, so editingTodo stays null.
 
   const closeTodoEditor = useCallback(() => {
     setTodoEditorOpen(false);
@@ -1797,9 +1794,11 @@ function AppShell() {
   // assignment in it adopts the new name, and the saved-category entry
   // (key derived from the name), the saved row order, and any scoped
   // edit/delete key follow it. Returns true on success, or an error
-  // string for the rename panel to show.
+  // string for the rename panel to show. The same panel is also the
+  // only place a category's colour is changed: when a colourKey is
+  // passed and differs, every assignment adopts it too.
   const handleRenameCategory = useCallback(
-    async (group, rawName) => {
+    async (group, rawName, colorKey) => {
       const category = String(rawName || '').replace(/\s+/g, ' ').trim();
       if (!category) return 'Give the category a name first.';
       if (!group?.key) return 'Category not found.';
@@ -1811,24 +1810,43 @@ function AppShell() {
       ) {
         return 'That category already exists.';
       }
-      if (newKey === oldKey && category === group.category) return true;
+      const nameChanged = !(newKey === oldKey && category === group.category);
+      const colorChanged = Boolean(colorKey) && colorKey !== group.colorKey;
+      if (!nameChanged && !colorChanged) return true;
       try {
         for (const todo of group.items || []) {
-          await editTodo(todo, { ...todo, category });
+          await editTodo(todo, {
+            ...todo,
+            category,
+            ...(colorChanged ? { color: colorKey } : null),
+          });
         }
       } catch (error) {
         showToast(describeTodoError(error));
-        return 'Could not rename the category.';
+        return 'Could not update the category.';
       }
       setSavedCategories((prev) => {
         if (prev.some((item) => item.key === oldKey)) {
           return prev.map((item) =>
-            item.key === oldKey ? { ...item, key: newKey, category } : item,
+            item.key === oldKey
+              ? {
+                  ...item,
+                  key: newKey,
+                  category,
+                  ...(colorChanged ? { colorKey } : null),
+                }
+              : item,
           );
         }
         return [
           ...prev,
-          { key: newKey, category, colorKey: group.colorKey || DEFAULT_TODO_COLOR },
+          {
+            key: newKey,
+            category,
+            colorKey: colorChanged
+              ? colorKey
+              : group.colorKey || DEFAULT_TODO_COLOR,
+          },
         ];
       });
       setTodoOrder((prev) => {
@@ -1838,10 +1856,33 @@ function AppShell() {
       });
       setScopedEditKey((prev) => (prev === oldKey ? newKey : prev));
       setScopedDeleteKey((prev) => (prev === oldKey ? newKey : prev));
-      showToast('Category renamed');
+      showToast(nameChanged ? 'Category renamed' : 'Category colour updated');
       return true;
     },
     [editTodo, savedCategories, showToast],
+  );
+
+  // Rename a single assignment from edit mode (pencil circle on the
+  // item): the simple name-only panel, mirroring the category rename
+  // panel. Only the title changes - category, colour, and done state
+  // are kept as they are. Returns true on success, or an error string
+  // for the panel to show.
+  const handleRenameTodo = useCallback(
+    async (todo, rawTitle) => {
+      const title = String(rawTitle || '').replace(/\s+/g, ' ').trim();
+      if (!title) return 'Give the assignment a name first.';
+      if (!todo) return 'Assignment not found.';
+      if (title === todo.title) return true;
+      try {
+        await editTodo(todo, { ...todo, title });
+      } catch (error) {
+        showToast(describeTodoError(error));
+        return 'Could not rename the assignment.';
+      }
+      showToast('Assignment renamed');
+      return true;
+    },
+    [editTodo, showToast],
   );
 
   const handleSelectStartView = useCallback((view) => {
@@ -2741,7 +2782,7 @@ function AppShell() {
                 editMode={editMode}
                 searchQuery={searchQuery}
                 onToggle={handleToggleTodo}
-                onEdit={openEditTodo}
+                onRenameTodo={handleRenameTodo}
                 onEnterEditMode={enterScopedEdit}
                 onEnterDeleteMode={enterScopedDelete}
                 onGlobalEditMode={enableEditMode}

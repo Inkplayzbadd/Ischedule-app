@@ -3,7 +3,7 @@ import { Animated, Easing, Modal, PanResponder, Pressable, StyleSheet, Text, Tex
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { colorFor, palette, radius, spacing } from '../theme';
+import { EVENT_COLORS, colorFor, palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
 import AccentGlossFill from './AccentGlossFill';
@@ -35,7 +35,7 @@ export default function TodoCard({
   deleteMode = false,
   editMode = false,
   onToggle,
-  onEdit,
+  onRenameTodo,
   onEnterEditMode,
   onEnterDeleteMode,
   onDelete,
@@ -92,6 +92,10 @@ export default function TodoCard({
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [renameError, setRenameError] = useState('');
+  // Category colour is edited from this same panel (the category
+  // pencil is the only place colour changes; item pencils offer a
+  // name-only panel). Seeded from the group when the panel opens.
+  const [renameColorDraft, setRenameColorDraft] = useState(group.colorKey);
   const [pencilAnchor, setPencilAnchor] = useState(null);
   const pencilRef = useRef(null);
   const renameAnim = useRef(new Animated.Value(0)).current;
@@ -104,6 +108,7 @@ export default function TodoCard({
 
   const openRename = () => {
     setRenameDraft(group.category);
+    setRenameColorDraft(group.colorKey);
     setRenameError('');
     const node = pencilRef.current;
     if (node) {
@@ -119,24 +124,82 @@ export default function TodoCard({
   const closeRename = () => setRenameOpen(false);
 
   const trimmedRename = renameDraft.replace(/\s+/g, ' ').trim();
+  const renameColorChanged = renameColorDraft !== group.colorKey;
   const canSaveRename =
-    trimmedRename.length > 0 && trimmedRename !== group.category;
+    trimmedRename.length > 0 &&
+    (trimmedRename !== group.category || renameColorChanged);
 
   const handleSaveRename = async () => {
     if (!trimmedRename) {
       setRenameError('Give the category a name first.');
       return;
     }
-    if (trimmedRename === group.category) {
+    if (trimmedRename === group.category && !renameColorChanged) {
       setRenameOpen(false);
       return;
     }
     if (!onRenameCategory) return;
-    const result = await onRenameCategory(group, trimmedRename);
+    const result = await onRenameCategory(
+      group,
+      trimmedRename,
+      renameColorChanged ? renameColorDraft : undefined,
+    );
     if (result === true) {
       setRenameOpen(false);
     } else if (typeof result === 'string') {
       setRenameError(result);
+    }
+  };
+
+  // Edit-mode item rename: the pencil circle on a list item opens
+  // the same kind of small centred panel as the category rename
+  // (expanding out of the pencil), but with only one thing to
+  // change - the item's name. Colour/category stay untouched here;
+  // colour is changed from the category pencil panel only.
+  const [itemRenameOpen, setItemRenameOpen] = useState(false);
+  const [itemRenameTodo, setItemRenameTodo] = useState(null);
+  const [itemRenameDraft, setItemRenameDraft] = useState('');
+  const [itemRenameError, setItemRenameError] = useState('');
+  const [itemAnchor, setItemAnchor] = useState(null);
+  const itemRenameAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!itemRenameOpen) return;
+    itemRenameAnim.setValue(0);
+    animateExpand(itemRenameAnim, 1).start();
+  }, [itemRenameOpen, itemRenameAnim]);
+
+  const openItemRename = (todo, anchor) => {
+    setItemRenameTodo(todo);
+    setItemRenameDraft(todo.title || '');
+    setItemRenameError('');
+    setItemAnchor(anchor);
+    setItemRenameOpen(true);
+  };
+
+  const closeItemRename = () => setItemRenameOpen(false);
+
+  const trimmedItemTitle = itemRenameDraft.replace(/\s+/g, ' ').trim();
+  const canSaveItemRename =
+    trimmedItemTitle.length > 0 &&
+    Boolean(itemRenameTodo) &&
+    trimmedItemTitle !== itemRenameTodo.title;
+
+  const handleSaveItemRename = async () => {
+    if (!trimmedItemTitle) {
+      setItemRenameError('Give the assignment a name first.');
+      return;
+    }
+    if (!itemRenameTodo || trimmedItemTitle === itemRenameTodo.title) {
+      setItemRenameOpen(false);
+      return;
+    }
+    if (!onRenameTodo) return;
+    const result = await onRenameTodo(itemRenameTodo, trimmedItemTitle);
+    if (result === true) {
+      setItemRenameOpen(false);
+    } else if (typeof result === 'string') {
+      setItemRenameError(result);
     }
   };
 
@@ -540,6 +603,27 @@ export default function TodoCard({
     outputRange: [0.35, 1],
   });
 
+  // The item rename panel expands out of the item's pencil circle
+  // exactly like the category panel expands out of its pencil.
+  const itemCenterX = itemAnchor
+    ? itemAnchor.x + itemAnchor.width / 2
+    : screenWidth / 2;
+  const itemCenterY = itemAnchor
+    ? itemAnchor.y + itemAnchor.height / 2
+    : screenHeight / 2;
+  const itemTranslateX = itemRenameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [itemCenterX - screenWidth / 2, 0],
+  });
+  const itemTranslateY = itemRenameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [itemCenterY - screenHeight / 2, 0],
+  });
+  const itemScale = itemRenameAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.35, 1],
+  });
+
   return (
     <>
     <View
@@ -689,7 +773,7 @@ export default function TodoCard({
             deleteMode={deleteMode}
             editMode={editMode}
             onToggle={onToggle}
-            onEdit={onEdit}
+            onEditItem={openItemRename}
             onDelete={onDelete}
             // Dragging works in normal mode (reorder within the
             // category) and in edit mode (also between categories);
@@ -814,6 +898,30 @@ export default function TodoCard({
                 {renameError ? (
                   <Text style={styles.renameError}>{renameError}</Text>
                 ) : null}
+                <View style={styles.renameColorRow}>
+                  {EVENT_COLORS.map((c) => {
+                    const selected = c.key === renameColorDraft;
+                    return (
+                      <Pressable
+                        key={c.key}
+                        onPress={() => setRenameColorDraft(c.key)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${c.label} colour`}
+                        accessibilityState={{ selected }}
+                        hitSlop={6}
+                        style={({ pressed }) => [
+                          styles.renameSwatch,
+                          { backgroundColor: c.hex },
+                          pressed && styles.renameSwatchPressed,
+                        ]}
+                      >
+                        {selected ? (
+                          <Ionicons name="checkmark" size={17} color="#0B0D12" />
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
                 <View style={styles.renameActions}>
                   <Pressable
                     onPress={closeRename}
@@ -845,6 +953,110 @@ export default function TodoCard({
           </View>
         </Pressable>
       </Modal>
+
+      <Modal
+        visible={itemRenameOpen}
+        transparent
+        animationType="none"
+        onRequestClose={closeItemRename}
+      >
+        <Pressable
+          style={styles.renameBackdrop}
+          onPress={closeItemRename}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel renaming assignment"
+        >
+          <BlurView
+            intensity={55}
+            tint="dark"
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+          <View style={styles.renameCenter} pointerEvents="box-none">
+            <Pressable
+              onPress={() => {}}
+              accessibilityRole="button"
+              accessibilityLabel={
+                itemRenameTodo ? `Rename ${itemRenameTodo.title}` : 'Rename assignment'
+              }
+              style={styles.renamePanelWrap}
+            >
+              <Animated.View
+                style={[
+                  styles.renamePanel,
+                  {
+                    opacity: itemRenameAnim,
+                    transform: [
+                      { translateX: itemTranslateX },
+                      { translateY: itemTranslateY },
+                      { scale: itemScale },
+                    ],
+                  },
+                ]}
+              >
+                <Text style={styles.renameTitle} numberOfLines={1}>
+                  {itemRenameTodo ? `Edit mode - ${itemRenameTodo.title}` : 'Edit mode'}
+                </Text>
+                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                  style={styles.renameInput}
+                  value={itemRenameDraft}
+                  onChangeText={(text) => {
+                    setItemRenameDraft(text);
+                    if (itemRenameError) setItemRenameError('');
+                    syncAccessoryFromField(text);
+                  }}
+                  onFocus={() =>
+                    focusAccessoryTarget(
+                      (text) => {
+                        setItemRenameDraft(text);
+                        setItemRenameError('');
+                      },
+                      itemRenameDraft,
+                    )
+                  }
+                  onBlur={blurAccessoryTarget}
+                  placeholder={itemRenameTodo?.title || 'Assignment name'}
+                  placeholderTextColor={palette.textFaint}
+                  autoFocus
+                  selectTextOnFocus
+                  returnKeyType="done"
+                  onSubmitEditing={handleSaveItemRename}
+                  accessibilityLabel="Assignment name"
+                />
+                {itemRenameError ? (
+                  <Text style={styles.renameError}>{itemRenameError}</Text>
+                ) : null}
+                <View style={styles.renameActions}>
+                  <Pressable
+                    onPress={closeItemRename}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel rename assignment"
+                    style={({ pressed }) => [
+                      styles.renameCancel,
+                      pressed && styles.renameCancelPressed,
+                    ]}
+                  >
+                    <Text style={styles.renameCancelText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleSaveItemRename}
+                    accessibilityRole="button"
+                    accessibilityLabel="Save assignment name"
+                    style={({ pressed }) => [
+                      styles.renameSave,
+                      !canSaveItemRename && styles.renameSaveDisabled,
+                      pressed && styles.renameSavePressed,
+                    ]}
+                  >
+                    <AccentGlossFill />
+                    <Text style={styles.renameSaveText}>Save</Text>
+                  </Pressable>
+                </View>
+              </Animated.View>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
     </>
   );
 }
@@ -855,7 +1067,7 @@ function TodoRow({
   deleteMode,
   editMode = false,
   onToggle,
-  onEdit,
+  onEditItem,
   onDelete,
   dragEnabled = false,
   rowStyle,
@@ -876,6 +1088,9 @@ function TodoRow({
   // claim), so the next genuine tap still works.
   const grabbedRef = useRef(false);
   const releaseTimerRef = useRef(null);
+  // The pencil circle pressable: measured on an edit tap so the
+  // rename panel can expand out of it (title taps share the anchor).
+  const editPencilRef = useRef(null);
   // Press-and-hold gate: the row drag only engages after the handle
   // has been held for 500ms. Before that, moves are ignored and a
   // release ends the touch with no drag at all.
@@ -901,7 +1116,23 @@ function TodoRow({
     if (deleteMode) {
       onDelete(todo);
     } else if (editMode) {
-      if (onEdit) onEdit(todo);
+      // Open the simple name-only rename panel, anchored on the
+      // pencil circle so it expands out of the pencil (same
+      // animation as the category rename panel).
+      if (onEditItem) {
+        const node = editPencilRef.current;
+        if (node?.measureInWindow) {
+          node.measureInWindow((x, y, w, h) => {
+            if (w > 0 && h > 0) {
+              onEditItem(todo, { x, y, width: w, height: h });
+            } else {
+              onEditItem(todo, null);
+            }
+          });
+        } else {
+          onEditItem(todo, null);
+        }
+      }
     } else {
       onToggle(todo);
     }
@@ -1050,6 +1281,7 @@ function TodoRow({
       ]}
     >
       <Pressable
+        ref={editPencilRef}
         onPress={handlePress}
         hitSlop={8}
         accessibilityRole="button"
@@ -1289,6 +1521,22 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: palette.onAccent,
+  },
+  renameColorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  renameSwatch: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  renameSwatchPressed: {
+    transform: [{ scale: 0.92 }],
   },
   items: {
     gap: 2,

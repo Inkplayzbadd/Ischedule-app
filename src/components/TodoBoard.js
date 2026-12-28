@@ -74,7 +74,7 @@ function chunkRows(groups) {
   return rows;
 }
 
-function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onEdit, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAdd, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
+function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onRenameTodo, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAdd, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
   const rows = useMemo(() => chunkRows(groups), [groups]);
 
   return (
@@ -92,7 +92,7 @@ function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCatego
                 // scoped per category.)
                 editMode={editMode || Boolean(editCategoryKey)}
                 onToggle={onToggle}
-                onEdit={onEdit}
+                onRenameTodo={onRenameTodo}
                 onEnterEditMode={onEnterEditMode}
                 onEnterDeleteMode={onEnterDeleteMode}
                 onDelete={onDelete}
@@ -125,7 +125,7 @@ export default function TodoBoard({
   editMode = false,
   searchQuery = '',
   onToggle,
-  onEdit,
+  onRenameTodo,
   onEnterEditMode,
   onEnterDeleteMode,
   onGlobalEditMode,
@@ -374,7 +374,7 @@ export default function TodoBoard({
       deleteMode={deleteMode}
       editMode={editMode}
       onToggle={onToggle}
-      onEdit={onEdit}
+      onRenameTodo={onRenameTodo}
       onEnterEditMode={onEnterEditMode}
       onEnterDeleteMode={onEnterDeleteMode}
       editCategoryKey={editCategoryKey}
