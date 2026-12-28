@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Animated,
   KeyboardAvoidingView,
@@ -31,13 +31,16 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   const [selectedKey, setSelectedKey] = useState(null);
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
 
-  useEffect(() => {
-    if (!visible) return;
+  // Reset synchronously on open (during render) — an effect reset
+  // flashed the previous input/selection for a frame on open.
+  const [wasVisible, setWasVisible] = useState(false);
+  if (visible && !wasVisible) {
+    setWasVisible(true);
     setTitle('');
     setSelectedKey(categories.length > 0 ? categories[0].key : null);
-    // Only reset when the panel opens, not when categories change under it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible]);
+  } else if (!visible && wasVisible) {
+    setWasVisible(false);
+  }
 
   const selected = categories.find((item) => item.key === selectedKey) || null;
   const canAdd = Boolean(title.trim());
@@ -60,7 +63,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType="none"
       transparent
       statusBarTranslucent
       onRequestClose={onClose}
@@ -224,6 +227,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.xl,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.separator,
+    backgroundColor: palette.material,
     paddingTop: spacing.xs,
     paddingHorizontal: spacing.lg,
   },

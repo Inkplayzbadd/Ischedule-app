@@ -214,19 +214,10 @@ function AppShell() {
   // live in src/utils/motion.js and now drive every expand
   // animation in the app, so the whole UI grows with this feel.
   const fabScaleAnim = useRef(new Animated.Value(1)).current;
-  const fabShadowAnim = useRef(new Animated.Value(0)).current;
-  const fabShadowOpacity = fabShadowAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.25, 0.5],
-  });
-  const fabShadowRadius = fabShadowAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [3, 12],
-  });
-  const fabShadowOffsetY = fabShadowAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 6],
-  });
+  // No animated shadow: the old JS-driven shadow interpolations were
+  // rebuilt on every render, so opening an editor (a full App
+  // re-render) reconnected them mid-press and the + visibly flickered.
+  // The static shadow in styles.fab/shadow.fab stays constant now.
   // NOTE: the press feel is pure decoration — a throw inside it (e.g.
   // an Animated native-driver connection failing on iOS) must never
   // cancel the Pressable's own onPress, which read as a dead + button.
@@ -238,28 +229,18 @@ function AppShell() {
         ...FAB_PRESS_IN_SPRING,
         useNativeDriver: true,
       }).start();
-      Animated.timing(fabShadowAnim, {
-        toValue: 1,
-        duration: 180,
-        useNativeDriver: false,
-      }).start();
     } catch (e) {
       // Press feel failed; the press itself still counts.
     }
-  }, [fabScaleAnim, fabShadowAnim]);
+  }, [fabScaleAnim]);
   const handleFabPressOut = useCallback(() => {
     try {
       fabScaleAnim.stopAnimation();
       animatePressRelease(fabScaleAnim).start();
-      Animated.timing(fabShadowAnim, {
-        toValue: 0,
-        duration: 260,
-        useNativeDriver: false,
-      }).start();
     } catch (e) {
       // Press feel failed; the press itself still counts.
     }
-  }, [fabScaleAnim, fabShadowAnim]);
+  }, [fabScaleAnim]);
 
   // Cross-page assignment drag triggers: while a row drag is locked
   // to Assignments (top zone), reaching into the top-left Schedule
@@ -2464,9 +2445,6 @@ function AppShell() {
             styles.fab,
             {
               transform: [{ scale: fabScaleAnim }, { scale: fabHotAnim }],
-              shadowOpacity: fabShadowOpacity,
-              shadowRadius: fabShadowRadius,
-              shadowOffset: { width: 0, height: fabShadowOffsetY },
             },
           ]}
         >
