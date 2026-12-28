@@ -9,8 +9,6 @@ import {
   View,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
-import Svg, { Path } from 'react-native-svg';
-import { buildIosPopoverPath } from '../utils/iosPopoverPath';
 import { palette, radius, shadow, spacing } from '../theme';
 
 /**
@@ -29,12 +27,6 @@ import { palette, radius, shadow, spacing } from '../theme';
  * `arrowOffset` (px from the panel's left edge to the arrow centre)
  * shifts the panel so the arrow sits near its left edge while still
  * pointing at the trigger — used by the hamburger menu.
- *
- * `iosStyle` renders the native iOS shape instead: superellipse
- * (squircle) corners at 13pt with the arrow fused into the outline
- * (curved sides, rounded tip), a translucent dark fill over blur, a
- * faint light rim stroke, no border, and a very soft wide shadow.
- * Entry scales from 0.95 (the frosted style uses 0.92).
  */
 export default function AnchoredPopover({
   open,
@@ -45,13 +37,11 @@ export default function AnchoredPopover({
   contentStyle,
   solid = false,
   arrowOffset,
-  iosStyle = false,
   children,
 }) {
   const { width: windowWidth } = useWindowDimensions();
   const anim = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(false);
-  const [contentHeight, setContentHeight] = useState(80);
   const mountedRef = useRef(false);
 
   useEffect(() => {
@@ -94,7 +84,7 @@ export default function AnchoredPopover({
   const arrowPct = (arrowX / popWidth) * 100;
   const scale = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: iosStyle ? [0.95, 1] : [0.92, 1],
+    outputRange: [0.92, 1],
   });
 
   return (
@@ -115,47 +105,13 @@ export default function AnchoredPopover({
               width: popWidth,
               borderRadius,
               opacity: anim,
-              ...(iosStyle
-                ? {
-                    shadowColor: '#000',
-                    shadowOpacity: 0.11,
-                    shadowRadius: 13.5,
-                    shadowOffset: { width: 0, height: 8 },
-                  }
-                : null),
               transform: [{ scale }],
               transformOrigin: `${arrowPct}% 0%`,
             },
           ]}
           pointerEvents="box-none"
         >
-          {iosStyle ? (
-            <>
-              <BlurView
-                intensity={55}
-                tint="dark"
-                style={[styles.iosBlur, { borderRadius: 13 }]}
-                pointerEvents="none"
-              />
-              <Svg
-                width={popWidth}
-                height={13 + contentHeight}
-                style={styles.iosSvg}
-                pointerEvents="none"
-              >
-                <Path
-                  d={buildIosPopoverPath({
-                    width: popWidth,
-                    height: contentHeight,
-                    arrowX,
-                  })}
-                  fill="rgba(40, 40, 40, 0.8)"
-                  stroke="rgba(255, 255, 255, 0.22)"
-                  strokeWidth={0.5}
-                />
-              </Svg>
-            </>
-          ) : solid ? (
+          {solid ? (
             <View
               style={[styles.solidFill, { borderRadius }]}
               pointerEvents="none"
@@ -168,31 +124,17 @@ export default function AnchoredPopover({
               pointerEvents="none"
             />
           )}
-          {iosStyle ? null : (
-            <View
-              style={[
-                styles.arrow,
-                {
-                  left: arrowX - 4,
-                  backgroundColor: solid ? palette.surface2 : palette.materialStrong,
-                },
-              ]}
-              pointerEvents="none"
-            />
-          )}
           <View
-            style={[styles.content, contentStyle, iosStyle && styles.iosContentOffset]}
-            onLayout={
-              iosStyle
-                ? (event) => {
-                    const h = event.nativeEvent.layout.height;
-                    if (Math.abs(h - contentHeight) > 0.5) setContentHeight(h);
-                  }
-                : undefined
-            }
-          >
-            {children}
-          </View>
+            style={[
+              styles.arrow,
+              {
+                left: arrowX - 4,
+                backgroundColor: solid ? palette.surface2 : palette.materialStrong,
+              },
+            ]}
+            pointerEvents="none"
+          />
+          <View style={[styles.content, contentStyle]}>{children}</View>
         </Animated.View>
       </View>
     </Modal>
@@ -239,22 +181,6 @@ const styles = StyleSheet.create({
     borderColor: palette.separator,
     overflow: 'hidden',
     backgroundColor: palette.surface2,
-  },
-  iosBlur: {
-    position: 'absolute',
-    top: 13,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    overflow: 'hidden',
-  },
-  iosSvg: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-  },
-  iosContentOffset: {
-    marginTop: 13,
   },
   content: {
     paddingVertical: spacing.md,
