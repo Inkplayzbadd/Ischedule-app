@@ -335,6 +335,19 @@ export default function TodoCard({
     const draggedTodo = visibleItems.find(
       (todo) => String(todo.id) === String(id),
     );
+    // Dropped on the blue + after crossing to Schedule: becomes an
+    // event on the date currently on screen (handled in App).
+    if (
+      dragSession &&
+      dragSession.crossedPage === 'schedule' &&
+      dragSession.hoverFab &&
+      dragSession.fabDateISO &&
+      onDropTodoOnDate &&
+      draggedTodo
+    ) {
+      onDropTodoOnDate({ todo: draggedTodo, dateISO: dragSession.fabDateISO });
+      return;
+    }
     // Dropped on a Schedule date after crossing pages: the assignment
     // becomes an event on that day (handled in App).
     if (
