@@ -79,7 +79,6 @@ import RestoreDataSheet from './src/components/RestoreDataSheet';
 import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
-import EmptyState from './src/components/EmptyState';
 import IconButton from './src/components/IconButton';
 import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
@@ -2510,7 +2509,7 @@ function AppShell() {
                     focusAccessoryTarget(setSearchQuery, searchQuery)
                   }
                   onBlur={blurAccessoryTarget}
-                  placeholder={activeView === 'schedule' ? 'Search events' : 'Search tasks'}
+                  placeholder="Search"
                   placeholderTextColor={palette.textFaint}
                   style={styles.searchInput}
                   returnKeyType="search"
@@ -2752,13 +2751,11 @@ function AppShell() {
                 <Text style={styles.dayTitle}>
                   {formatDayHeading(selectedISO)}
                 </Text>
-                <Text style={styles.dayCount}>
-                  {visibleDayEvents.length === 0
-                    ? normalizedSearch
-                      ? 'No matching events'
-                      : 'No events'
-                    : `${visibleDayEvents.length} event${visibleDayEvents.length > 1 ? 's' : ''}`}
-                </Text>
+                {visibleDayEvents.length > 0 ? (
+                  <Text style={styles.dayCount}>
+                    {`${visibleDayEvents.length} event${visibleDayEvents.length > 1 ? 's' : ''}`}
+                  </Text>
+                ) : null}
               </View>
 
               <Pressable
@@ -2789,13 +2786,7 @@ function AppShell() {
               <View style={styles.loadingWrap}>
                 <ActivityIndicator color={palette.accent} size="small" />
               </View>
-            ) : visibleDayEvents.length === 0 ? (
-              <EmptyState
-                title={
-                  normalizedSearch ? 'No matching events' : 'Nothing scheduled'
-                }
-              />
-            ) : (
+            ) : visibleDayEvents.length === 0 ? null : (
               <View style={styles.list}>
                 {(showAllDayEvents
                   ? visibleDayEvents
