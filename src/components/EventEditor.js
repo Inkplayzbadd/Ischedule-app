@@ -290,17 +290,20 @@ export default function EventEditor({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable
-        style={styles.backdrop}
-        onPress={() => {
-          if (!dismissKeyboardIfOpen()) onClose();
-        }}
-      >
+      <View style={styles.backdropWrap}>
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) onClose();
+          }}
+        />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
+          pointerEvents="box-none"
         >
           <Animated.View
+            pointerEvents="box-none"
             style={[
               styles.sheetAnimated,
               {
@@ -551,17 +554,28 @@ export default function EventEditor({
           </View>
           </Animated.View>
         </KeyboardAvoidingView>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
 
 function createStyles(palette) {
   return StyleSheet.create({
-  backdrop: {
+  backdropWrap: {
     flex: 1,
+  },
+  // Backdrop layer behind the sheet (not wrapped around it): a
+  // Pressable ancestor of the sheet content could claim a press
+  // when an inner drag (e.g. sliding across calendar dates)
+  // ended, closing the editor mid-gesture. As a sibling layer it
+  // only receives touches that land outside the sheet.
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    justifyContent: 'flex-end',
   },
   sheetWrap: {
     flex: 1,

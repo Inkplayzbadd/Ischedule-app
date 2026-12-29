@@ -303,6 +303,14 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
           pendingRef.current = null;
           setDragActive(false);
           dragActiveRef.current = false;
+          // Like a release: swallow the tap this press may still
+          // fire, so a stolen/terminated drag can't toggle a date.
+          suppressTapRef.current = true;
+          if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
+          suppressTimerRef.current = setTimeout(() => {
+            suppressTapRef.current = false;
+            suppressTimerRef.current = null;
+          }, 300);
         },
       }),
     // Handlers read everything through refs, so the responder is
