@@ -42,6 +42,15 @@ function SettingsSwitch({ value }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
+  // The knob is a plain layout view positioned by marginLeft (fed
+  // from the same animation that colours the track). Animated
+  // transform children were not painting on iOS, leaving the
+  // switches as knob-less green pills in both themes.
+  const [knobX, setKnobX] = useState(value ? 20 : 0);
+  useEffect(() => {
+    const id = anim.addListener(({ value: v }) => setKnobX(v * 20));
+    return () => anim.removeListener(id);
+  }, [anim]);
   useEffect(() => {
     Animated.timing(anim, {
       toValue: value ? 1 : 0,
@@ -62,21 +71,7 @@ function SettingsSwitch({ value }) {
         },
       ]}
     >
-      <Animated.View
-        style={[
-          styles.switchKnob,
-          {
-            transform: [
-              {
-                translateX: anim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 20],
-                }),
-              },
-            ],
-          },
-        ]}
-      />
+      <View style={[styles.switchKnob, { marginLeft: knobX }]} />
     </Animated.View>
   );
 }
@@ -121,10 +116,6 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
   const [anchor, setAnchor] = useState(null);
   const triggerRef = useRef(null);
   const anchorRef = useRef(null);
-  const chevronAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    animateExpand(chevronAnim, open ? 1 : 0).start();
-  }, [open, chevronAnim]);
 
   const toggle = () => {
     if (open) {
@@ -176,20 +167,10 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
         <Text style={styles.selectorValue} numberOfLines={1}>
           {current.label}
         </Text>
-        <Animated.View
-          style={{
-            transform: [
-              {
-                rotate: chevronAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: ['0deg', '180deg'],
-                }),
-              },
-            ],
-          }}
-        >
-          <Ionicons name="chevron-down" size={17} color={palette.textFaint} />
-        </Animated.View>
+        <View style={styles.selectorChevron}>
+          <View style={[styles.selectorChevronBar, styles.selectorChevronLeft]} />
+          <View style={[styles.selectorChevronBar, styles.selectorChevronRight]} />
+        </View>
       </Pressable>
       <AnchoredPopover
         open={open}
@@ -666,6 +647,26 @@ function createStyles(palette) {
   selectorValue: {
     fontSize: 15,
     color: palette.textFaint,
+  },
+  selectorChevron: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 20,
+    height: 18,
+  },
+  selectorChevronBar: {
+    width: 10,
+    height: 2.2,
+    borderRadius: 1.1,
+    backgroundColor: palette.textFaint,
+  },
+  selectorChevronLeft: {
+    transform: [{ rotate: '45deg' }],
+    marginRight: -5,
+  },
+  selectorChevronRight: {
+    transform: [{ rotate: '-45deg' }],
   },
   rowSeparator: {
     height: StyleSheet.hairlineWidth,
