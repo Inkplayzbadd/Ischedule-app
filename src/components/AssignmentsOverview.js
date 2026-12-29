@@ -172,7 +172,8 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           decelerationRate="normal"
-          showsVerticalScrollIndicator={false}
+          showsVerticalScrollIndicator
+          indicatorStyle="white"
         >
           {groups.length === 0 ? (
             <View style={styles.empty}>

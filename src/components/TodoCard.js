@@ -9,6 +9,7 @@ import HighlightFlash from './HighlightFlash';
 import AccentGlossFill from './AccentGlossFill';
 import { animateExpand, PANEL_EXPAND_SPRING } from '../utils/motion';
 import HsvColorPicker from './HsvColorPicker';
+import RingCheckmark from './RingCheckmark';
 import useRecentColors from '../hooks/useRecentColors';
 import useInstantPress from '../utils/useInstantPress';
 import {
@@ -1561,18 +1562,17 @@ function TodoRow({
             <Ionicons name="pencil-outline" size={12} color={palette.text} />
           </View>
         ) : (
-          <View
-            style={[
-              styles.checkbox,
-              { borderColor: colorHex },
-              completed && { backgroundColor: colorHex },
-              todo._pending && styles.checkboxPending,
-            ]}
-          >
-            {completed ? (
-              <Ionicons name="checkmark" size={13} color="#FFFFFF" />
-            ) : null}
-          </View>
+          <RingCheckmark
+            mode="filled"
+            filled={completed}
+            duration={100}
+            size={20}
+            checkSize={13}
+            ringColor={colorHex}
+            fillColor={colorHex}
+            checkColor="#FFFFFF"
+            style={todo._pending ? styles.checkboxPending : null}
+          />
         )}
       </Pressable>
 
@@ -1895,15 +1895,6 @@ const styles = StyleSheet.create({
   },
   rowPressed: {
     opacity: 0.72,
-  },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
   },
   checkboxPending: {
     opacity: 0.45,

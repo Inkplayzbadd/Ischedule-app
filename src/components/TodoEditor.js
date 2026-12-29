@@ -26,6 +26,7 @@ import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import ColorPicker from './ColorPicker';
+import RingCheckmark from './RingCheckmark';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 
 /**
@@ -189,7 +190,8 @@ export default function TodoEditor({
               contentContainerStyle={styles.scrollContent}
               keyboardShouldPersistTaps="handled"
               decelerationRate="normal"
-              showsVerticalScrollIndicator={false}
+              showsVerticalScrollIndicator
+              indicatorStyle="white"
             >
               <Text style={styles.label}>Assignment</Text>
               <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
@@ -308,7 +310,15 @@ export default function TodoEditor({
                   pressed && styles.primaryButtonPressed,
                 ]}
               >
-                <Ionicons name="checkmark" size={20} color={palette.onAccent} />
+                <RingCheckmark
+                  mode="play"
+                  play={visible}
+                  duration={220}
+                  size={26}
+                  checkSize={20}
+                  ringColor={palette.onAccent}
+                  checkColor={palette.onAccent}
+                />
                 <Text style={styles.primaryButtonText}>{isEditing ? 'Save changes' : 'Add assignment'}</Text>
               </Pressable>
             </View>

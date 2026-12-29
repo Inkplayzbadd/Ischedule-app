@@ -464,6 +464,7 @@ function AppShell() {
   const quickAddOpenRef = useRef(false);
   const newCategoryOpenRef = useRef(false);
   const settingsRowRef = useRef(null);
+  const settingsOriginRef = useRef(null);
   const menuRestoreRowRef = useRef(null);
   const menuRestoreAnchorRef = useRef(null);
   const restorePickingRef = useRef(false);
@@ -665,20 +666,21 @@ function AppShell() {
   const restoreRowPress = useInstantPress(handlePressRestoreMenuRow);
 
   const handlePressSettingsMenuRow = useCallback(() => {
-    const openSettings = () => {
-      closeMenu();
-      setSettingsOpen(true);
-    };
-    if (settingsRowRef.current?.measureInWindow) {
-      settingsRowRef.current.measureInWindow(
-        (x, y, width, height) => {
-          setSettingsOrigin({ x, y, width, height });
-          openSettings();
-        },
-      );
-    } else {
-      openSettings();
-    }
+    // Open on the press itself from the layout-cached row rect,
+    // then refine it when measureInWindow answers — waiting only
+    // on the measurement added input delay on iOS.
+    setSettingsOrigin(
+      settingsOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
+    );
+    closeMenu();
+    setSettingsOpen(true);
+    settingsRowRef.current?.measureInWindow?.((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        const rect = { x, y, width, height };
+        settingsOriginRef.current = rect;
+        setSettingsOrigin(rect);
+      }
+    });
   }, [closeMenu]);
   const settingsRowPress = useInstantPress(handlePressSettingsMenuRow);
 
@@ -2783,7 +2785,8 @@ function AppShell() {
             <ScrollView
               bounces={false}
               alwaysBounceVertical={false}
-              showsVerticalScrollIndicator={false}
+              showsVerticalScrollIndicator
+              indicatorStyle="white"
               style={styles.dayScroll}
             >
             {eventStatus === 'loading' && events.length === 0 ? (
@@ -2897,7 +2900,8 @@ function AppShell() {
               <ScrollView
                 bounces={false}
                 alwaysBounceVertical={false}
-                showsVerticalScrollIndicator={false}
+                showsVerticalScrollIndicator
+                indicatorStyle="white"
                 style={styles.boardScroll}
               >
               <TodoBoard
@@ -2952,6 +2956,13 @@ function AppShell() {
         <Pressable
           ref={settingsRowRef}
           {...settingsRowPress}
+          onLayout={() => {
+            settingsRowRef.current?.measureInWindow?.((x, y, width, height) => {
+              if (width > 0 && height > 0) {
+                settingsOriginRef.current = { x, y, width, height };
+              }
+            });
+          }}
           accessibilityRole="button"
           accessibilityLabel="Settings"
           style={({ pressed }) => [

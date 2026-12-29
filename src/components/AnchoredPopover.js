@@ -44,6 +44,20 @@ export default function AnchoredPopover({
   const anim = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(false);
   const mountedRef = useRef(false);
+  // Mount in the same commit that `open` flips (adjusting state
+  // during render) instead of waiting for the effect below, so the
+  // popover — and its Modal — is up on the tap frame itself with no
+  // extra render/effect round-trip adding perceived input delay
+  // on iOS. The effect still runs the entrance spring right after.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      mountedRef.current = true;
+      setMounted(true);
+      anim.setValue(0);
+    }
+  }
 
   useEffect(() => {
     if (open) {

@@ -50,6 +50,12 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   // only moves this; it commits (and persists) on "Apply changes".
   const [pendingView, setPendingView] = useState(startView);
   const startingTriggerRef = useRef(null);
+  // Cached trigger rect (kept fresh on layout once the morph lands)
+  // so the Starting screen popover opens on the press itself
+  // instead of waiting for a measureInWindow round-trip, which
+  // reads as input delay on iOS.
+  const startingAnchorRef = useRef(null);
+  const morphDoneRef = useRef(false);
   const chevronAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     animateExpand(chevronAnim, startingOpen ? 1 : 0).start();
@@ -58,6 +64,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
   useEffect(() => {
     if (!visible) return;
     closingRef.current = false;
+    morphDoneRef.current = false;
     // Fresh staging each time the sheet opens: any unapplied pick
     // from last time is discarded.
     setPendingView(startView);
@@ -69,7 +76,17 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
     animateExpand(progress, 1, {
       spring: EXPAND_LAYOUT_SPRING,
       useNativeDriver: false,
-    }).start();
+    }).start(({ finished }) => {
+      if (!finished) return;
+      morphDoneRef.current = true;
+      // The trigger has landed in its resting spot — cache its
+      // window rect now so the next tap opens instantly.
+      startingTriggerRef.current?.measureInWindow?.((px, py, w, h) => {
+        if (w > 0 && h > 0) {
+          startingAnchorRef.current = { x: px, y: py, width: w, height: h };
+        }
+      });
+    });
   }, [visible, progress]);
 
   const handleClose = useCallback(() => {
@@ -106,16 +123,24 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
       setStartingOpen(false);
       return;
     }
-    const node = startingTriggerRef.current;
-    if (node) {
-      node.measureInWindow((px, py, w, h) => {
-        setStartingAnchor({ x: px, y: py, width: w, height: h });
-        setStartingOpen(true);
-      });
-    } else {
-      setStartingOpen(true);
+    // Open on the press itself from the layout-cached rect, then
+    // refine it when measureInWindow answers — waiting only on the
+    // measurement left this container feeling delayed on iOS.
+    if (startingAnchorRef.current) {
+      setStartingAnchor(startingAnchorRef.current);
     }
+    setStartingOpen(true);
+    startingTriggerRef.current?.measureInWindow?.((px, py, w, h) => {
+      if (w > 0 && h > 0) {
+        const rect = { x: px, y: py, width: w, height: h };
+        startingAnchorRef.current = rect;
+        setStartingAnchor(rect);
+      }
+    });
   };
+  // The Starting screen container is a dedicated selector button:
+  // fire on press-in like the other icon buttons, no release wait.
+  const startingPress = useInstantPress(toggleStarting);
 
   const dragHandlers = useMemo(
     () =>
@@ -217,7 +242,22 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
         <View style={styles.optionsCard}>
           <Pressable
             ref={startingTriggerRef}
-            onPress={toggleStarting}
+            {...startingPress}
+            onLayout={() => {
+              if (!morphDoneRef.current) return;
+              startingTriggerRef.current?.measureInWindow?.(
+                (px, py, w, h) => {
+                  if (w > 0 && h > 0) {
+                    startingAnchorRef.current = {
+                      x: px,
+                      y: py,
+                      width: w,
+                      height: h,
+                    };
+                  }
+                },
+              );
+            }}
             accessibilityRole="button"
             accessibilityLabel={`Starting screen: ${currentOption.label}`}
             accessibilityState={{ expanded: startingOpen }}

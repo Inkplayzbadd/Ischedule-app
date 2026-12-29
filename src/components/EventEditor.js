@@ -32,6 +32,7 @@ import {
 } from '../utils/date';
 import { readTimePresets, writeTimePresets } from '../data/localStore';
 import ColorPicker from './ColorPicker';
+import RingCheckmark from './RingCheckmark';
 import QuickTimeToggle from './QuickTimeToggle';
 import MonthCalendar from './MonthCalendar';
 import { TimeWheelFields } from './TimeWheel';
@@ -360,7 +361,8 @@ export default function EventEditor({
               contentContainerStyle={styles.scrollContent}
               keyboardShouldPersistTaps="handled"
               decelerationRate="normal"
-              showsVerticalScrollIndicator={false}
+              showsVerticalScrollIndicator
+              indicatorStyle="white"
             >
               <View
                 style={[
@@ -526,10 +528,14 @@ export default function EventEditor({
                 ]}
               >
                 <AccentGlossFill />
-                <Ionicons
-                  name="checkmark"
-                  size={16}
-                  color={palette.onAccent}
+                <RingCheckmark
+                  mode="play"
+                  play={visible}
+                  duration={220}
+                  size={24}
+                  checkSize={16}
+                  ringColor={palette.onAccent}
+                  checkColor={palette.onAccent}
                 />
                 <Text style={styles.primaryButtonText}>
                   {isEditing

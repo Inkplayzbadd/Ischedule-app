@@ -572,7 +572,8 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
                   <ScrollView
                     style={styles.flex}
                     contentContainerStyle={styles.editorContent}
-                    showsVerticalScrollIndicator={false}
+                    showsVerticalScrollIndicator
+                    indicatorStyle="white"
                     scrollEnabled={!drag}
                     onLayout={() => setTimeout(measureDragTargets, 80)}
                   >
