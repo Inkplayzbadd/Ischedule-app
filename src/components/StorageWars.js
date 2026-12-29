@@ -242,15 +242,19 @@ function FloatingAmount({ amount, crit, color, fontSize = 20 }) {
 // falloff, no per-locker variation gimmicks.
 const DOOR_GRADIENT = ['#35393F', '#2A2D33', '#22242A', '#1E2025'];
 
-// Dark enough to read as stamped text on the light steel plate.
+// Bright tier colours, kept deep enough to read on the steel plate.
 const TIER_TEXT_DARK = {
-  common: '#565D64',
-  uncommon: '#1E7A34',
-  rare: '#1D5FA8',
-  epic: '#7C3FB8',
-  legendary: '#8A5A00',
-  mythical: '#A1124F',
+  common: '#5F666E',
+  uncommon: '#1FA84A',
+  rare: '#1E78D8',
+  epic: '#A44BE8',
+  legendary: '#C07E00',
+  mythical: '#E91E63',
 };
+
+// Mythical doors get a slightly purple-tinted steel so the whole
+// locker reads as glowing faintly violet.
+const MYTHICAL_DOOR_GRADIENT = ['#413B54', '#342F47', '#2B263B', '#251F31'];
 
 function LockerCell({ locker, serial, width, height, onOpen }) {
   const doorAnim = useRef(new Animated.Value(locker.opened ? 1 : 0)).current;
@@ -290,6 +294,7 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
 
   const tier = TIERS[locker.tier] || TIERS.common;
   const opened = locker.opened;
+  const isMythical = locker.tier === 'mythical';
   // Profit framing: how the payout compares with the tier's typical
   // drop. Good profits float up big and green; poor ones small and
   // red. Crits always count as the biggest green.
@@ -391,6 +396,7 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
           <View
             style={[
               styles.doorFace,
+              isMythical && styles.doorFaceMythical,
               {
                 width,
                 height,
@@ -399,11 +405,14 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
             ]}
           >
             <LinearGradient
-              colors={DOOR_GRADIENT}
+              colors={isMythical ? MYTHICAL_DOOR_GRADIENT : DOOR_GRADIENT}
               start={{ x: 0, y: 0 }}
               end={{ x: 0, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
+            {isMythical ? (
+              <View style={styles.mythicalTint} pointerEvents="none" />
+            ) : null}
             <Animated.View
               style={[
                 styles.doorTurnShade,
@@ -418,8 +427,9 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
             <View style={styles.doorShadeLeft} />
             <View style={styles.doorShadeRight} />
             <View style={styles.topHighlight} />
-            <View style={styles.idPlate}>
-              <View style={styles.idPlateTexts}>
+            <View style={styles.idPlateWrap}>
+              <View style={styles.idPlate}>
+                <View style={styles.idPlateTexts}>
                 <Text style={styles.idPlateSerial} numberOfLines={1}>
                   {serial}
                 </Text>
@@ -431,7 +441,8 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
                   numberOfLines={1}
                 >
                   {tier.label}
-                </Text>
+                  </Text>
+                </View>
               </View>
             </View>
             <View style={styles.handleCup}>
@@ -452,7 +463,10 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
         </Animated.View>
 
         {/* fixed frame + hinges above the door seam */}
-        <View style={styles.frame} pointerEvents="none">
+        <View
+          style={[styles.frame, isMythical && styles.frameMythical]}
+          pointerEvents="none"
+        >
           <View style={[styles.hinge, styles.hingeTop]} />
           <View style={[styles.hinge, styles.hingeBottom]} />
         </View>
@@ -1595,6 +1609,24 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
+  doorFaceMythical: {
+    borderColor: 'rgba(196,132,252,0.55)',
+    shadowColor: '#A855F7',
+    shadowOpacity: 0.55,
+    shadowRadius: 14,
+    elevation: 6,
+  },
+  mythicalTint: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(168,85,247,0.10)',
+  },
+  frameMythical: {
+    borderColor: 'rgba(196,132,252,0.35)',
+  },
   doorTurnShade: {
     position: 'absolute',
     left: 0,
@@ -1627,10 +1659,14 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: 'rgba(255,255,255,0.12)',
   },
-  idPlate: {
+  idPlateWrap: {
     position: 'absolute',
-    top: 10,
-    right: 10,
+    top: '15%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  idPlate: {
     flexDirection: 'row',
     alignItems: 'stretch',
     backgroundColor: '#8A9099',
@@ -1643,6 +1679,7 @@ const styles = StyleSheet.create({
   },
   idPlateTexts: {
     justifyContent: 'center',
+    alignItems: 'center',
   },
   idPlateSerial: {
     fontWeight: '700',
