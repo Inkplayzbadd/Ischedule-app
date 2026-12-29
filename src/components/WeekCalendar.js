@@ -251,7 +251,14 @@ export default function WeekCalendar({
               )}
             </View>
           ) : null}
-          {isToday ? <View style={styles.todayTriangle} /> : null}
+          {isToday ? (
+            <View
+              style={[
+                styles.todayTriangle,
+                isSelected && styles.todayTriangleSelected,
+              ]}
+            />
+          ) : null}
         </View>
       </Pressable>
     );
@@ -388,7 +395,7 @@ function createStyles(palette) {
   // -20 centres it horizontally), with a rim outline around the
   // outside and a gloss sheen covering the whole bubble - no white
   // spot. The taller row leaves room below the bubble for the
-  // today triangle and the event lines, clear of it.
+  // event lines, clear of it.
   cellBubbleWrap: {
     position: 'absolute',
     top: 4,
@@ -430,7 +437,7 @@ function createStyles(palette) {
     // Pinned over the bubble's centre (bubble spans top 4..44,
     // so the number's centre lands at 24) instead of flowing in
     // the cell, leaving the space below the bubble free for the
-    // today triangle and the event lines.
+    // event lines.
     position: 'absolute',
     top: 14,
     left: 0,
@@ -477,23 +484,28 @@ function createStyles(palette) {
   eventLineSelected: {
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
   },
-  // Big normal (upright) triangle under today's number, pointing
-  // up at it: a 14x10 filled triangle (CSS borders).
+  // Big upside-down triangle on top of today's number, pointing
+  // down at it: a 14x10 filled triangle (CSS borders).
   todayTriangle: {
     position: 'absolute',
-    top: 36,
+    top: 2,
     left: '50%',
     marginLeft: -7,
     width: 0,
     height: 0,
     borderLeftWidth: 7,
     borderRightWidth: 7,
-    borderBottomWidth: 10,
+    borderTopWidth: 10,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
-    borderBottomColor: palette.accentText,
+    borderTopColor: palette.accentText,
     zIndex: 2,
     elevation: 4,
+  },
+  // On the selected bubble the triangle sits on blue, so it
+  // flips yellow along with the number.
+  todayTriangleSelected: {
+    borderTopColor: '#FFD60A',
   },
   });
 }
