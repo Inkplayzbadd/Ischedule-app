@@ -3,7 +3,7 @@
 // component (StorageWars.js) owns rendering/animation/persistence;
 // everything here is deterministic given an rng so it stays testable.
 
-export const LOCKERS_PER_WAVE = 16; // 2 columns x 8 rows
+export const LOCKERS_PER_WAVE = 20; // 2 columns x 10 rows
 export const PITY_LIMIT = 9; // after 9 opens with no Rare+, the next is forced Rare+
 
 export const TIER_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
@@ -55,6 +55,16 @@ export function rarePlusChance(rarityLevel = 0) {
 /** New waves pay slightly more: +18% base value per wave. */
 export function waveMultiplier(wave = 1) {
   return 1 + Math.max(0, wave - 1) * 0.18;
+}
+
+/** Locker risk (%): the chance an opened locker turns out a dud
+ *  and pays only the bottom of its tier range (a guaranteed red
+ *  loss). Starts at 10% and rises 2 points per wave, capped at
+ *  50% - every new set of lockers is a little riskier than the
+ *  last. Derived from the wave, so it needs no separate state. */
+export function lockerRisk(wave = 1) {
+  const w = Math.max(1, Math.floor(wave) || 1);
+  return Math.min(10 + (w - 1) * 2, 50);
 }
 
 /** Base Value upgrade: +30% payout per level. */

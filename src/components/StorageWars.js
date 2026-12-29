@@ -37,9 +37,11 @@ import {
   generateLockers,
   isRarePlus,
   isUpgradeMaxed,
+  lockerRisk,
   multiOpenCount,
   rollValue,
   upgradeCost,
+  waveMultiplier,
   upgradeEffectText,
 } from '../game/lockerGame';
 
@@ -807,11 +809,20 @@ export default function StorageWars({ visible, onClose }) {
         let tier = target.tier;
         // Pity: too many opens without a Rare+ forces this one up.
         if (counter >= PITY_LIMIT && !isRarePlus(tier)) tier = 'rare';
-        const { amount, crit, expected } = rollValue(tier, {
+        let { amount, crit, expected } = rollValue(tier, {
           wave,
           baseLevel: upgrades.base,
           critLevel: upgrades.crit,
         });
+        // Locker risk: this wave's percentage chance the locker
+        // is a dud paying only the bottom of its tier range -
+        // a guaranteed loss, crit or not.
+        if (Math.random() * 100 < lockerRisk(wave)) {
+          const tierRange = TIERS[tier] || TIERS.common;
+          const multiplier = waveMultiplier(wave) * baseMultiplier(upgrades.base);
+          amount = Math.max(1, Math.round(tierRange.min * multiplier));
+          crit = false;
+        }
         counter = isRarePlus(tier) ? 0 : counter + 1;
         // Same rule that colours the payout: at/above the tier's
         // typical drop (or a crit) you gain the amount; a poor
@@ -870,14 +881,16 @@ export default function StorageWars({ visible, onClose }) {
     () => lockers.filter((l) => l.opened).length,
     [lockers],
   );
-  const allOpened = lockers.length > 0 && openedCount === lockers.length;
+  // A wave clears once half its lockers are open - the rest are
+  // simply left behind when you move on to the next set.
+  const waveCleared = lockers.length > 0 && openedCount >= lockers.length / 2;
   const totalLevels =
     (upgrades.base || 0) +
     (upgrades.rarity || 0) +
     (upgrades.multi || 0) +
     (upgrades.crit || 0);
   useEffect(() => {
-    if (allOpened) {
+    if (waveCleared) {
       newWaveAnim.setValue(0.85);
       Animated.spring(newWaveAnim, {
         toValue: 1,
@@ -887,7 +900,7 @@ export default function StorageWars({ visible, onClose }) {
         useNativeDriver: true,
       }).start();
     }
-  }, [allOpened, newWaveAnim]);
+  }, [waveCleared, newWaveAnim]);
 
   const closePress = useInstantPress(handleClose);
   const sheetHeight = windowHeight * 0.62;
@@ -984,8 +997,11 @@ export default function StorageWars({ visible, onClose }) {
           </View>
           <AnimatedMoney value={money} style={styles.moneyText} />
           <View style={styles.waveInfo}>
-            <Text style={styles.waveText}>
-              Wave {wave} · {openedCount}/{lockers.length} open
+            <Text style={styles.waveText} numberOfLines={1}>
+              Locker risk {lockerRisk(wave)}%
+            </Text>
+            <Text style={styles.waveText} numberOfLines={1}>
+              Opened {openedCount}/{lockers.length}
             </Text>
           </View>
         </View>
@@ -1017,7 +1033,7 @@ export default function StorageWars({ visible, onClose }) {
           ))}
         </ScrollView>
 
-        {allOpened ? (
+        {waveCleared ? (
           <Animated.View
             style={[
               styles.newWaveWrap,
@@ -1033,7 +1049,7 @@ export default function StorageWars({ visible, onClose }) {
             <Pressable
               onPress={handleNewWave}
               accessibilityRole="button"
-              accessibilityLabel={`New lockers, wave ${wave + 1}`}
+              accessibilityLabel="Next lockers"
               style={({ pressed }) => [
                 styles.newWaveButton,
                 pressed && styles.newWaveButtonPressed,
@@ -1043,8 +1059,8 @@ export default function StorageWars({ visible, onClose }) {
                 colors={['#FFD34D', '#F2A93B']}
                 style={StyleSheet.absoluteFill}
               />
-              <Ionicons name="refresh-outline" size={19} color="#1A1206" />
-              <Text style={styles.newWaveText}>New lockers · Wave {wave + 1}</Text>
+              <Text style={styles.newWaveText}>Next lockers</Text>
+              <Ionicons name="arrow-forward" size={17} color="#1A1206" />
             </Pressable>
           </Animated.View>
         ) : null}
@@ -1261,7 +1277,10 @@ const styles = StyleSheet.create({
   },
   waveInfo: {
     flex: 1,
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 12,
   },
   waveText: {
     fontWeight: '600',
