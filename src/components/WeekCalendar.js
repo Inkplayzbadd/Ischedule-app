@@ -45,6 +45,7 @@ export default function WeekCalendar({
   onSelect,
   expanded,
   onToggleExpanded,
+  onTouchStartCapture,
 }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
@@ -265,7 +266,12 @@ export default function WeekCalendar({
   }
 
   return (
-    <View>
+    // Touch-start capture tags month swipes here as well as on
+    // the card above: a plain View's capture fires reliably for
+    // every touch starting in the calendar (weekday letters row
+    // included), so sideways swipes turn the month instead of
+    // being claimed by the page swipe.
+    <View onTouchStartCapture={onTouchStartCapture}>
       <View style={styles.row}>
         {WEEKDAY_SHORT.map((dayName, col) => (
           <Text

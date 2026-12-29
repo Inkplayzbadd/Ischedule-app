@@ -2917,6 +2917,7 @@ function AppShell() {
                 onSelect={selectDay}
                 expanded={calendarOpen}
                 onToggleExpanded={() => setCalendarOpen((v) => !v)}
+                onTouchStartCapture={markMonthGesture}
               />
             </Animated.View>
 
