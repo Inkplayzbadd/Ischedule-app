@@ -72,9 +72,40 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
   }, [handleClose, onOpenStorageWars]);
   const storageWarsPress = useInstantPress(handleOpenStorageWars);
 
+  // Two-tap confirm: the first tap arms Restart (label flips to
+  // "Confirm?" on a red-tinted pill); a second tap within the
+  // window actually resets. Letting the window lapse, or closing
+  // the sheet, disarms it back to plain "Restart".
+  const [restartArmed, setRestartArmed] = useState(false);
+  const restartTimerRef = useRef(null);
+  const clearRestartTimer = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => {
+    if (!visible) {
+      setRestartArmed(false);
+      clearRestartTimer();
+    }
+  }, [visible, clearRestartTimer]);
+  useEffect(() => clearRestartTimer, [clearRestartTimer]);
+
   const handleRestart = useCallback(() => {
+    if (!restartArmed) {
+      setRestartArmed(true);
+      clearRestartTimer();
+      restartTimerRef.current = setTimeout(() => {
+        restartTimerRef.current = null;
+        setRestartArmed(false);
+      }, 2800);
+      return;
+    }
+    clearRestartTimer();
+    setRestartArmed(false);
     if (onRestartStorageWars) onRestartStorageWars();
-  }, [onRestartStorageWars]);
+  }, [onRestartStorageWars, restartArmed, clearRestartTimer]);
   const restartPress = useInstantPress(handleRestart);
 
   const dragHandlers = useMemo(
@@ -200,16 +231,30 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
             {...restartPress}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Restart Storage Wars"
+            accessibilityLabel={
+              restartArmed ? 'Confirm restart Storage Wars' : 'Restart Storage Wars'
+            }
           >
-            <View style={styles.restartWrap}>
-              <Ionicons name="refresh-outline" size={16} color={palette.danger} />
-              <Text style={styles.restartText}>Restart</Text>
+            <View
+              style={[
+                styles.restartWrap,
+                restartArmed && styles.restartWrapArmed,
+              ]}
+            >
+              <Ionicons
+                name={restartArmed ? 'alert-circle-outline' : 'refresh-outline'}
+                size={16}
+                color={palette.danger}
+              />
+              <Text style={styles.restartText}>
+                {restartArmed ? 'Confirm?' : 'Restart'}
+              </Text>
             </View>
           </Pressable>
         </View>
         <Text style={styles.hint}>
-          Restart clears Storage Wars cash, upgrades and the current wave.
+          Restart clears Storage Wars cash, upgrades and the current wave. Tap
+          it twice to confirm.
         </Text>
       </Animated.View>
     </Animated.View>
@@ -293,6 +338,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  restartWrapArmed: {
+    backgroundColor: palette.dangerSoft,
   },
   restartText: {
     color: palette.danger,

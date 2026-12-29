@@ -53,6 +53,10 @@ export default function TodoCard({
   highlightedTodoId = null,
   highlighted = false,
   textScale = 1,
+  // Square-tile minimum height (card at least as tall as wide).
+  // Off in one-column layout, where full-width cards would balloon
+  // into huge rectangles instead of fitting their items.
+  fillSquare = true,
 }) {
   const color = colorFor(group.colorKey);
 
@@ -738,7 +742,10 @@ export default function TodoCard({
     <>
     <View
       ref={cardRef}
-      style={[styles.card, cardWidth > 0 && { minHeight: cardWidth }]}
+      style={[
+        styles.card,
+        fillSquare && cardWidth > 0 && { minHeight: cardWidth },
+      ]}
       onLayout={(event) => {
         const w = event.nativeEvent.layout.width;
         if (Math.abs(w - cardWidth) > 0.5) setCardWidth(w);

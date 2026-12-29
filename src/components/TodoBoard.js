@@ -114,6 +114,7 @@ function GroupGrid({ groups, columns = 'two', textScale = 1, deleteMode, editMod
                 highlightedTodoId={highlightedTodoId}
                 highlighted={group.key === highlightedCategoryKey}
                 textScale={textScale}
+                fillSquare={columns !== 'one'}
               />
             </View>
           ))}
@@ -255,7 +256,14 @@ export default function TodoBoard({
           <View
             style={[
               styles.emptyCard,
-              emptyCardWidth > 0 && { minHeight: emptyCardWidth },
+              emptyCardWidth > 0 && {
+                // One-column: cap the square-tile height so the
+                // blank box stays a small rectangle, not a banner.
+                minHeight:
+                  columns === 'one'
+                    ? Math.min(emptyCardWidth, 200)
+                    : emptyCardWidth,
+              },
             ]}
             onLayout={(event) => {
               const w = event.nativeEvent.layout.width;
