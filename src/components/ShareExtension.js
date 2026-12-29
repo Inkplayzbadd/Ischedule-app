@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet } from 'react-native';
 import {
   Text,
   View,
@@ -22,15 +22,32 @@ import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
  */
 const MAX_SHARED_CHARS = 3500;
 
-export default function ShareExtension({ text, url }) {
+export default function ShareExtension({ text, url, images }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [busy, setBusy] = useState(false);
   const payload = (text || url || '').trim();
   const truncated = payload.slice(0, MAX_SHARED_CHARS);
+  const sharedImage = Array.isArray(images) && images.length > 0 ? String(images[0]) : '';
+  const imageUri = !sharedImage
+    ? ''
+    : sharedImage.startsWith('file://') || sharedImage.startsWith('http')
+      ? sharedImage
+      : sharedImage.startsWith('/')
+        ? `file://${sharedImage}`
+        : sharedImage;
 
   const handleAdd = () => {
-    if (!payload || busy) return;
+    if (busy) return;
+    if (imageUri) {
+      setBusy(true);
+      // The photo file stays in the app-group container; the main
+      // app opens the Restore review sheet on it, reads the list,
+      // and deletes the temp file when done.
+      openHostApp(`share?image=${encodeURIComponent(sharedImage)}`);
+      return;
+    }
+    if (!payload) return;
     setBusy(true);
     openHostApp(`share?text=${encodeURIComponent(truncated)}`);
     // openHostApp closes the extension from native; nothing else to do.
@@ -50,7 +67,19 @@ export default function ShareExtension({ text, url }) {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Add to Schedule</Text>
-      {payload ? (
+      {imageUri ? (
+        <>
+          <Image
+            source={{ uri: imageUri }}
+            style={styles.previewImage}
+            resizeMode="contain"
+            accessibilityLabel="Shared photo preview"
+          />
+          <Text style={styles.hint}>
+            We will read the list in this photo and add its categories and items to Tasks.
+          </Text>
+        </>
+      ) : payload ? (
         <ScrollView style={styles.preview} contentContainerStyle={styles.previewContent}>
           <Text style={styles.previewText}>{payload}</Text>
         </ScrollView>
@@ -69,7 +98,7 @@ export default function ShareExtension({ text, url }) {
         </Pressable>
         <Pressable
           onPress={handleAdd}
-          disabled={!payload || busy}
+          disabled={(!payload && !imageUri) || busy}
           accessibilityRole="button"
           accessibilityLabel="Add shared text to Schedule"
           style={({ pressed }) => [
@@ -110,6 +139,19 @@ function createStyles(palette) {
   },
   previewContent: {
     padding: spacing.md,
+  },
+  previewImage: {
+    flex: 1,
+    width: '100%',
+    borderRadius: radius.lg,
+    backgroundColor: palette.surface2,
+    marginBottom: spacing.md,
+  },
+  hint: {
+    fontSize: 14,
+    lineHeight: 19,
+    color: palette.textDim,
+    marginBottom: spacing.lg,
   },
   previewText: {
     fontSize: 15,

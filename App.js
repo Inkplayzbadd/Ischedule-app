@@ -19,6 +19,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -171,6 +172,17 @@ function AppShell() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
+  const pendingSharedImageUriRef = useRef(null);
+  const clearPendingSharedImage = useCallback(async () => {
+    const uri = pendingSharedImageUriRef.current;
+    pendingSharedImageUriRef.current = null;
+    if (!uri) return;
+    try {
+      await FileSystem.deleteAsync(uri, { idempotent: true });
+    } catch (e) {
+      // Best-effort cleanup of the shared temp photo.
+    }
+  }, []);
   const [storageWarsOpen, setStorageWarsOpen] = useState(false);
   const [minigamesOpen, setMinigamesOpen] = useState(false);
   const [minigamesOrigin, setMinigamesOrigin] = useState(null);
@@ -1877,18 +1889,30 @@ function AppShell() {
   // popover at the hamburger Restore row's last anchor.
   const handleRetryRestoreSource = useCallback(() => {
     setRestoreOpen(false);
+    clearPendingSharedImage();
     if (menuRestoreAnchor) setMenuRestoreOpen(true);
-  }, [menuRestoreAnchor]);
+  }, [menuRestoreAnchor, clearPendingSharedImage]);
 
   const handleSaveRestoreData = useCallback(
     async (categories) => {
       let count = 0;
+      const createdCategories = new Map();
       try {
         for (const category of categories || []) {
           for (const rawTitle of category.items || []) {
             const title = String(rawTitle || '').trim();
             if (!title) continue;
-            await addTodo({ title, category: category.name, completed: false });
+            const created = await addTodo({ title, category: category.name, completed: false });
+            if (created?.category) {
+              const key = categoryKey(created.category);
+              if (!createdCategories.has(key)) {
+                createdCategories.set(key, {
+                  key,
+                  category: created.category,
+                  colorKey: created.color || DEFAULT_TODO_COLOR,
+                });
+              }
+            }
             count += 1;
           }
         }
@@ -1908,10 +1932,22 @@ function AppShell() {
       } catch (e) {
         // Haptics are best-effort.
       }
+      // Persist restored categories as boxes too, so they stay
+      // listed in Tasks even after their items are deleted later.
+      if (createdCategories.size > 0) {
+        setSavedCategories((prev) => {
+          const existingKeys = new Set(prev.map((item) => item.key));
+          const additions = [...createdCategories.values()].filter(
+            (item) => !existingKeys.has(item.key),
+          );
+          return additions.length > 0 ? [...prev, ...additions] : prev;
+        });
+      }
       showToast(count === 1 ? 'Restored 1 assignment' : `Restored ${count} assignments`);
+      switchView('todos');
       return true;
     },
-    [addTodo, showToast],
+    [addTodo, showToast, switchView],
   );
 
   const handleCreateCategory = useCallback(
@@ -2132,6 +2168,48 @@ function AppShell() {
   const importSharedTextRef = useRef(importSharedText);
   importSharedTextRef.current = importSharedText;
 
+  // Shared photo from another app's share sheet: the file lives in
+  // the app-group sharedData container. Open the same Restore
+  // review sheet used for in-app photo picks so the user can check
+  // the extracted categories/items before they land in Tasks. The
+  // temp file is deleted when the sheet closes (onClose below).
+  const importSharedImage = useCallback(async (rawPath) => {
+    let value = String(rawPath || '');
+    try {
+      value = decodeURIComponent(value);
+    } catch (e) {
+      // Already-decoded path with a stray "%" — use as-is.
+    }
+    value = value.trim();
+    if (!value) return;
+    const uri =
+      value.startsWith('file://') || value.startsWith('content://')
+        ? value
+        : value.startsWith('/')
+          ? `file://${value}`
+          : value;
+    const fileName = uri.split('/').pop()?.split('?')[0] || null;
+    const ext = (fileName || '').split('.').pop()?.toLowerCase();
+    const mimeType =
+      ext === 'png'
+        ? 'image/png'
+        : ext === 'heic'
+          ? 'image/heic'
+          : ext === 'heif'
+            ? 'image/heif'
+            : ext === 'webp'
+              ? 'image/webp'
+              : ext === 'gif'
+                ? 'image/gif'
+                : 'image/jpeg';
+    pendingSharedImageUriRef.current = uri;
+    setRestoreAsset({ uri, mimeType, fileName });
+    setRestoreAssetNonce((n) => n + 1);
+    setRestoreOpen(true);
+  }, []);
+  const importSharedImageRef = useRef(importSharedImage);
+  importSharedImageRef.current = importSharedImage;
+
   useEffect(() => {
     let cancelled = false;
     const handleUrl = async ({ url }) => {
@@ -2147,6 +2225,11 @@ function AppShell() {
       try {
         const parsed = Linking.parse(url);
         const params = parsed.queryParams || {};
+        const rawImage = params.image || params.sharedImage || '';
+        if (rawImage) {
+          await importSharedImageRef.current(String(rawImage));
+          return;
+        }
         const raw = params.text || params.url || params.sharedText || '';
         if (raw) await importSharedTextRef.current(String(raw));
       } catch (e) {
@@ -3340,7 +3423,7 @@ function AppShell() {
         visible={restoreOpen}
         imageAsset={restoreAsset}
         assetNonce={restoreAssetNonce}
-        onClose={() => setRestoreOpen(false)}
+        onClose={() => { setRestoreOpen(false); clearPendingSharedImage(); }}
         onSave={handleSaveRestoreData}
         onRetrySource={handleRetryRestoreSource}
       />

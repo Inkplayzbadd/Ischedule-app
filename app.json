@@ -11,7 +11,15 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.ischedule.app",
-      "deploymentTarget": "17.0"
+      "deploymentTarget": "17.0",
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": ["C617.1"]
+          }
+        ]
+      }
     },
     "android": {
       "package": "com.ischedule.app",
@@ -42,7 +50,8 @@
         {
           "activationRules": [
             { "type": "text" },
-            { "type": "url", "max": 1 }
+            { "type": "url", "max": 1 },
+            { "type": "image", "max": 1 }
           ],
           "backgroundColor": { "red": 28, "green": 28, "blue": 30, "alpha": 255 },
           "height": 420
