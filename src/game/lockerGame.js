@@ -57,14 +57,32 @@ export function waveMultiplier(wave = 1) {
   return 1 + Math.max(0, wave - 1) * 0.18;
 }
 
-/** Locker risk (%): the chance an opened locker turns out a dud
- *  and pays only the bottom of its tier range (a guaranteed red
- *  loss). Starts at 10% and rises 2 points per wave, capped at
- *  50% - every new set of lockers is a little riskier than the
- *  last. Derived from the wave, so it needs no separate state. */
+/** Locker risk (%): how big payouts (and losses) run. Starts low
+ *  at 10% and climbs a random 1-3 points every time you move on
+ *  to the next set of lockers, capped at 50% - low risk means low
+ *  money and smaller losses; high risk means earning and losing
+ *  much more. Persisted with the game (see StorageWars). */
+export const RISK_START = 10;
+export const RISK_MAX = 50;
+
+/** Legacy per-wave risk, kept only to derive a starting risk for
+ *  saves written before risk was persisted. */
 export function lockerRisk(wave = 1) {
   const w = Math.max(1, Math.floor(wave) || 1);
-  return Math.min(10 + (w - 1) * 2, 50);
+  return Math.min(RISK_START + (w - 1) * 2, RISK_MAX);
+}
+
+/** Payout scale from locker risk: 10% pays half, 50% pays 2.5x.
+ *  Applied to amount and expected alike, so the red/green
+ *  balance of a roll is unchanged - only the stakes move. */
+export function riskMultiplier(riskPercent = RISK_START) {
+  return Math.max(0, riskPercent || 0) / 20;
+}
+
+/** Risk for the next set of lockers: up a random 1-3 points. */
+export function nextRisk(current = RISK_START, rng = Math.random) {
+  const step = 1 + Math.floor(rng() * 3);
+  return Math.min(Math.max(0, current || 0) + step, RISK_MAX);
 }
 
 /** Base Value upgrade: +30% payout per level. */
@@ -200,13 +218,14 @@ export function generateLockers(count = LOCKERS_PER_WAVE, rarityLevel = 0) {
  *  as a good or bad profit. */
 export function rollValue(
   tierKey,
-  { wave = 1, baseLevel = 0, critLevel = 0 } = {},
+  { wave = 1, baseLevel = 0, critLevel = 0, riskLevel = RISK_START } = {},
   rng = Math.random,
 ) {
   const tier = TIERS[tierKey] || TIERS.common;
   const raw = tier.min + Math.floor(rng() * (tier.max - tier.min + 1));
   const crit = rng() < critChance(critLevel);
-  const multiplier = waveMultiplier(wave) * baseMultiplier(baseLevel);
+  const multiplier =
+    waveMultiplier(wave) * baseMultiplier(baseLevel) * riskMultiplier(riskLevel);
   const amount = Math.round(raw * multiplier * (crit ? 5 : 1));
   const expected = Math.max(1, Math.round(((tier.min + tier.max) / 2) * multiplier));
   return { amount: Math.max(1, amount), crit, expected };

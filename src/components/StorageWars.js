@@ -29,6 +29,7 @@ import useInstantPress from '../utils/useInstantPress';
 import {
   LOCKERS_PER_WAVE,
   PITY_LIMIT,
+  RISK_START,
   TIERS,
   UPGRADE_ORDER,
   UPGRADES,
@@ -39,9 +40,9 @@ import {
   isUpgradeMaxed,
   lockerRisk,
   multiOpenCount,
+  nextRisk,
   rollValue,
   upgradeCost,
-  waveMultiplier,
   upgradeEffectText,
 } from '../game/lockerGame';
 
@@ -76,6 +77,7 @@ function freshGame() {
     upgrades: { base: 0, rarity: 0, multi: 0, crit: 0 },
     lockers: generateLockers(LOCKERS_PER_WAVE, 0),
     opensSinceRare: 0,
+    risk: RISK_START,
   };
 }
 
@@ -642,6 +644,7 @@ export default function StorageWars({ visible, onClose }) {
   });
   const [lockers, setLockers] = useState([]);
   const [opensSinceRare, setOpensSinceRare] = useState(0);
+  const [risk, setRisk] = useState(RISK_START);
 
   // Restart (button beside the title): two-tap confirm. The first
   // tap arms it (label flips to "Confirm?" on a red-tinted pill);
@@ -698,6 +701,11 @@ export default function StorageWars({ visible, onClose }) {
             });
             setLockers(saved.lockers);
             setOpensSinceRare(Number(saved.opensSinceRare) || 0);
+            setRisk(
+              Number(saved.risk) > 0
+                ? Number(saved.risk)
+                : lockerRisk(Number(saved.wave) || 1),
+            );
           } else {
             const fresh = freshGame();
             setMoney(fresh.money);
@@ -705,6 +713,7 @@ export default function StorageWars({ visible, onClose }) {
             setUpgrades(fresh.upgrades);
             setLockers(fresh.lockers);
             setOpensSinceRare(fresh.opensSinceRare);
+            setRisk(fresh.risk);
           }
         } else {
           const fresh = freshGame();
@@ -723,9 +732,9 @@ export default function StorageWars({ visible, onClose }) {
     if (!loaded) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ money, wave, upgrades, lockers, opensSinceRare }),
+      JSON.stringify({ money, wave, upgrades, lockers, opensSinceRare, risk }),
     ).catch(() => {});
-  }, [loaded, money, wave, upgrades, lockers, opensSinceRare]);
+  }, [loaded, money, wave, upgrades, lockers, opensSinceRare, risk]);
 
 
 
@@ -823,6 +832,7 @@ export default function StorageWars({ visible, onClose }) {
     setUpgrades(fresh.upgrades);
     setLockers(fresh.lockers);
     setOpensSinceRare(fresh.opensSinceRare);
+    setRisk(fresh.risk);
     setLoaded(true);
   }, [restartArmed, clearRestartTimer, closeUpgrades]);
   const restartPress = useInstantPress(handleRestart);
@@ -880,20 +890,15 @@ export default function StorageWars({ visible, onClose }) {
         let tier = target.tier;
         // Pity: too many opens without a Rare+ forces this one up.
         if (counter >= PITY_LIMIT && !isRarePlus(tier)) tier = 'rare';
-        let { amount, crit, expected } = rollValue(tier, {
+        // Locker risk scales the stakes (see riskMultiplier):
+        // low risk pays little and loses little; the risk climbs
+        // every new set, so later lockers earn and cost more.
+        const { amount, crit, expected } = rollValue(tier, {
           wave,
           baseLevel: upgrades.base,
           critLevel: upgrades.crit,
+          riskLevel: risk,
         });
-        // Locker risk: this wave's percentage chance the locker
-        // is a dud paying only the bottom of its tier range -
-        // a guaranteed loss, crit or not.
-        if (Math.random() * 100 < lockerRisk(wave)) {
-          const tierRange = TIERS[tier] || TIERS.common;
-          const multiplier = waveMultiplier(wave) * baseMultiplier(upgrades.base);
-          amount = Math.max(1, Math.round(tierRange.min * multiplier));
-          crit = false;
-        }
         counter = isRarePlus(tier) ? 0 : counter + 1;
         // Same rule that colours the payout: at/above the tier's
         // typical drop (or a crit) you gain the amount; a poor
@@ -918,7 +923,7 @@ export default function StorageWars({ visible, onClose }) {
       setOpensSinceRare(counter);
       setMoney((prev) => prev + total);
     },
-    [lockers, upgrades, wave, opensSinceRare],
+    [lockers, upgrades, wave, opensSinceRare, risk],
   );
 
   const handleBuyUpgrade = useCallback(
@@ -936,6 +941,7 @@ export default function StorageWars({ visible, onClose }) {
 
   const handleNewWave = useCallback(() => {
     setWave((prev) => prev + 1);
+    setRisk((prev) => nextRisk(prev));
     setLockers(generateLockers(LOCKERS_PER_WAVE, upgrades.rarity));
     hapticSuccess();
   }, [upgrades.rarity]);
@@ -1067,7 +1073,7 @@ export default function StorageWars({ visible, onClose }) {
           <AnimatedMoney value={money} style={styles.moneyText} />
           <View style={styles.waveInfo}>
             <Text style={styles.waveText} numberOfLines={1}>
-              Locker risk {lockerRisk(wave)}%
+              Locker risk {risk}%
             </Text>
             <Text style={styles.waveText} numberOfLines={1}>
               Opened {openedCount}/{lockers.length}
@@ -1317,14 +1323,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    height: 48,
-    paddingHorizontal: spacing.md,
     marginHorizontal: spacing.md,
     marginTop: spacing.xs,
-    borderRadius: 10,
-    backgroundColor: '#14161A',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
   },
   coinIcon: {
     width: 30,
@@ -1347,7 +1347,7 @@ const styles = StyleSheet.create({
   waveText: {
     fontWeight: '600',
     fontSize: 12,
-    color: '#C9CED6',
+    color: '#FFFFFF',
   },
   gridScroll: {
     flex: 1,
