@@ -79,11 +79,9 @@ import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
 import ConfirmDialog from './src/components/ConfirmDialog';
 import AnchoredPopover from './src/components/AnchoredPopover';
-import RestoreSourcePopover from './src/components/RestoreSourcePopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
 import StorageWars from './src/components/StorageWars';
 import MinigamesSheet from './src/components/MinigamesSheet';
-import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
 import TimerPage from './src/components/TimerPage';
@@ -125,32 +123,49 @@ function buildScheduleShareText(weekStart, events) {
 }
 
 function buildAssignmentsOverviewShareText(groups) {
-  const lines = ["Ink's list"];
-  for (const group of groups) {
-    lines.push('', String(group.category || '').toUpperCase());
-    for (const todo of group.items) {
-      lines.push(`- [ ] ${todo.title}`);
-    }
+  return buildRestoreFormatText(
+    (groups || []).map((group) => ({
+      category: group.category,
+      titles: (group.items || []).map((todo) => todo.title),
+    })),
+  );
+}
+
+// Simple round-trippable list format used by every share entry
+// point (and understood by Restore Data's text box):
+//   Category - School
+//   List - Homework
+//   - Essay
+function buildRestoreFormatText(sections) {
+  const blocks = [];
+  for (const section of sections || []) {
+    const titles = (section.titles || [])
+      .map((title) => String(title || '').trim())
+      .filter(Boolean);
+    if (titles.length === 0) continue;
+    const lines = [`Category - ${String(section.category || '').trim() || 'Restored'}`];
+    titles.forEach((title, index) => {
+      lines.push(index === 0 ? `List - ${title}` : `- ${title}`);
+    });
+    blocks.push(lines.join('\n'));
   }
-  return lines.join('\n');
+  return blocks.join('\n\n');
 }
 
 function buildTodoShareText(todos) {
-  const pending = todos.filter((todo) => !todo.completed);
-  const checked = todos.filter((todo) => todo.completed);
-  const lines = ['Assignments'];
-
-  if (pending.length > 0) {
-    lines.push('', 'Pending');
-    for (const todo of pending) lines.push(`- [ ] ${todo.title} (${todo.category})`);
+  const order = [];
+  const titlesByCategory = new Map();
+  for (const todo of todos || []) {
+    const category = String(todo.category || '').trim() || 'Restored';
+    if (!titlesByCategory.has(category)) {
+      titlesByCategory.set(category, []);
+      order.push(category);
+    }
+    titlesByCategory.get(category).push(todo.title);
   }
-
-  if (checked.length > 0) {
-    lines.push('', 'Checked');
-    for (const todo of checked) lines.push(`- [x] ${todo.title} (${todo.category})`);
-  }
-
-  return lines.join('\n');
+  return buildRestoreFormatText(
+    order.map((category) => ({ category, titles: titlesByCategory.get(category) })),
+  );
 }
 
 function AppShell() {
@@ -276,8 +291,6 @@ function AppShell() {
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
-  const [restoreAsset, setRestoreAsset] = useState(null);
-  const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
   const pendingSharedImageUriRef = useRef(null);
   const clearPendingSharedImage = useCallback(async () => {
     const uri = pendingSharedImageUriRef.current;
@@ -350,8 +363,6 @@ function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
-  const [menuRestoreAnchor, setMenuRestoreAnchor] = useState(null);
-  const [menuRestoreOpen, setMenuRestoreOpen] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
   const searchDropAnim = useRef(new Animated.Value(0)).current;
   const selectedISORef = useRef(selectedISO);
@@ -608,9 +619,6 @@ function AppShell() {
   const settingsOriginRef = useRef(null);
   const minigamesRowRef = useRef(null);
   const minigamesOriginRef = useRef(null);
-  const menuRestoreRowRef = useRef(null);
-  const menuRestoreAnchorRef = useRef(null);
-  const restorePickingRef = useRef(false);
   eventEditorOpenRef.current = eventEditorOpen;
   editModeRef.current = editMode;
   scopedEditKeyRef.current = scopedEditKey;
@@ -788,26 +796,24 @@ function AppShell() {
     setMenuOpen(false);
   }, []);
 
-  // Restore Data row in the hamburger popover: cascade into the same
-  // source popover Main Settings uses, anchored to this row.
+  // Presenting a Modal in the same tick the menu popover's Modal
+  // dismisses silently drops the presentation on iOS (Settings
+  // looked dead). Defer sheet opens until the dismissal has
+  // landed — the same handoff Storage Wars uses below.
+  const pendingSheetTimerRef = useRef(null);
+  const presentAfterMenuClose = useCallback((present) => {
+    if (pendingSheetTimerRef.current) {
+      clearTimeout(pendingSheetTimerRef.current);
+    }
+    pendingSheetTimerRef.current = setTimeout(present, 420);
+  }, []);
+
+  // Restore Data row in the hamburger popover: opens the Restore
+  // Data sheet (paste-text box) once the popover has dismissed.
   const handlePressRestoreMenuRow = useCallback(() => {
-    // Open on the press itself from known geometry, then refine
-    // the anchor when measureInWindow answers. Waiting only on
-    // the measurement left the row dead on iOS (bridgeless),
-    // where the callback may never fire.
-    setMenuRestoreAnchor(
-      menuRestoreAnchorRef.current || { x: 22, y: 120, width: 208, height: 36 },
-    );
     closeMenu();
-    setMenuRestoreOpen(true);
-    menuRestoreRowRef.current?.measureInWindow?.((x, y, width, height) => {
-      if (width > 0 && height > 0) {
-        const rect = { x, y, width, height };
-        menuRestoreAnchorRef.current = rect;
-        setMenuRestoreAnchor(rect);
-      }
-    });
-  }, [closeMenu]);
+    presentAfterMenuClose(() => setRestoreOpen(true));
+  }, [closeMenu, presentAfterMenuClose]);
   const restoreRowPress = useInstantPress(handlePressRestoreMenuRow);
 
   // Minigames row (hamburger popover, right below Restore Data):
@@ -819,7 +825,7 @@ function AppShell() {
       minigamesOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
     );
     closeMenu();
-    setMinigamesOpen(true);
+    presentAfterMenuClose(() => setMinigamesOpen(true));
     minigamesRowRef.current?.measureInWindow?.((x, y, width, height) => {
       if (width > 0 && height > 0) {
         const rect = { x, y, width, height };
@@ -827,7 +833,7 @@ function AppShell() {
         setMinigamesOrigin(rect);
       }
     });
-  }, [closeMenu]);
+  }, [closeMenu, presentAfterMenuClose]);
   const minigamesRowPress = useInstantPress(handlePressMinigamesMenuRow);
 
   // Storage Wars opens from inside the Minigames hub; present its
@@ -846,7 +852,7 @@ function AppShell() {
       settingsOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
     );
     closeMenu();
-    setSettingsOpen(true);
+    presentAfterMenuClose(() => setSettingsOpen(true));
     settingsRowRef.current?.measureInWindow?.((x, y, width, height) => {
       if (width > 0 && height > 0) {
         const rect = { x, y, width, height };
@@ -854,7 +860,7 @@ function AppShell() {
         setSettingsOrigin(rect);
       }
     });
-  }, [closeMenu]);
+  }, [closeMenu, presentAfterMenuClose]);
   const settingsRowPress = useInstantPress(handlePressSettingsMenuRow);
 
   const toggleMenu = useCallback(() => {
@@ -1956,48 +1962,8 @@ function AppShell() {
     [addTodoWithPlacement, editTodo, editingTodo, todoCategories, showToast],
   );
 
-  // Restore Data save: the reviewed photo extraction becomes real
+  // Restore Data save: the pasted text's categories become real
   // assignments, category by category, in order.
-  // The Settings popover picked a source: collect the image first
-  // (cancelling the picker opens nothing), then present the sheet.
-  const handleRestoreSource = useCallback(
-    async (kind) => {
-      if (restorePickingRef.current) return;
-      restorePickingRef.current = true;
-      try {
-        // Let the source popover's dismissal finish before
-        // presenting the system picker: launching while its modal
-        // is still dismissing hangs the presentation on iOS (the
-        // picker never appears and the await never resolves - the
-        // app looks frozen). The guard stops double-picks.
-        await new Promise((resolve) => setTimeout(resolve, 450));
-        const picker =
-          kind === 'camera'
-            ? pickFromCamera
-            : kind === 'library'
-              ? pickFromLibrary
-              : pickFromFiles;
-        const asset = await picker();
-        if (!asset) return;
-        setRestoreAsset(asset);
-        setRestoreAssetNonce((n) => n + 1);
-        setRestoreOpen(true);
-      } catch (error) {
-        showToast(error?.message || 'Could not open that photo source.');
-      } finally {
-        restorePickingRef.current = false;
-      }
-    },
-    [showToast],
-  );
-
-  // Failed extraction -> close the sheet and reopen the source
-  // popover at the hamburger Restore row's last anchor.
-  const handleRetryRestoreSource = useCallback(() => {
-    setRestoreOpen(false);
-    clearPendingSharedImage();
-    if (menuRestoreAnchor) setMenuRestoreOpen(true);
-  }, [menuRestoreAnchor, clearPendingSharedImage]);
 
   const handleSaveRestoreData = useCallback(
     async (categories) => {
@@ -2280,6 +2246,9 @@ function AppShell() {
   // the extracted categories/items before they land in Tasks. The
   // temp file is deleted when the sheet closes (onClose below).
   const importSharedImage = useCallback(async (rawPath) => {
+    // Shared photos are no longer read back in — Restore Data now
+    // takes pasted list text. Register the temp file so it still
+    // gets cleaned up, then point at the text box.
     let value = String(rawPath || '');
     try {
       value = decodeURIComponent(value);
@@ -2294,25 +2263,10 @@ function AppShell() {
         : value.startsWith('/')
           ? `file://${value}`
           : value;
-    const fileName = uri.split('/').pop()?.split('?')[0] || null;
-    const ext = (fileName || '').split('.').pop()?.toLowerCase();
-    const mimeType =
-      ext === 'png'
-        ? 'image/png'
-        : ext === 'heic'
-          ? 'image/heic'
-          : ext === 'heif'
-            ? 'image/heif'
-            : ext === 'webp'
-              ? 'image/webp'
-              : ext === 'gif'
-                ? 'image/gif'
-                : 'image/jpeg';
     pendingSharedImageUriRef.current = uri;
-    setRestoreAsset({ uri, mimeType, fileName });
-    setRestoreAssetNonce((n) => n + 1);
-    setRestoreOpen(true);
-  }, []);
+    await clearPendingSharedImage();
+    showToast('Photos can no longer be restored — open Restore Data and paste your list text.');
+  }, [clearPendingSharedImage, showToast]);
   const importSharedImageRef = useRef(importSharedImage);
   importSharedImageRef.current = importSharedImage;
 
@@ -2601,7 +2555,7 @@ function AppShell() {
       return;
     }
     await shareTextNative(
-      "Ink's list",
+      'Assignments',
       buildAssignmentsOverviewShareText(overviewGroups),
     );
   }, [overviewGroups, shareTextNative, showToast]);
@@ -3389,15 +3343,7 @@ function AppShell() {
           <Text style={styles.menuRowText}>Settings</Text>
         </Pressable>
         <Pressable
-          ref={menuRestoreRowRef}
           {...restoreRowPress}
-          onLayout={() => {
-            menuRestoreRowRef.current?.measureInWindow?.((x, y, width, height) => {
-              if (width > 0 && height > 0) {
-                menuRestoreAnchorRef.current = { x, y, width, height };
-              }
-            });
-          }}
           accessibilityRole="button"
           accessibilityLabel="Restore Data"
           style={({ pressed }) => [
@@ -3429,13 +3375,6 @@ function AppShell() {
           <Text style={styles.menuRowText}>Minigames</Text>
         </Pressable>
       </AnchoredPopover>
-
-      <RestoreSourcePopover
-        open={menuRestoreOpen}
-        anchorRect={menuRestoreAnchor}
-        onClose={() => setMenuRestoreOpen(false)}
-        onSelect={handleRestoreSource}
-      />
 
       <CrossPageDragGhost />
 
@@ -3529,11 +3468,8 @@ function AppShell() {
 
       <RestoreDataSheet
         visible={restoreOpen}
-        imageAsset={restoreAsset}
-        assetNonce={restoreAssetNonce}
         onClose={() => { setRestoreOpen(false); clearPendingSharedImage(); }}
         onSave={handleSaveRestoreData}
-        onRetrySource={handleRetryRestoreSource}
       />
 
       <StorageWars
