@@ -1029,11 +1029,18 @@ export default function TimerPage() {
     }
   };
 
+  const pressStopwatchLap = () => {
+    if (!swRunning) return;
+    const lapMs = swElapsed - swLastLapRef.current;
+    swLastLapRef.current = swElapsed;
+    setSwLaps((prev) => [...prev, { id: prev.length + 1, ms: lapMs }]);
+  };
+
   const pressStopwatchLeft = () => {
     if (swRunning) {
-      const lapMs = swElapsed - swLastLapRef.current;
-      swLastLapRef.current = swElapsed;
-      setSwLaps((prev) => [...prev, { id: prev.length + 1, ms: lapMs }]);
+      // While running the left button is Stop: same circle as
+      // Start, red. Stops (pauses) exactly like the right button.
+      toggleStopwatch();
     } else {
       swAccumRef.current = 0;
       swLastLapRef.current = 0;
@@ -1710,10 +1717,21 @@ export default function TimerPage() {
         <Pressable
           onPress={pressStopwatchLeft}
           accessibilityRole="button"
-          accessibilityLabel={swRunning ? 'Lap' : 'Reset stopwatch'}
-          style={styles.stopwatchLeftButton}
+          accessibilityLabel={swRunning ? 'Stop stopwatch' : 'Reset stopwatch'}
+          style={[styles.stopwatchLeftButton, swRunning ? styles.stopwatchStopButton : null]}
         >
-          <Text style={styles.stopwatchLeftText}>{swRunning ? 'Lap' : 'Reset'}</Text>
+          <Text style={swRunning ? [styles.stopwatchLeftText, styles.stopwatchStopText] : styles.stopwatchLeftText}>
+            {swRunning ? 'Stop' : 'Reset'}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={pressStopwatchLap}
+          accessibilityRole="button"
+          accessibilityLabel="Lap"
+          accessibilityState={{ disabled: !swRunning }}
+          style={[styles.stopwatchLeftButton, !swRunning ? styles.stopwatchBtnDisabled : null]}
+        >
+          <Text style={[styles.stopwatchLeftText, !swRunning ? styles.stopwatchBtnDisabledText : null]}>Lap</Text>
         </Pressable>
         <Pressable
           onPress={toggleStopwatch}
@@ -1992,6 +2010,12 @@ function createStyles(palette) {
   },
   stopwatchStopText: {
     color: RED,
+  },
+  stopwatchBtnDisabled: {
+    opacity: 0.45,
+  },
+  stopwatchBtnDisabledText: {
+    color: palette.textDim,
   },
   lapRow: {
     flexDirection: 'row',
