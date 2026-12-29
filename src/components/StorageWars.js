@@ -163,7 +163,7 @@ function CoinBurst({ burstKey }) {
   );
 }
 
-function FloatingAmount({ amount, crit, color }) {
+function FloatingAmount({ amount, crit, color, fontSize = 20 }) {
   const anim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(anim, {
@@ -201,10 +201,7 @@ function FloatingAmount({ amount, crit, color }) {
       pointerEvents="none"
     >
       <Text
-        style={[
-          styles.floatText,
-          crit ? styles.floatTextCrit : { color },
-        ]}
+        style={[styles.floatText, { color, fontSize }]}
         numberOfLines={1}
       >
         {crit ? 'CRIT ' : ''}+{formatMoney(amount)}
@@ -341,6 +338,18 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
 
   const tier = TIERS[locker.tier] || TIERS.common;
   const opened = locker.opened;
+  // Profit framing: how the payout compares with the tier's typical
+  // drop. Good profits float up big and green; poor ones small and
+  // red. Crits always count as the biggest green.
+  const expectedAmount = Math.max(1, locker.expected || locker.amount || 1);
+  const profitRatio = locker.crit ? 2 : locker.amount / expectedAmount;
+  const isProfit = locker.crit || locker.amount >= expectedAmount;
+  const profitColor = isProfit ? '#35D465' : '#FF5147';
+  const floatFontSize = locker.crit
+    ? 27
+    : isProfit
+      ? Math.min(29, 20 + (profitRatio - 1) * 12)
+      : Math.max(15, 19 - (1 - profitRatio) * 9);
   const idleGlow =
     locker.tier === 'legendary'
       ? 0.3
@@ -387,10 +396,7 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
               ]}
             >
               <Text
-                style={[
-                  styles.payoutText,
-                  { color: locker.crit ? '#FFC93C' : tier.color },
-                ]}
+                style={[styles.payoutText, { color: profitColor }]}
                 numberOfLines={1}
               >
                 {locker.crit ? 'CRIT ' : ''}+{formatMoney(locker.amount)}
@@ -563,7 +569,8 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
             key={`float-${burstKey}`}
             amount={locker.amount}
             crit={locker.crit}
-            color={tier.color}
+            color={profitColor}
+            fontSize={floatFontSize}
           />
         ) : null}
       </View>
@@ -677,7 +684,7 @@ function UpgradeRow({ meta, level, money, onBuy }) {
 
 /* ---------------- the game screen ---------------- */
 
-export default function StorageWars({ visible, onClose }) {
+export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
   useFonts({ Oswald_500, Oswald_600, Oswald_700 });
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -761,6 +768,22 @@ export default function StorageWars({ visible, onClose }) {
       JSON.stringify({ money, wave, upgrades, lockers, opensSinceRare }),
     ).catch(() => {});
   }, [loaded, money, wave, upgrades, lockers, opensSinceRare]);
+
+  /* Restart (Minigames sheet): back to defaults - no cash, no
+   * upgrades, wave 1, every locker closed. The persist effect
+   * above writes the fresh state over the saved game. */
+  const lastResetNonceRef = useRef(0);
+  useEffect(() => {
+    if (!resetNonce || resetNonce <= lastResetNonceRef.current) return;
+    lastResetNonceRef.current = resetNonce;
+    const fresh = freshGame();
+    setMoney(fresh.money);
+    setWave(fresh.wave);
+    setUpgrades(fresh.upgrades);
+    setLockers(fresh.lockers);
+    setOpensSinceRare(fresh.opensSinceRare);
+    setLoaded(true);
+  }, [resetNonce]);
 
   /* screen enter/exit */
   useEffect(() => {
@@ -887,7 +910,7 @@ export default function StorageWars({ visible, onClose }) {
         let tier = target.tier;
         // Pity: too many opens without a Rare+ forces this one up.
         if (counter >= PITY_LIMIT && !isRarePlus(tier)) tier = 'rare';
-        const { amount, crit } = rollValue(tier, {
+        const { amount, crit, expected } = rollValue(tier, {
           wave,
           baseLevel: upgrades.base,
           critLevel: upgrades.crit,
@@ -899,6 +922,7 @@ export default function StorageWars({ visible, onClose }) {
           opened: true,
           amount,
           crit,
+          expected,
           openDelay: index * 90,
         });
         if (index === 0) hapticTick();
@@ -1610,13 +1634,6 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0,0,0,0.7)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 5,
-  },
-  floatTextCrit: {
-    fontSize: 22,
-    color: '#FFC93C',
-    textShadowColor: 'rgba(0,0,0,0.75)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
   },
   newWaveWrap: {
     paddingHorizontal: spacing.md,

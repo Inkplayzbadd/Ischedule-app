@@ -79,6 +79,7 @@ import AnchoredPopover from './src/components/AnchoredPopover';
 import RestoreSourcePopover from './src/components/RestoreSourcePopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
 import StorageWars from './src/components/StorageWars';
+import MinigamesSheet from './src/components/MinigamesSheet';
 import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
@@ -170,6 +171,9 @@ function AppShell() {
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
   const [storageWarsOpen, setStorageWarsOpen] = useState(false);
+  const [minigamesOpen, setMinigamesOpen] = useState(false);
+  const [minigamesOrigin, setMinigamesOrigin] = useState(null);
+  const [storageWarsResetNonce, setStorageWarsResetNonce] = useState(0);
   const [startView, setStartView] = useState('schedule');
   // Main Settings behaviour (checked-below ordering, add-to-top,
   // board columns, text size, delete confirmations, Dark Mode).
@@ -493,6 +497,8 @@ function AppShell() {
   const newCategoryOpenRef = useRef(false);
   const settingsRowRef = useRef(null);
   const settingsOriginRef = useRef(null);
+  const minigamesRowRef = useRef(null);
+  const minigamesOriginRef = useRef(null);
   const menuRestoreRowRef = useRef(null);
   const menuRestoreAnchorRef = useRef(null);
   const restorePickingRef = useRef(false);
@@ -695,15 +701,46 @@ function AppShell() {
   }, [closeMenu]);
   const restoreRowPress = useInstantPress(handlePressRestoreMenuRow);
 
-  // Storage Wars row (hamburger popover, right below Restore Data):
-  // close the popover, then open the locker minigame screen once
-  // the popover has finished dismissing so the two modals never
-  // present at the same moment.
-  const handlePressStorageWarsRow = useCallback(() => {
+  // Minigames row (hamburger popover, right below Restore Data):
+  // morphs into the Minigames hub from this row's rect, exactly
+  // like the Settings row morphs into Main Settings. Open on the
+  // press itself from the layout-cached row rect, then refine.
+  const handlePressMinigamesMenuRow = useCallback(() => {
+    setMinigamesOrigin(
+      minigamesOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
+    );
     closeMenu();
-    setTimeout(() => setStorageWarsOpen(true), 200);
+    setMinigamesOpen(true);
+    minigamesRowRef.current?.measureInWindow?.((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        const rect = { x, y, width, height };
+        minigamesOriginRef.current = rect;
+        setMinigamesOrigin(rect);
+      }
+    });
   }, [closeMenu]);
-  const storageWarsRowPress = useInstantPress(handlePressStorageWarsRow);
+  const minigamesRowPress = useInstantPress(handlePressMinigamesMenuRow);
+
+  // Storage Wars opens from inside the Minigames hub; present its
+  // modal just after the hub has mostly collapsed so the two
+  // never animate over each other.
+  const handleOpenStorageWars = useCallback(() => {
+    setTimeout(() => setStorageWarsOpen(true), 200);
+  }, []);
+
+  // Restart beside Storage Wars in the hub: Storage Wars watches
+  // the nonce and resets cash/upgrades/wave/lockers to defaults.
+  const handleRestartStorageWars = useCallback(() => {
+    setStorageWarsResetNonce((n) => n + 1);
+    try {
+      const haptic = Haptics.notificationAsync(
+        Haptics.NotificationFeedbackType.Success,
+      );
+      if (haptic && typeof haptic.catch === 'function') haptic.catch(() => {});
+    } catch (e) {
+      // Haptics are best-effort.
+    }
+  }, []);
 
   const handlePressSettingsMenuRow = useCallback(() => {
     // Open on the press itself from the layout-cached row rect,
@@ -3195,16 +3232,24 @@ function AppShell() {
           <Text style={styles.menuRowText}>Restore Data</Text>
         </Pressable>
         <Pressable
-          {...storageWarsRowPress}
+          ref={minigamesRowRef}
+          {...minigamesRowPress}
+          onLayout={() => {
+            minigamesRowRef.current?.measureInWindow?.((x, y, width, height) => {
+              if (width > 0 && height > 0) {
+                minigamesOriginRef.current = { x, y, width, height };
+              }
+            });
+          }}
           accessibilityRole="button"
-          accessibilityLabel="Storage Wars"
+          accessibilityLabel="Minigames"
           style={({ pressed }) => [
             styles.menuRow,
             pressed && styles.menuRowPressed,
           ]}
         >
-          <Ionicons name="lock-closed-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
-          <Text style={styles.menuRowText}>Storage Wars</Text>
+          <Ionicons name="game-controller-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
+          <Text style={styles.menuRowText}>Minigames</Text>
         </Pressable>
       </AnchoredPopover>
 
@@ -3317,6 +3362,15 @@ function AppShell() {
       <StorageWars
         visible={storageWarsOpen}
         onClose={() => setStorageWarsOpen(false)}
+        resetNonce={storageWarsResetNonce}
+      />
+
+      <MinigamesSheet
+        visible={minigamesOpen}
+        origin={minigamesOrigin}
+        onClose={() => setMinigamesOpen(false)}
+        onOpenStorageWars={handleOpenStorageWars}
+        onRestartStorageWars={handleRestartStorageWars}
       />
 
       <AssignmentsOverview

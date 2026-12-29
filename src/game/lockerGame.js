@@ -184,7 +184,10 @@ export function generateLockers(count = LOCKERS_PER_WAVE, rarityLevel = 0) {
 }
 
 /** Payout for opening one locker of `tierKey` under the current
- *  wave/upgrades. Returns the rounded amount and whether it crit. */
+ *  wave/upgrades. Returns the rounded amount, whether it crit, and
+ *  the tier's typical payout under the same multipliers (`expected`:
+ *  the range midpoint before any crit) so the UI can frame the drop
+ *  as a good or bad profit. */
 export function rollValue(
   tierKey,
   { wave = 1, baseLevel = 0, critLevel = 0 } = {},
@@ -193,10 +196,10 @@ export function rollValue(
   const tier = TIERS[tierKey] || TIERS.common;
   const raw = tier.min + Math.floor(rng() * (tier.max - tier.min + 1));
   const crit = rng() < critChance(critLevel);
-  const amount = Math.round(
-    raw * waveMultiplier(wave) * baseMultiplier(baseLevel) * (crit ? 5 : 1),
-  );
-  return { amount: Math.max(1, amount), crit };
+  const multiplier = waveMultiplier(wave) * baseMultiplier(baseLevel);
+  const amount = Math.round(raw * multiplier * (crit ? 5 : 1));
+  const expected = Math.max(1, Math.round(((tier.min + tier.max) / 2) * multiplier));
+  return { amount: Math.max(1, amount), crit, expected };
 }
 
 export function formatMoney(amount) {
