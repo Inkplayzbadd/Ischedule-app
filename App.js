@@ -725,10 +725,11 @@ function AppShell() {
   const minigamesRowPress = useInstantPress(handlePressMinigamesMenuRow);
 
   // Storage Wars opens from inside the Minigames hub; present its
-  // modal just after the hub has mostly collapsed so the two
-  // never animate over each other.
+  // modal only after the hub's own modal has fully collapsed and
+  // unmounted (260ms close animation), so on iOS the game modal
+  // never presents over a still-dismissing modal.
   const handleOpenStorageWars = useCallback(() => {
-    setTimeout(() => setStorageWarsOpen(true), 200);
+    setTimeout(() => setStorageWarsOpen(true), 400);
   }, []);
 
   const handlePressSettingsMenuRow = useCallback(() => {
