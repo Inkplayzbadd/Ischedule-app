@@ -2999,7 +2999,7 @@ function AppShell() {
                 ]}
               >
                 <AccentGlossFill />
-                <Ionicons name="add" size={18} color={palette.onAccent} />
+                <Ionicons name="add" size={20} color={palette.onAccent} />
                 <Text style={styles.addChipText}>Add event</Text>
               </Pressable>
             </View>
@@ -3714,7 +3714,9 @@ function createStyles(palette) {
   /* day section */
   dayHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    // Top-aligned so the Add event button can centre on the
+    // heading line itself (not on heading + count together).
+    alignItems: 'flex-start',
     marginTop: spacing.xl,
     marginBottom: spacing.md,
   },
@@ -3722,6 +3724,7 @@ function createStyles(palette) {
     fontSize: 26,
     fontWeight: '700',
     letterSpacing: -0.3,
+    lineHeight: 32,
     color: palette.text,
   },
   dayCount: {
@@ -3732,15 +3735,18 @@ function createStyles(palette) {
   addChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    height: 36,
+    gap: 10,
+    paddingHorizontal: 20,
+    height: 44,
+    // Centres the 44pt button on the 32pt heading line next to
+    // it (Today / Fri, 1 Jan), whatever sits under the heading.
+    marginTop: -6,
     borderRadius: radius.pill,
     // Blue gloss fill is the AccentGlossFill child (full-surface sheen).
     overflow: 'hidden',
   },
   addChipText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
     color: palette.onAccent,
   },
