@@ -341,17 +341,25 @@ const wheelStyles = StyleSheet.create({
 // forever. Dragging throws with momentum and springs to the
 // nearest whole item; tapping an off-centre item scrolls it to
 // the centre. The unit label stays fixed next to the number.
-function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange }) {
+function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange }) {
   const offset = useRef(new Animated.Value(value)).current;
   const offsetValueRef = useRef(value);
   const lastReportedRef = useRef(value);
   const propValueRef = useRef(value);
   const onChangeRef = useRef(onChange);
+  const onInteractionRef = useRef(onInteractionChange);
   onChangeRef.current = onChange;
+  onInteractionRef.current = onInteractionChange;
+
+  // Never leave the page locked if this column unmounts mid-gesture.
+  useEffect(() => () => {
+    onInteractionRef.current?.(false);
+  }, []);
   const [winStart, setWinStart] = useState(value - 8);
   const dragRef = useRef({ startY: 0, startOffset: value, lastY: 0, lastT: 0, velocity: 0, moved: 0, grantY: null, active: false });
   const busyRef = useRef(false);
   const wheelTargetRef = useRef(null);
+  const columnRef = useRef(null);
 
   const mod = (n) => ((n % count) + count) % count;
 
@@ -396,15 +404,13 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, count, offset]);
 
-  const handleWheel = (event) => {
-    const dy = event?.nativeEvent?.deltaY;
+  const scrollByWheelDelta = (dy) => {
     if (!dy) return;
-    event.preventDefault?.();
-    event.stopPropagation?.();
     const start = wheelTargetRef.current ?? offsetValueRef.current;
     const target = Math.round(start - dy / WHEEL_ITEM_H);
     wheelTargetRef.current = target;
     busyRef.current = true;
+    onInteractionRef.current?.(true);
     offset.stopAnimation();
     Animated.spring(offset, {
       toValue: target,
@@ -412,11 +418,32 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
       damping: 22,
       mass: 0.7,
       useNativeDriver: false,
-    }).start(() => {
-      busyRef.current = false;
-      wheelTargetRef.current = null;
+    }).start(({ finished }) => {
+      if (finished) {
+        busyRef.current = false;
+        wheelTargetRef.current = null;
+        onInteractionRef.current?.(false);
+      }
     });
   };
+
+  // Web: non-passive native wheel listener on the column node so
+  // wheeling over a column moves only this wheel — the page behind
+  // it cannot scroll (preventDefault on a passive listener would
+  // be ignored by the browser).
+  useEffect(() => {
+    const node = columnRef.current;
+    if (!node || typeof node.addEventListener !== 'function') return undefined;
+    const handler = (nativeEvent) => {
+      if (!nativeEvent.deltaY) return;
+      nativeEvent.preventDefault();
+      nativeEvent.stopPropagation();
+      scrollByWheelDelta(nativeEvent.deltaY);
+    };
+    node.addEventListener('wheel', handler, { passive: false });
+    return () => node.removeEventListener('wheel', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const panResponder = useMemo(
     () =>
@@ -429,6 +456,8 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
         onPanResponderGrant: (event, gestureState) => {
           busyRef.current = false;
           wheelTargetRef.current = null;
+          onInteractionRef.current?.(true);
+          setPageDragLocked(true);
           offset.stopAnimation();
           const startY = event?.nativeEvent?.pageY ?? gestureState.moveY;
           dragRef.current = {
@@ -477,8 +506,11 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
             damping: 21,
             mass: 0.55,
             useNativeDriver: false,
-          }).start(() => {
-            busyRef.current = false;
+          }).start(({ finished }) => {
+            if (finished) {
+              busyRef.current = false;
+              onInteractionRef.current?.(false);
+            }
           });
         },
         onPanResponderTerminate: () => {
@@ -490,8 +522,11 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
             damping: 21,
             mass: 0.55,
             useNativeDriver: false,
-          }).start(() => {
-            busyRef.current = false;
+          }).start(({ finished }) => {
+            if (finished) {
+              busyRef.current = false;
+              onInteractionRef.current?.(false);
+            }
           });
         },
       }),
@@ -502,7 +537,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   for (let k = winStart; k < winStart + 17; k++) items.push(k);
 
   return (
-    <View style={{ flex: 1, height: WHEEL_H }} onWheel={handleWheel} {...panResponder.panHandlers}>
+    <View ref={columnRef} style={{ flex: 1, height: WHEEL_H }} {...panResponder.panHandlers}>
       {items.map((k) => {
         const translateY = offset.interpolate({
           inputRange: [k - 1, k, k + 1],
@@ -583,6 +618,11 @@ export default function TimerPage() {
   const [recents, setRecents] = useState([]);
   const [activeTimer, setActiveTimer] = useState(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [wheelActive, setWheelActive] = useState(false);
+  const handleWheelInteraction = useCallback((active) => {
+    setWheelActive(active);
+    setPageDragLocked(active);
+  }, []);
   const timersLoadedRef = useRef(false);
 
   // Bottom pill slide + squash (same motion as the top toggle).
@@ -701,6 +741,7 @@ export default function TimerPage() {
   const selectTab = (index) => {
     setTabIndex(index);
     setEditing(false);
+    setWheelActive(false);
   };
 
   const settleBottomPill = () => {
@@ -1000,9 +1041,9 @@ export default function TimerPage() {
         <View style={styles.wheelWrap}>
           <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
           <View style={styles.wheelRow}>
-            <WheelColumn count={24} value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, h: v }))} />
-            <WheelColumn count={60} value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, m: v }))} />
-            <WheelColumn count={60} value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, s: v }))} />
+            <WheelColumn count={24} value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, h: v }))} />
+            <WheelColumn count={60} value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, m: v }))} />
+            <WheelColumn count={60} value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, s: v }))} />
           </View>
           <LinearGradient colors={[fadeColor, 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
           <LinearGradient colors={['transparent', fadeColor]} style={styles.wheelFadeBottom} pointerEvents="none" />
@@ -1170,6 +1211,7 @@ export default function TimerPage() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         bounces={false}
+        scrollEnabled={!wheelActive}
       >
         {tab.id === 'alarms' ? renderAlarms() : null}
         {tab.id === 'stopwatch' ? renderStopwatch() : null}
