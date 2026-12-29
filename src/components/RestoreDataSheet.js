@@ -576,12 +576,14 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
             />
           </Animated.View>
 
+          {/* Native slide (sheetY) and JS height (heightAnim) MUST
+              stay on separate views: sharing one style makes RN mark
+              heightAnim 'native' when sheetY animates natively, and
+              the next JS spring on heightAnim throws on device. */}
           <Animated.View
-            style={[
-              styles.sheet,
-              { height: heightAnim, transform: [{ translateY: sheetY }] },
-            ]}
+            style={[{ transform: [{ translateY: sheetY }] }]}
           >
+            <Animated.View style={[styles.sheet, { height: heightAnim }]}>
             <View {...headerPanHandlers} style={styles.header}>
               <View style={styles.handleWrap}>
                 <View style={styles.handle} />
@@ -833,6 +835,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
                 </View>
               </View>
             ) : null}
+            </Animated.View>
           </Animated.View>
         </View>
       </KeyboardAvoidingView>
