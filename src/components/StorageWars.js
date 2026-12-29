@@ -948,10 +948,17 @@ export default function StorageWars({ visible, onClose }) {
                 ? Number(saved.risk)
                 : lockerRisk(Number(saved.wave) || 1),
             );
-            const savedInventory =
-              saved.artifactInventory === undefined
-                ? createStartingArtifactInventory()
-                : normalizeArtifactInventory(saved.artifactInventory);
+            const normalizedSavedInventory = normalizeArtifactInventory(
+              saved.artifactInventory,
+            );
+            // Saves written before artifacts existed (or by builds
+            // that persisted an empty inventory) start with the
+            // three artifacts in the first slots.
+            const savedInventory = normalizedSavedInventory.every(
+              (entry) => !entry,
+            )
+              ? createStartingArtifactInventory()
+              : normalizedSavedInventory;
             setArtifactInventory(savedInventory);
             setEquippedArtifacts(
               normalizeEquippedArtifacts(
@@ -1253,10 +1260,14 @@ export default function StorageWars({ visible, onClose }) {
           ? Math.min(RISK_MAX, Number(data.risk))
           : lockerRisk(importedWave),
       );
-      const importedInventory =
-        data.artifactInventory === undefined
-          ? createStartingArtifactInventory()
-          : normalizeArtifactInventory(data.artifactInventory);
+      const normalizedImportedInventory = normalizeArtifactInventory(
+        data.artifactInventory,
+      );
+      const importedInventory = normalizedImportedInventory.every(
+        (entry) => !entry,
+      )
+        ? createStartingArtifactInventory()
+        : normalizedImportedInventory;
       setArtifactInventory(importedInventory);
       setEquippedArtifacts(
         normalizeEquippedArtifacts(data.equippedArtifacts, importedInventory),
