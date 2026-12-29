@@ -44,8 +44,8 @@ import AccentGlossFill from './AccentGlossFill';
  */
 
 const SUBTABS = [
-  { id: 'timers', label: 'Timers', icon: 'timer-outline' },
   { id: 'stopwatch', label: 'Stopwatch', icon: 'stopwatch-outline' },
+  { id: 'timers', label: 'Timers', icon: 'timer-outline' },
   { id: 'alarms', label: 'Alarms', icon: 'alarm-outline' },
 ];
 const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
@@ -446,7 +446,7 @@ const wheelStyles = StyleSheet.create({
 // forever. Dragging throws with momentum and springs to the
 // nearest whole item; tapping an off-centre item scrolls it to
 // the centre. The unit label stays fixed next to the number.
-function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null, clamp = false }) {
+function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null, clamp = false, slotW = WHEEL_NUMBER_SLOT_W }) {
   const offset = useRef(new Animated.Value(value)).current;
   const offsetValueRef = useRef(value);
   const lastReportedRef = useRef(value);
@@ -697,7 +697,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
               },
             ]}
           >
-            <View style={wheelStyles.numberSlot}>
+            <View style={[wheelStyles.numberSlot, { width: slotW, alignItems: labels ? 'center' : 'flex-end' }]}>
               <Animated.Text style={[wheelStyles.text, { color, opacity }]}>
                 {clamp && (k < 0 || k >= count) ? '' : labels ? labels[clamp ? k : mod(k)] : pad ? String(mod(k) + labelOffset).padStart(2, '0') : mod(k) + labelOffset}
               </Animated.Text>
@@ -707,7 +707,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
         );
       })}
       <View pointerEvents="none" style={[wheelStyles.unitWrap, { top: WHEEL_H / 2 - WHEEL_ITEM_H / 2 }]}>
-        <View style={{ width: WHEEL_NUMBER_SLOT_W }} />
+        <View style={{ width: slotW }} />
         <Text numberOfLines={1} style={[wheelStyles.unit, { color: centerColor, width: unitBoxW, marginLeft: WHEEL_UNIT_GAP }]}>
           {unit}
         </Text>
@@ -1520,7 +1520,7 @@ export default function TimerPage() {
                 <View style={styles.wheelRow}>
                   <WheelColumn count={12} value={draft.hour - 1} labelOffset={1} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ hour: v + 1 })} />
                   <WheelColumn count={60} value={draft.minute} pad unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ minute: v })} />
-                  <WheelColumn count={2} clamp value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
+                  <WheelColumn count={2} clamp value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={0} slotW={60} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
                 </View>
                 <LinearGradient colors={['#000000', 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
                 <LinearGradient colors={['transparent', '#000000']} style={styles.wheelFadeBottom} pointerEvents="none" />
