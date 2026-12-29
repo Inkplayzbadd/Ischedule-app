@@ -449,27 +449,13 @@ function AppShell() {
   // True while the month label's swish slide runs (locked, like the
   // page swish): month gestures are ignored until it lands.
   const monthSwishRef = useRef(false);
-  // 0.3s dwell on the schedule dates arms month paging: pressing
-  // (or mouse-down) inside the container starts this timer; if
-  // the finger/button is still down when it fires, monthGestureRef
-  // arms and sideways swipes turn the month. Lifting first cancels
-  // it (clearMonthDelayTimer on release/up), and an immediate
-  // press-and-swipe before arming belongs to the page swipe
-  // instead and flips pages right away.
-  const monthDelayTimerRef = useRef(null);
-  const armMonthGesture = useCallback(() => {
-    if (monthDelayTimerRef.current) return;
-    monthDelayTimerRef.current = setTimeout(() => {
-      monthDelayTimerRef.current = null;
-      monthGestureRef.current = true;
-    }, 300);
-  }, []);
-  const clearMonthDelayTimer = useCallback(() => {
-    if (monthDelayTimerRef.current) {
-      clearTimeout(monthDelayTimerRef.current);
-      monthDelayTimerRef.current = null;
-    }
-  }, []);
+  // Month-swipe zone: any touch starting inside the container is
+  // tagged immediately (markMonthGesture in touch-start capture),
+  // so a sideways swipe pages the month at once - no dwell -
+  // while the finger stays inside the container. Sliding out of
+  // the container mid-swipe flips to the Tasks page instead, so
+  // the month zone never locks the user in; swipes starting
+  // anywhere outside the container belong to the page swipe.
   const monthWheelAccRef = useRef(0);
   const measureMonthNav = useCallback(() => {
     const measure = (ref, store) => {
@@ -997,15 +983,11 @@ function AppShell() {
       const y = touch.pageY ?? touch.locationY ?? 0;
       touchStartRef.current = { x, y };
       monthPagedRef.current = false;
-      // A gesture on the month/year label pages months, not views
-      // (the PanResponder handlers check this flag). Keep a flag
-      // the label container set during touch-start capture for
-      // this touch (same-timestamp stamp; the flag is cleared on
-      // every touch end, so a set flag here came from this touch's
-      // capture). Dates elsewhere in the container do NOT adopt
-      // the flag here - they arm via the 0.3s dwell timer
-      // (markMonthGesture, started in capture above), so an
-      // immediate press-and-swipe flips pages instead.
+      // A gesture starting inside the schedule container (dates
+      // or the month/year label) pages months, not views: both
+      // tag the flag during touch-start capture above (the label
+      // also stamps its timestamp), and the flag is cleared on
+      // every touch end, so a set flag here came from this touch.
       const ts = event.nativeEvent.timestamp;
       monthGestureRef.current =
         monthGestureRef.current ||
@@ -1023,7 +1005,6 @@ function AppShell() {
       const wasMonthGesture = monthGestureRef.current;
       monthGestureRef.current = false;
       monthZoneStampRef.current = null;
-      clearMonthDelayTimer();
       // The month responder already flipped to Tasks when the
       // finger slid out of the container mid-swipe; the page
       // responder never claimed this gesture, so its release
@@ -1116,16 +1097,16 @@ function AppShell() {
   // the capture to its own touch-start for the same gesture.
   const markMonthGesture = useCallback(() => {
     if (activeViewRef.current !== 'schedule') return;
-    // Dwell on the dates: arm month paging after 0.3s (cleared on
-    // release if the finger lifts first). Until armed, an
-    // immediate press-and-swipe belongs to the page swipe and
-    // flips pages right away.
-    armMonthGesture();
-  }, [armMonthGesture]);
+    // Tagged on the spot: a sideways swipe starting anywhere in
+    // the container pages the month immediately (the page swipe
+    // declines gestures with this flag set). Sliding out of the
+    // container mid-swipe still flips to Tasks - see the month
+    // responder - so this never locks the user in.
+    monthGestureRef.current = true;
+  }, []);
 
-  // The month/year label is the exception: swiping it pages the
-  // month immediately, no dwell needed (tags this touch via the
-  // timestamp stamp so the root touch handler adopts the flag).
+  // The month/year label tags the same way (plus the timestamp
+  // stamp so the root touch handler adopts the flag).
   const markMonthLabelGesture = useCallback((event) => {
     if (activeViewRef.current !== 'schedule') return;
     monthGestureRef.current = true;
@@ -1375,15 +1356,14 @@ function AppShell() {
   );
 
   // Physical-touch month swipe inside the schedule container
-  // (week card): only engages once month paging is ARMED - by the
-  // 0.3s dwell on the dates (markMonthGesture) or immediately on
-  // the month/year label. Armed + sideways past the threshold
-  // pages the month (still inside) or goes to the Tasks page
-  // (slid out of the container first; the release handler in
-  // handleViewTouchEnd sees monthPagedRef and does not page a
-  // second time). Unarmed press-and-swipe is claimed by the page
-  // swipe instead and flips pages at once. Native only - web
-  // uses mouse/wheel paths.
+  // (week card): touches starting inside are tagged immediately
+  // (markMonthGesture / the label), so the page swipe declines
+  // them and this responder pages the month on the first sideways
+  // move - no dwell. Still inside the container pages the month;
+  // sliding out of it flips to the Tasks page instead (the
+  // release handler in handleViewTouchEnd sees monthPagedRef and
+  // does not page a second time), so the month zone never locks
+  // the user in. Native only - web uses mouse/wheel paths.
   const monthSwipePanResponder = useMemo(
     () =>
       PanResponder.create({
@@ -1405,9 +1385,9 @@ function AppShell() {
           ) {
             return;
           }
-          // Armed by the dwell (or the label): still inside the
-          // container pays out the month page now; slid out of
-          // it goes to the Tasks page instead. (monthPagedRef
+          // Tagged month gesture: still inside the container
+          // pays out the month page now; slid out of it goes to
+          // the Tasks page instead. (monthPagedRef
           // suppresses the release handler's month page;
           // handleViewTouchEnd stands the gesture down and clears
           // dragSwitchedRef, since the page responder never
@@ -1421,8 +1401,6 @@ function AppShell() {
           monthPagedRef.current = true;
           goCalendarMonthRef.current?.(gestureState.dx < 0 ? 1 : -1);
         },
-        onPanResponderRelease: () => clearMonthDelayTimer(),
-        onPanResponderTerminate: () => clearMonthDelayTimer(),
       }),
     [],
   );
@@ -1438,17 +1416,17 @@ function AppShell() {
       const startX = nativeEvent?.clientX;
       const startY = nativeEvent?.clientY;
       if (startX == null || startY == null) return;
-      // Starting on the month/year label pages months on swipe
-      // immediately; starting elsewhere in the container only
-      // ARMS month paging after a 0.3s dwell (the mouse-down
-      // capture above already started that timer; the cached
-      // rects are the fallback if it missed). A label capture
-      // may already have flagged this press - keep it.
+      // Starting anywhere inside the schedule container (the
+      // month/year label included) pages months on swipe
+      // immediately - the mouse-down capture above normally flags
+      // it already; the cached rects are the fallback if it
+      // missed. Starting outside falls through to the page drag.
       if (activeViewRef.current === 'schedule') {
-        if (pointInRect(monthNavRectRef.current, startX, startY)) {
+        if (
+          pointInRect(monthNavRectRef.current, startX, startY) ||
+          pointInRect(weekCardRectRef.current, startX, startY)
+        ) {
           monthGestureRef.current = true;
-        } else if (pointInRect(weekCardRectRef.current, startX, startY)) {
-          armMonthGesture();
         }
       }
       // Refresh the cached rects for the next gesture either way.
@@ -1464,7 +1442,6 @@ function AppShell() {
       dragTargetRef.current = restX;
 
       const cleanup = () => {
-        clearMonthDelayTimer();
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
         window.removeEventListener('blur', onBlur);
@@ -1490,12 +1467,11 @@ function AppShell() {
           drag.claimed = false;
           return;
         }
-        // Armed month dragging (0.3s dwell on the dates, or the
-        // label): still inside the container pages the month;
-        // slid out of it goes to the Tasks page (cleanup clears
-        // any pending dwell timer, mouseup then stands down via
-        // dragSwitchedRef). Unarmed press-and-drag falls through
-        // to the page drag below and flips pages at once.
+        // Month dragging (press started inside the container):
+        // still inside pages the month; slid out of it goes to
+        // the Tasks page (mouseup then stands down via
+        // dragSwitchedRef). Presses starting outside fall through
+        // to the page drag below and flip pages at once.
         if (monthGestureRef.current) {
           if (monthSwishRef.current) return;
           const mdx = moveEvent.clientX - drag.startX;

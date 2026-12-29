@@ -302,6 +302,7 @@ export default function WeekCalendar({
           pressed && styles.arrowPressed,
         ]}
       >
+        <Text style={styles.showLabel}>{expanded ? 'Show less' : 'Show more'}</Text>
         <Ionicons
           name={expanded ? 'chevron-up' : 'chevron-down'}
           size={24}
@@ -323,8 +324,15 @@ function createStyles(palette) {
   arrow: {
     marginTop: 4,
     height: 48,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+  },
+  showLabel: {
+    color: palette.text,
+    fontSize: 13,
+    fontWeight: '600',
   },
   arrowPressed: {
     opacity: 0.8,
