@@ -19,6 +19,9 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -30,6 +33,7 @@ import {
   LOCKERS_PER_WAVE,
   PITY_LIMIT,
   RISK_START,
+  RISK_MAX,
   TIERS,
   UPGRADE_ORDER,
   UPGRADES,
@@ -39,7 +43,7 @@ import {
   isRarePlus,
   isUpgradeMaxed,
   lockerRisk,
-  multiOpenCount,
+  lossReduction,
   nextRisk,
   rollValue,
   upgradeCost,
@@ -74,7 +78,7 @@ function freshGame() {
   return {
     money: 0,
     wave: 1,
-    upgrades: { base: 0, rarity: 0, multi: 0, crit: 0 },
+    upgrades: { base: 0, rarity: 0, shield: 0, crit: 0 },
     lockers: generateLockers(LOCKERS_PER_WAVE, 0),
     opensSinceRare: 0,
     risk: RISK_START,
@@ -639,7 +643,7 @@ export default function StorageWars({ visible, onClose }) {
   const [upgrades, setUpgrades] = useState({
     base: 0,
     rarity: 0,
-    multi: 0,
+    shield: 0,
     crit: 0,
   });
   const [lockers, setLockers] = useState([]);
@@ -692,13 +696,23 @@ export default function StorageWars({ visible, onClose }) {
           if (saved && Array.isArray(saved.lockers) && saved.lockers.length > 0) {
             setMoney(Number(saved.money) || 0);
             setWave(Number(saved.wave) || 1);
-            setUpgrades({
+            const mergedUpgrades = {
               base: 0,
               rarity: 0,
-              multi: 0,
+              shield: 0,
               crit: 0,
               ...(saved.upgrades || {}),
-            });
+            };
+            // Saves from before Loss Shield replaced Multi-Open
+            // carry their levels over to the shield.
+            if (
+              saved.upgrades &&
+              saved.upgrades.shield === undefined &&
+              typeof saved.upgrades.multi === 'number'
+            ) {
+              mergedUpgrades.shield = saved.upgrades.multi;
+            }
+            setUpgrades(mergedUpgrades);
             setLockers(saved.lockers);
             setOpensSinceRare(Number(saved.opensSinceRare) || 0);
             setRisk(
@@ -837,6 +851,105 @@ export default function StorageWars({ visible, onClose }) {
   }, [restartArmed, clearRestartTimer, closeUpgrades]);
   const restartPress = useInstantPress(handleRestart);
 
+  /* Save / import the whole game as a JSON file: written to the
+     cache and sent through the iOS share sheet on save (so it can
+     land in Files), picked from the document picker on import.
+     Invalid files are ignored, leaving the game untouched. */
+  const handleSaveData = useCallback(async () => {
+    try {
+      const payload = {
+        app: 'ischedule-storagewars',
+        version: 1,
+        savedAt: new Date().toISOString(),
+        money,
+        wave,
+        upgrades,
+        lockers,
+        opensSinceRare,
+        risk,
+      };
+      const uri = `${FileSystem.cacheDirectory}storagewars-save.json`;
+      await FileSystem.writeAsStringAsync(
+        uri,
+        JSON.stringify(payload, null, 2),
+      );
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/json',
+          dialogTitle: 'Save Storage Wars data',
+        });
+      }
+    } catch (e) {
+      // Best-effort: no file system / share sheet (e.g. web).
+    }
+  }, [money, wave, upgrades, lockers, opensSinceRare, risk]);
+
+  const handleImportData = useCallback(async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/json',
+        copyToCacheDirectory: true,
+      });
+      const asset =
+        result && !result.canceled ? result.assets && result.assets[0] : null;
+      if (!asset || !asset.uri) return;
+      const raw = await FileSystem.readAsStringAsync(asset.uri);
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.lockers) || data.lockers.length === 0) {
+        return;
+      }
+      const cleanLockers = data.lockers.map((l, i) => ({
+        id: l && typeof l.id === 'string' && l.id ? l.id : `imported-${i}`,
+        tier: l && TIERS[l.tier] ? l.tier : 'common',
+        opened: !!(l && l.opened),
+        amount: Math.max(0, Math.round(Number(l && l.amount) || 0)),
+        crit: !!(l && l.crit),
+        expected: Math.max(0, Math.round(Number(l && l.expected) || 0)),
+        openDelay: 0,
+      }));
+      const mergedUpgrades = {
+        base: 0,
+        rarity: 0,
+        shield: 0,
+        crit: 0,
+        ...(data.upgrades || {}),
+      };
+      if (
+        data.upgrades &&
+        data.upgrades.shield === undefined &&
+        typeof data.upgrades.multi === 'number'
+      ) {
+        mergedUpgrades.shield = data.upgrades.multi;
+      }
+      const cleanUpgrades = {
+        base: Math.max(0, Math.floor(Number(mergedUpgrades.base) || 0)),
+        rarity: Math.max(0, Math.floor(Number(mergedUpgrades.rarity) || 0)),
+        shield: Math.max(0, Math.floor(Number(mergedUpgrades.shield) || 0)),
+        crit: Math.max(0, Math.floor(Number(mergedUpgrades.crit) || 0)),
+      };
+      const importedWave = Math.max(1, Math.floor(Number(data.wave) || 1));
+      if (upgradesOpenRef.current) closeUpgrades();
+      clearRestartTimer();
+      setRestartArmed(false);
+      setMoney(Math.round(Number(data.money) || 0));
+      setWave(importedWave);
+      setUpgrades(cleanUpgrades);
+      setLockers(cleanLockers);
+      setOpensSinceRare(
+        Math.max(0, Math.floor(Number(data.opensSinceRare) || 0)),
+      );
+      setRisk(
+        Number(data.risk) > 0
+          ? Math.min(RISK_MAX, Number(data.risk))
+          : lockerRisk(importedWave),
+      );
+      setLoaded(true);
+      hapticSuccess();
+    } catch (e) {
+      // Not a valid save file - current game stays as it is.
+    }
+  }, [closeUpgrades, clearRestartTimer]);
+
   const sheetDragHandlers = useMemo(
     () =>
       PanResponder.create({
@@ -873,15 +986,11 @@ export default function StorageWars({ visible, onClose }) {
   const handleOpenLocker = useCallback(
     (locker) => {
       if (!locker || locker.opened) return;
-      const multi = multiOpenCount(upgrades.multi);
       const startIndex = lockers.findIndex((l) => l.id === locker.id);
       if (startIndex < 0) return;
 
-      const targets = [];
-      for (let i = startIndex; i < lockers.length && targets.length < multi; i += 1) {
-        if (!lockers[i].opened) targets.push(lockers[i]);
-      }
-      if (targets.length === 0) return;
+      // Only the tapped locker opens - nothing else is touched.
+      const targets = [lockers[startIndex]];
 
       let counter = opensSinceRare;
       let total = 0;
@@ -903,12 +1012,21 @@ export default function StorageWars({ visible, onClose }) {
         // Same rule that colours the payout: at/above the tier's
         // typical drop (or a crit) you gain the amount; a poor
         // roll costs you the amount instead. Balances may go
-        // negative - there is no floor.
-        total += crit || amount >= expected ? amount : -amount;
+        // negative - there is no floor. Loss Shield cushions
+        // poor rolls: the stored (and displayed) amount is what
+        // actually leaves your balance.
+        const isLoss = !crit && amount < expected;
+        const paidAmount = isLoss
+          ? Math.max(
+              1,
+              Math.round(amount * (1 - lossReduction(upgrades.shield))),
+            )
+          : amount;
+        total += isLoss ? -paidAmount : paidAmount;
         updates.set(target.id, {
           tier,
           opened: true,
-          amount,
+          amount: paidAmount,
           crit,
           expected,
           openDelay: index * 90,
@@ -964,7 +1082,7 @@ export default function StorageWars({ visible, onClose }) {
   const totalLevels =
     (upgrades.base || 0) +
     (upgrades.rarity || 0) +
-    (upgrades.multi || 0) +
+    (upgrades.shield || 0) +
     (upgrades.crit || 0);
   useEffect(() => {
     if (waveCleared) {
@@ -1019,36 +1137,66 @@ export default function StorageWars({ visible, onClose }) {
           ]}
         >
           <View style={styles.headerTexts}>
-            <Text style={styles.title}>Storage Wars</Text>
-            <Pressable
-              {...restartPress}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={
-                restartArmed
-                  ? 'Confirm restart Storage Wars'
-                  : 'Restart Storage Wars'
-              }
-              style={({ pressed }) => [
-                styles.restartButton,
-                restartArmed && styles.restartButtonArmed,
-                pressed && styles.restartButtonPressed,
-              ]}
-            >
-              <Ionicons
-                name={restartArmed ? 'alert-circle-outline' : 'refresh-outline'}
-                size={14}
-                color={restartArmed ? '#FF6359' : '#C9CED6'}
-              />
-              <Text
-                style={[
-                  styles.restartButtonText,
-                  restartArmed && styles.restartButtonTextArmed,
+            <View style={styles.titleRow}>
+              <Text style={styles.title}>Storage Wars</Text>
+            </View>
+            <View style={styles.headerActions}>
+              <Pressable
+                onPress={handleImportData}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Import data"
+                style={({ pressed }) => [
+                  styles.restartButton,
+                  pressed && styles.restartButtonPressed,
                 ]}
               >
-                {restartArmed ? 'Confirm?' : 'Restart'}
-              </Text>
-            </Pressable>
+                <Ionicons name="download-outline" size={14} color="#C9CED6" />
+                <Text style={styles.restartButtonText}>Import</Text>
+              </Pressable>
+              <Pressable
+                {...restartPress}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  restartArmed
+                    ? 'Confirm restart Storage Wars'
+                    : 'Restart Storage Wars'
+                }
+                style={({ pressed }) => [
+                  styles.restartButton,
+                  restartArmed && styles.restartButtonArmed,
+                  pressed && styles.restartButtonPressed,
+                ]}
+              >
+                <Ionicons
+                  name={restartArmed ? 'alert-circle-outline' : 'refresh-outline'}
+                  size={14}
+                  color={restartArmed ? '#FF6359' : '#C9CED6'}
+                />
+                <Text
+                  style={[
+                    styles.restartButtonText,
+                    restartArmed && styles.restartButtonTextArmed,
+                  ]}
+                >
+                  {restartArmed ? 'Confirm?' : 'Restart'}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleSaveData}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Save data"
+                style={({ pressed }) => [
+                  styles.restartButton,
+                  pressed && styles.restartButtonPressed,
+                ]}
+              >
+                <Ionicons name="save-outline" size={14} color="#C9CED6" />
+                <Text style={styles.restartButtonText}>Save</Text>
+              </Pressable>
+            </View>
           </View>
           <Pressable
             {...closePress}
@@ -1271,9 +1419,17 @@ const styles = StyleSheet.create({
   },
   headerTexts: {
     flex: 1,
+  },
+  // Same height as the close button, so the title sits in line
+  // with the x; the Import / Restart / Save row drops below it.
+  titleRow: {
+    height: 38,
+    justifyContent: 'center',
+  },
+  headerActions: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    gap: 8,
+    marginTop: 8,
   },
   title: {
     fontWeight: '700',

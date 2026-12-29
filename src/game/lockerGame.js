@@ -95,9 +95,10 @@ export function critChance(level = 0) {
   return Math.min(Math.max(0, level || 0) * 0.1, 0.8);
 }
 
-/** Multi-Open upgrade: lockers popped per tap (1 + level, cap 3). */
-export function multiOpenCount(level = 0) {
-  return 1 + Math.min(Math.max(0, level || 0), 3);
+/** Loss Shield upgrade: each level cuts the money lost on poor
+ *  (red) lockers by 8% (level 8 = 64% less lost). Wins unchanged. */
+export function lossReduction(level = 0) {
+  return Math.min(Math.max(0, level || 0) * 0.08, 0.64);
 }
 
 export const UPGRADES = {
@@ -121,15 +122,15 @@ export const UPGRADES = {
     growth: 2.15,
     maxLevel: 20,
   },
-  multi: {
-    key: 'multi',
-    label: 'Multi-Open',
-    icon: 'copy-outline',
-    tint: '#5E9CC4',
-    blurb: 'Open extra lockers per tap',
-    baseCost: 1500,
-    growth: 3.4,
-    maxLevel: 3,
+  shield: {
+    key: 'shield',
+    label: 'Loss Shield',
+    icon: 'shield-outline',
+    tint: '#5FBF8F',
+    blurb: 'Lose less on poor lockers',
+    baseCost: 300,
+    growth: 2.1,
+    maxLevel: 8,
   },
   crit: {
     key: 'crit',
@@ -143,7 +144,7 @@ export const UPGRADES = {
   },
 };
 
-export const UPGRADE_ORDER = ['base', 'rarity', 'multi', 'crit'];
+export const UPGRADE_ORDER = ['base', 'rarity', 'shield', 'crit'];
 
 /** Exponential cost curve, rounded to the nearest $10. */
 export function upgradeCost(key, level = 0) {
@@ -172,10 +173,10 @@ export function upgradeEffectText(key, level = 0) {
         current: `${Math.round(rarePlusChance(currentLevel) * 100)}%`,
         next: `${Math.round(rarePlusChance(currentLevel + 1) * 100)}%`,
       };
-    case 'multi':
+    case 'shield':
       return {
-        current: `${multiOpenCount(currentLevel)}`,
-        next: `${multiOpenCount(currentLevel + 1)}`,
+        current: `${Math.round(lossReduction(currentLevel) * 100)}%`,
+        next: `${Math.round(lossReduction(currentLevel + 1) * 100)}%`,
       };
     case 'crit':
       return {
