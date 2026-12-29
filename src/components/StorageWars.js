@@ -548,9 +548,7 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
       style={[styles.upgradePanel, style, { transform: [{ scale: popAnim }] }]}
     >
       <View style={styles.panelHead}>
-        <View style={styles.upgradeIcon}>
-          <Ionicons name={meta.icon} size={19} color={meta.tint} />
-        </View>
+        <Ionicons name={meta.icon} size={28} color={meta.tint} />
         <View style={styles.panelHeadTexts}>
           <Text style={styles.upgradeName} numberOfLines={1}>
             {meta.label}
@@ -562,6 +560,9 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
             ) : null}
           </Text>
         </View>
+        <Text style={styles.upgradeCount} numberOfLines={1}>
+          {meta.maxLevel !== null ? `(${level}/${meta.maxLevel})` : `(${level})`}
+        </Text>
       </View>
       <View style={styles.statLine}>
         <Text style={styles.statCurrent} numberOfLines={1}>
@@ -1927,16 +1928,6 @@ const styles = StyleSheet.create({
     gap: 9,
     marginTop: 2,
   },
-  upgradeIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#1F2229',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-  },
   panelHeadTexts: {
     flex: 1,
   },
@@ -1950,6 +1941,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#8A9099',
     marginTop: 1,
+  },
+  upgradeCount: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#8A9099',
   },
   statLine: {
     flexDirection: 'row',
