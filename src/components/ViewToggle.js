@@ -8,29 +8,34 @@ import AccentGlossFill from './AccentGlossFill';
 const OPTIONS = [
   { value: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
   { value: 'todos', label: 'Tasks', icon: 'checkmark-done-outline' },
+  { value: 'timer', label: 'Timer', icon: 'timer-outline' },
 ];
+const SEGMENT_COUNT = OPTIONS.length;
 
 /**
- * Frosted-glass segmented slider between the Schedule and To-do views.
- * The solid dark-blue pill can be tapped, or held and dragged either
- * way; it snaps to the nearest segment on release and the view follows.
- * The whole control is centred at the top by the header layout.
- * `reversed` (Tasks is the starting screen) swaps the segments to
- * match the swapped carousel pages: Tasks on the left, Schedule on
- * the right - same as the pages themselves.
+ * Frosted-glass segmented slider between the Schedule, To-do and
+ * Timer views. The solid dark-blue pill can be tapped, or held
+ * and dragged either way; it snaps to the nearest segment on
+ * release and the view follows. The whole control is centred at
+ * the top by the header layout. `reversed` (Tasks is the starting
+ * screen) swaps the first two segments to match the swapped
+ * carousel pages - Timer stays last on the right either way.
  */
 export default function ViewToggle({ value, onChange, reversed = false }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [trackWidth, setTrackWidth] = useState(0);
-  // Progress 1 = right-hand segment, whatever view sits there.
-  const isRightSegment = (view) =>
-    reversed ? view === 'schedule' : view === 'todos';
+  const displayedOptions = reversed ? [OPTIONS[1], OPTIONS[0], OPTIONS[2]] : OPTIONS;
+  const indexOfValue = (view) => {
+    const index = displayedOptions.findIndex((option) => option.value === view);
+    return index >= 0 ? index : 0;
+  };
+  // Progress is the segment index (0, 1 or 2).
   const progress = useRef(
-    new Animated.Value(isRightSegment(value) ? 1 : 0),
+    new Animated.Value(indexOfValue(value)),
   ).current;
   const squash = useRef(new Animated.Value(0)).current;
-  const progressValueRef = useRef(isRightSegment(value) ? 1 : 0);
+  const progressValueRef = useRef(indexOfValue(value));
   const dragStartProgressRef = useRef(0);
   const squashHeldRef = useRef(false);
 
@@ -72,7 +77,7 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
     // Smooth eased slide (no spring overshoot), plus a noticeable
     // squash-and-stretch pulse on the pill as it travels.
     Animated.timing(progress, {
-      toValue: isRightSegment(value) ? 1 : 0,
+      toValue: indexOfValue(value),
       duration: 300,
       easing: Easing.inOut(Easing.cubic),
       useNativeDriver: true,
@@ -81,11 +86,11 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [progress, squash, value, reversed]);
 
-  const segmentWidth = Math.max(0, (trackWidth - 8) / 2);
-  const compact = trackWidth > 0 && trackWidth < 220;
+  const segmentWidth = Math.max(0, (trackWidth - 8) / SEGMENT_COUNT);
+  const compact = trackWidth > 0 && trackWidth < 260;
   const translateX = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, segmentWidth],
+    inputRange: Array.from({ length: SEGMENT_COUNT }, (_, i) => i),
+    outputRange: Array.from({ length: SEGMENT_COUNT }, (_, i) => i * segmentWidth),
   });
   // squash = 1 -> flattened (wide/short); squash = -1 -> stretched
   // (narrow/tall); 0 is rest.
@@ -102,23 +107,19 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
   // and snaps to the nearest segment (changing the view) on release.
   const sliderPanResponder = useMemo(() => {
     const settle = () => {
-      // Right-hand segment is Tasks normally, Schedule when reversed.
-      const target =
-        progressValueRef.current > 0.5
-          ? reversed
-            ? 'schedule'
-            : 'todos'
-          : reversed
-            ? 'todos'
-            : 'schedule';
+      const opts = reversed ? [OPTIONS[1], OPTIONS[0], OPTIONS[2]] : OPTIONS;
+      const targetIndex = Math.max(
+        0,
+        Math.min(SEGMENT_COUNT - 1, Math.round(progressValueRef.current)),
+      );
       Animated.timing(progress, {
-        toValue: progressValueRef.current > 0.5 ? 1 : 0,
+        toValue: targetIndex,
         duration: 220,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
       pulseSquash();
-      onChange(target);
+      onChange(opts[targetIndex].value);
     };
     return PanResponder.create({
       onMoveShouldSetPanResponder: (_event, gestureState) =>
@@ -141,7 +142,10 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
         if (segmentWidth <= 0) return;
         const next = Math.max(
           0,
-          Math.min(1, dragStartProgressRef.current + gestureState.dx / segmentWidth),
+          Math.min(
+            SEGMENT_COUNT - 1,
+            dragStartProgressRef.current + gestureState.dx / segmentWidth,
+          ),
         );
         progress.setValue(next);
         // Keep the pill squashed while held; it flattens a touch more
@@ -179,7 +183,7 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
         </Animated.View>
       ) : null}
 
-      {(reversed ? [OPTIONS[1], OPTIONS[0]] : OPTIONS).map((option) => {
+      {displayedOptions.map((option) => {
         const selected = value === option.value;
         return (
           <Pressable
@@ -222,7 +226,7 @@ function createStyles(palette) {
   return StyleSheet.create({
   wrap: {
     flex: 2,
-    maxWidth: 300,
+    maxWidth: 320,
     height: 48,
     flexDirection: 'row',
     padding: 4,

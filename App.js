@@ -83,6 +83,7 @@ import MinigamesSheet from './src/components/MinigamesSheet';
 import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
+import TimerPage from './src/components/TimerPage';
 import IconButton from './src/components/IconButton';
 import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
@@ -1042,30 +1043,17 @@ function AppShell() {
       if (Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
 
       // Swipe left brings in the page on the right, swipe right the
-      // page on the left (order follows the starting-screen choice).
-      // Month gestures already returned above: a swipe starting
-      // OUTSIDE the schedule container on Schedule always goes to
-      // the Tasks page, whichever direction it travelled.
+      // page on the left (neighbour in the current page order:
+      // Schedule <-> Tasks <-> Timer, the first two swapped when
+      // the starting screen is Tasks). Month gestures already
+      // returned above.
       const currentView = activeViewRef.current;
-      const scheduleFirstNow = scheduleFirstRef.current;
-      const onRight =
-        currentView === 'schedule'
-          ? scheduleFirstNow
-            ? 'todos'
-            : null
-          : scheduleFirstNow
-            ? null
-            : 'schedule';
-      const onLeft =
-        currentView === 'todos'
-          ? scheduleFirstNow
-            ? 'schedule'
-            : null
-          : scheduleFirstNow
-            ? null
-            : 'todos';
+      const order = scheduleFirstRef.current
+        ? ['schedule', 'todos', 'timer']
+        : ['todos', 'schedule', 'timer'];
+      const idx = order.indexOf(currentView);
       const swipeTarget =
-        currentView === 'schedule' ? 'todos' : dx < 0 ? onRight : onLeft;
+        dx < 0 ? order[idx + 1] || null : order[idx - 1] || null;
       switchView(swipeTarget || currentView);
     },
     [switchView],
@@ -1114,35 +1102,37 @@ function AppShell() {
       event?.nativeEvent?.timestamp ?? event?.timeStamp ?? null;
   }, []);
 
-  // Neighbouring pages in the current order (Schedule-first by
-  // default; Tasks-first when that is the starting screen). Swipe
-  // left (dx < 0) brings in the page on the right; swipe right
-  // brings in the page on the left.
-  const pageOnRight = (view) =>
+  // Neighbouring pages in the current order (Schedule-first:
+  // Schedule -> Tasks -> Timer; Tasks-first swaps the first two
+  // and Timer stays last on the right). Swipe left (dx < 0) brings
+  // in the page on the right; swipe right brings in the page on
+  // the left.
+  const pageOrder = () =>
     scheduleFirstRef.current
-      ? view === 'schedule'
-        ? 'todos'
-        : null
-      : view === 'todos'
-        ? 'schedule'
-        : null;
-  const pageOnLeft = (view) =>
-    scheduleFirstRef.current
-      ? view === 'todos'
-        ? 'schedule'
-        : null
-      : view === 'schedule'
-        ? 'todos'
-        : null;
+      ? ['schedule', 'todos', 'timer']
+      : ['todos', 'schedule', 'timer'];
+  const pageOnRight = (view) => {
+    const order = pageOrder();
+    const i = order.indexOf(view);
+    return i >= 0 && i < order.length - 1 ? order[i + 1] : null;
+  };
+  const pageOnLeft = (view) => {
+    const order = pageOrder();
+    const i = order.indexOf(view);
+    return i > 0 ? order[i - 1] : null;
+  };
 
   const restingXFor = useCallback(
     // Rounded to whole pixels: a fractional page width left a
     // sub-pixel sliver of the other page visible at the edge.
-    // The first page in the current order rests at 0.
-    (view) =>
-      view === (scheduleFirstRef.current ? 'schedule' : 'todos')
-        ? 0
-        : -Math.round(pageWidthRef.current),
+    // Page i in the current order rests at -i * pageWidth.
+    (view) => {
+      const order = scheduleFirstRef.current
+        ? ['schedule', 'todos', 'timer']
+        : ['todos', 'schedule', 'timer'];
+      const index = Math.max(0, order.indexOf(view));
+      return -index * Math.round(pageWidthRef.current);
+    },
     [],
   );
 
@@ -1209,15 +1199,11 @@ function AppShell() {
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
       if (horizontal) {
         // Leftward flick -> page on the right; rightward -> page
-        // on the left. On Schedule (outside the month container -
-        // month gestures return earlier), either direction lands
-        // on Tasks, the only other page.
+        // on the left (neighbour in the current page order).
         if (dx < -64 || (dx < -36 && vx < -0.6)) {
-          target =
-            current === 'schedule' ? 'todos' : pageOnRight(current) || current;
+          target = pageOnRight(current) || current;
         } else if (dx > 64 || (dx > 36 && vx > 0.6)) {
-          target =
-            current === 'schedule' ? 'todos' : pageOnLeft(current) || current;
+          target = pageOnLeft(current) || current;
         }
       }
       if (target !== current) {
@@ -1324,20 +1310,13 @@ function AppShell() {
           // No live follow: at the threshold the view flips and the
           // row swishes to the new page (locked while it slides).
           // Leftward brings in the right-hand page, rightward the
-          // left-hand one (order follows the starting screen). On
-          // Schedule, outside the month container (its own
-          // responder claims month swipes there), either direction
-          // lands on Tasks - the only other page.
+          // left-hand one (neighbour in the current page order).
           if (gestureState.dx < -72) {
             const rightPage = pageOnRight(current);
-            if (rightPage || current === 'schedule') {
-              switchViaDrag(rightPage || 'todos');
-            }
+            if (rightPage) switchViaDrag(rightPage);
           } else if (gestureState.dx > 72) {
             const leftPage = pageOnLeft(current);
-            if (leftPage || current === 'schedule') {
-              switchViaDrag(leftPage || 'todos');
-            }
+            if (leftPage) switchViaDrag(leftPage);
           }
         },
         onPanResponderRelease: (_event, gestureState) => {
@@ -1504,25 +1483,16 @@ function AppShell() {
         const current = activeViewRef.current;
         // Flip at the threshold; the row then swishes (locked).
         // Leftward brings in the right-hand page, rightward the
-        // left-hand one (order follows the starting screen). On
-        // Schedule, outside the month container (mouse-downs there
-        // flag monthGestureRef above), either direction lands on
-        // Tasks - the only other page.
+        // left-hand one (neighbour in the current page order).
         if (dx < -72) {
           const rightPage = pageOnRight(current);
-          if (
-            (rightPage || current === 'schedule') &&
-            switchViaDrag(rightPage || 'todos')
-          ) {
+          if (rightPage && switchViaDrag(rightPage)) {
             mouseDragRef.current = null;
             cleanup();
           }
         } else if (dx > 72) {
           const leftPage = pageOnLeft(current);
-          if (
-            (leftPage || current === 'schedule') &&
-            switchViaDrag(leftPage || 'todos')
-          ) {
+          if (leftPage && switchViaDrag(leftPage)) {
             mouseDragRef.current = null;
             cleanup();
           }
@@ -2862,7 +2832,7 @@ function AppShell() {
           style={[styles.carouselClip, styles.carouselFlex]}
         >
           <Animated.View
-            style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 2, flex: 1 }]}
+            style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 3, flex: 1 }]}
           >
             <View
               style={[
@@ -3170,6 +3140,29 @@ function AppShell() {
               </ScrollView>
             )}
             </View>
+
+            <View
+              style={[
+                styles.carouselPage,
+                {
+                  width: pageInnerWidth,
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  // Timer is always the last page on the right,
+                  // whichever way Schedule/Tasks are ordered.
+                  left: pageInnerWidth * 2,
+                  opacity: swishing || activeView === 'timer' ? 1 : 0,
+                },
+              ]}
+              pointerEvents={
+                dragActive || (!swishing && activeView === 'timer')
+                  ? 'auto'
+                  : 'none'
+              }
+            >
+              <TimerPage />
+            </View>
           </Animated.View>
         </Animated.View>
       </ScrollView>
@@ -3403,6 +3396,7 @@ function AppShell() {
         </Pressable>
       ) : null}
 
+      {activeView !== 'timer' ? (
       <Pressable
         ref={fabRef}
         onPress={openCreateForActiveView}
@@ -3431,6 +3425,7 @@ function AppShell() {
           <Ionicons name="add" size={32} color={palette.onAccent} />
         </Animated.View>
       </Pressable>
+      ) : null}
     </View>
     </ThemeContext.Provider>
   );
