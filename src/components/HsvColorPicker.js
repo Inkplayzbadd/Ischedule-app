@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colorFor, palette, spacing } from '../theme';
+import { colorFor, palette, spacing, paletteLight, useTheme } from '../theme';
 
 const RAINBOW = ['#FF0000', '#FFFF00', '#00FF00', '#00FFFF', '#0000FF', '#FF00FF', '#FF0000'];
 const THUMB = 22;
@@ -60,6 +60,8 @@ function hsvToHex(h, s, v) {
  * be a preset colour key or a hex string (see theme.colorFor).
  */
 export default function HsvColorPicker({ value, onChange, squareHeight = DEFAULT_SQUARE_HEIGHT }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const current = colorFor(value);
   const hsv = hexToHsv(current.hex);
 
@@ -241,7 +243,8 @@ export default function HsvColorPicker({ value, onChange, squareHeight = DEFAULT
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   square: {
     borderRadius: 12,
     overflow: 'hidden',
@@ -297,4 +300,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     color: palette.text,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, shadow, spacing } from '../theme';
+import { palette, radius, shadow, spacing, paletteLight, useTheme } from '../theme';
 
 const AUTO_DISMISS_MS = 3000;
 const LIME = '#B8F135';
@@ -21,6 +21,8 @@ export default function LiveUpdateBanner({
   bottom,
   onDismiss,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const anim = useRef(new Animated.Value(0)).current;
   const dismissedRef = useRef(false);
   const timerRef = useRef(null);
@@ -86,7 +88,8 @@ export default function LiveUpdateBanner({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   wrap: {
     position: 'absolute',
     left: 0,
@@ -120,4 +123,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.text,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

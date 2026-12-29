@@ -18,7 +18,7 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import { extractStructuredList } from '../services/visionExtraction';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
@@ -58,6 +58,8 @@ function safeHaptic(fn) {
 }
 
 function RestoreItemRow({ item, sectionId, isDragSource, registerNode, onDelete, dragHandlersRef }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -104,6 +106,8 @@ function RestoreItemRow({ item, sectionId, isDragSource, registerNode, onDelete,
 }
 
 export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onClose, onSave, onRetrySource }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const windowHeightRef = useRef(windowHeight);
@@ -703,7 +707,8 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   flex: { flex: 1 },
   root: {
     flex: 1,
@@ -966,4 +971,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

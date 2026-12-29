@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { MONTHS_SHORT } from '../utils/date';
-import { palette } from '../theme';
+import { palette, paletteLight, useTheme } from '../theme';
 
 /**
  * The single "Dec 2026" label. Only the current month is ever
@@ -30,6 +30,8 @@ export default function MonthLabel({
   onSwishStart,
   onSwishEnd,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [settledKey, setSettledKey] = useState(currentMonthKey);
   const [transition, setTransition] = useState(null);
   const [viewportWidth, setViewportWidth] = useState(180);
@@ -146,7 +148,8 @@ export default function MonthLabel({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   clip: {
     width: '100%',
     height: 44,
@@ -169,4 +172,8 @@ const styles = StyleSheet.create({
     color: palette.text,
     textAlign: 'center',
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

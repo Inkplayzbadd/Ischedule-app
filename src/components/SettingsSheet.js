@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { MENU_POPOVER, palette, radius, spacing } from '../theme';
+import { MENU_POPOVER, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
@@ -38,6 +38,8 @@ const TEXT_SIZE_OPTIONS = [
 /** iOS-style green switch (visual only - the row around it owns
  *  the press, so a tap anywhere on the row toggles it). */
 function SettingsSwitch({ value }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
   useEffect(() => {
     Animated.timing(anim, {
@@ -80,6 +82,8 @@ function SettingsSwitch({ value }) {
 
 /** One switch row in the settings card: icon, label, switch. */
 function SettingRow({ icon, label, checked, onPress, children }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   return (
     <Pressable
       onPress={onPress}
@@ -110,6 +114,8 @@ function SettingRow({ icon, label, checked, onPress, children }) {
  *  Starting screen selector). Opens on the press from the
  *  layout-cached trigger rect, then refines it. */
 function SelectorRow({ icon, label, options, value, onSelect }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState(null);
   const triggerRef = useRef(null);
@@ -263,6 +269,8 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
  * updates live, and App persists every change.
  */
 export default function SettingsSheet({ visible, origin, startView, settings = {}, onToggleSetting = () => {}, onSelect, onClose }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const progress = useRef(new Animated.Value(0)).current;
@@ -655,7 +663,8 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   morph: {
     position: 'absolute',
     overflow: 'hidden',
@@ -819,4 +828,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     elevation: 2,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import {
   addDays,
@@ -30,6 +30,8 @@ const CELL_H = 48;
  * date is always kept selected.
  */
 export default function MonthCalendar({ values = [], onChange, bare = false }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const selectedSet = useMemo(() => new Set(values), [values]);
   const firstSelected = values[0] || todayISO();
   const [cursor, setCursor] = useState(() => {
@@ -416,7 +418,8 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   wrap: {
     borderRadius: radius.lg,
     backgroundColor: palette.bgElevated,
@@ -557,4 +560,8 @@ const styles = StyleSheet.create({
     borderRadius: 2.5,
     backgroundColor: palette.accent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

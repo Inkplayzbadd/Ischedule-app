@@ -22,7 +22,7 @@ import {
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { DEFAULT_EVENT_COLOR, palette, radius, spacing } from '../theme';
+import { DEFAULT_EVENT_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AccentGlossFill, { GlossSheenFill } from './AccentGlossFill';
 import {
   formatMinutes,
@@ -59,6 +59,8 @@ export default function EventEditor({
   onSave,
   onDelete,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const isEditing = Boolean(initial && initial.id);
   const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
 
@@ -555,7 +557,8 @@ export default function EventEditor({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
@@ -790,4 +793,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

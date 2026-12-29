@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 
@@ -25,6 +25,8 @@ import useInstantPress from '../utils/useInstantPress';
  * row.
  */
 export default function MinigamesSheet({ visible, origin, onClose, onOpenStorageWars }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const progress = useRef(new Animated.Value(0)).current;
@@ -196,7 +198,8 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   morph: {
     position: 'absolute',
     overflow: 'hidden',
@@ -262,4 +265,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.text,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

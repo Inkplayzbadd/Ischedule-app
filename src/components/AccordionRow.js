@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 
 // Opening animates maxHeight 0 -> MAX_EXPAND_HEIGHT (clipped by
@@ -39,6 +39,8 @@ export default function AccordionRow({
   flat = false,
   children,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const heightAnim = useRef(
     new Animated.Value(open ? MAX_EXPAND_HEIGHT : 0),
   ).current;
@@ -105,7 +107,8 @@ export default function AccordionRow({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   card: {
     borderRadius: radius.lg,
     backgroundColor: palette.bgElevated,
@@ -146,4 +149,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingBottom: spacing.md,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

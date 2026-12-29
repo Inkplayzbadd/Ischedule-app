@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useReducer, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { palette } from '../theme';
+import { palette, paletteLight, useTheme } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import { animateExpand } from '../utils/motion';
 import {
@@ -46,6 +46,8 @@ export default function WeekCalendar({
   expanded,
   onToggleExpanded,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
   useEffect(() => {
@@ -310,7 +312,8 @@ export default function WeekCalendar({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   row: {
     flexDirection: 'row',
   },
@@ -434,4 +437,8 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: palette.accent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

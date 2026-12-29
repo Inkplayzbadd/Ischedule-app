@@ -7,7 +7,7 @@ import {
   close,
   openHostApp,
 } from 'expo-share-extension';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 
 /**
  * iOS share extension sheet: shown when Schedule is picked from
@@ -23,6 +23,8 @@ import { palette, radius, spacing } from '../theme';
 const MAX_SHARED_CHARS = 3500;
 
 export default function ShareExtension({ text, url }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [busy, setBusy] = useState(false);
   const payload = (text || url || '').trim();
   const truncated = payload.slice(0, MAX_SHARED_CHARS);
@@ -83,7 +85,8 @@ export default function ShareExtension({ text, url }) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: palette.bg,
@@ -155,4 +158,8 @@ const styles = StyleSheet.create({
   buttonPressed: {
     opacity: 0.8,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

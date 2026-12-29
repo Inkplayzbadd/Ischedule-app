@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { colorFor, palette, radius, spacing } from '../theme';
+import { colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 
@@ -28,6 +28,8 @@ import useInstantPress from '../utils/useInstantPress';
  * the caller.
  */
 export default function AssignmentsOverview({ visible, origin, groups, onClose, onShare }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const progress = useRef(new Animated.Value(0)).current;
@@ -228,7 +230,8 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   morph: {
     position: 'absolute',
     overflow: 'hidden',
@@ -346,4 +349,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

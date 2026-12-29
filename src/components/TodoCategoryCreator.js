@@ -25,14 +25,7 @@ import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import HsvColorPicker from './HsvColorPicker';
 import { BlurView } from 'expo-blur';
-import {
-  DEFAULT_TODO_COLOR,
-  EVENT_COLORS,
-  colorFor,
-  palette,
-  radius,
-  spacing,
-} from '../theme';
+import { DEFAULT_TODO_COLOR, EVENT_COLORS, colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import useRecentColors from '../hooks/useRecentColors';
 
 /**
@@ -43,6 +36,8 @@ import useRecentColors from '../hooks/useRecentColors';
  * quick-add chips. Stays open (cleared) after each create.
  */
 export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const closePress = useInstantPress(onClose);
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
@@ -265,7 +260,8 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
@@ -407,4 +403,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.danger,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

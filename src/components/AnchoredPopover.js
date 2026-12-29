@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { MENU_POPOVER, palette, radius, shadow, spacing } from '../theme';
+import { MENU_POPOVER, palette, radius, shadow, spacing, paletteLight, useTheme } from '../theme';
 import { animateExpand } from '../utils/motion';
 
 /**
@@ -40,6 +40,8 @@ export default function AnchoredPopover({
   arrowOffset,
   children,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const { width: windowWidth } = useWindowDimensions();
   const anim = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(false);
@@ -181,7 +183,8 @@ export default function AnchoredPopover({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   root: {
     flex: 1,
   },
@@ -235,4 +238,8 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     transform: [{ rotate: '45deg' }],
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

@@ -3,7 +3,7 @@ import { Animated, Easing, Modal, PanResponder, Pressable, ScrollView, StyleShee
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { EVENT_COLORS, MENU_POPOVER, colorFor, palette, radius, spacing } from '../theme';
+import { EVENT_COLORS, MENU_POPOVER, colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
 import AccentGlossFill from './AccentGlossFill';
@@ -58,6 +58,8 @@ export default function TodoCard({
   // into huge rectangles instead of fitting their items.
   fillSquare = true,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const color = colorFor(group.colorKey);
 
   // Square tile: the card is at least as tall as it is wide (measured from
@@ -1359,6 +1361,8 @@ function TodoRow({
   highlighted = false,
   textScale = 1,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const completed = Boolean(todo.completed);
 
   // A press that started on the drag handle must never toggle/edit/delete
@@ -1634,7 +1638,8 @@ function TodoRow({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   card: {
     borderRadius: 10,
     backgroundColor: palette.surface,
@@ -1955,4 +1960,8 @@ const styles = StyleSheet.create({
   titlePending: {
     opacity: 0.55,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { BlurView } from 'expo-blur';
-import { EVENT_COLORS, colorFor, isHexColor, palette } from '../theme';
+import { EVENT_COLORS, colorFor, isHexColor, palette, paletteLight, useTheme } from '../theme';
 import {
   applyAccessoryText,
   getAccessoryText,
@@ -38,6 +38,8 @@ import {
 export const KEYBOARD_DONE_ACCESSORY_ID = 'ischedule-keyboard-done';
 
 export default function KeyboardDoneAccessory() {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [snapshot, setSnapshot] = useState({
     text: getAccessoryText(),
     maxLength: undefined,
@@ -195,7 +197,8 @@ export default function KeyboardDoneAccessory() {
 // blurred dark material, hairline top separator, the secondary
 // grey fill for the field, system-blue text buttons with a
 // semibold Done at the right end.
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   bar: {
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -253,4 +256,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     paddingHorizontal: 4,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

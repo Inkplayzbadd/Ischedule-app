@@ -26,7 +26,7 @@ import CrossPageDragGhost from './src/components/CrossPageDragGhost';
 import KeyboardDoneAccessory, {
   KEYBOARD_DONE_ACCESSORY_ID,
 } from './src/components/KeyboardDoneAccessory';
-import { DEFAULT_TODO_COLOR, MENU_POPOVER, TEXT_SCALES, palette, paletteLight, radius, shadow, spacing } from './src/theme';
+import { DEFAULT_TODO_COLOR, MENU_POPOVER, TEXT_SCALES, ThemeContext, palette as paletteDark, paletteLight, radius, shadow, spacing, useTheme } from './src/theme';
 import {
   addDays,
   eventsOn,
@@ -179,6 +179,10 @@ function AppShell() {
   // Loaded with startView at startup; the ref mirrors it for
   // callbacks that must read the latest value when they fire.
   const [appSettings, setAppSettings] = useState(DEFAULT_APP_SETTINGS);
+  // Active palette for AppShell and (via ThemeContext below) the
+  // whole tree: Main Settings Dark Mode off flips every surface.
+  const palette = appSettings.darkMode === false ? paletteLight : paletteDark;
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const appSettingsRef = useRef(DEFAULT_APP_SETTINGS);
   // Pending delete confirmation (null = no dialog showing).
   const [confirmState, setConfirmState] = useState(null);
@@ -2640,6 +2644,7 @@ function AppShell() {
   }
 
   return (
+    <ThemeContext.Provider value={palette}>
     <View style={[styles.root, rootBgStyle]}>
       <StatusBar style={lightTheme ? 'dark' : 'light'} />
 
@@ -3424,12 +3429,15 @@ function AppShell() {
         </Animated.View>
       </Pressable>
     </View>
+    </ThemeContext.Provider>
   );
 }
 
 /* ------------------------------------------------------------------ */
 
 function Banner({ message, tone = 'info', icon = 'information-circle-outline' }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const isWarn = tone === 'warn';
   return (
     <View style={[styles.banner, isWarn && styles.bannerWarn]}>
@@ -3447,7 +3455,8 @@ function Banner({ message, tone = 'info', icon = 'information-circle-outline' })
 
 /* ------------------------------------------------------------------ */
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: palette.bg,
@@ -3908,4 +3917,8 @@ const styles = StyleSheet.create({
     color: palette.text,
     textAlign: 'center',
   },
-});
+  });
+}
+
+const stylesDark = createStyles(paletteDark);
+const stylesLight = createStyles(paletteLight);

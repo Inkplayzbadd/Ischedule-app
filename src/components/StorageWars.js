@@ -298,10 +298,10 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
   const isProfit = locker.crit || locker.amount >= expectedAmount;
   const profitColor = isProfit ? '#35D465' : '#FF5147';
   const floatFontSize = locker.crit
-    ? 27
+    ? 33
     : isProfit
-      ? Math.min(29, 20 + (profitRatio - 1) * 12)
-      : Math.max(15, 19 - (1 - profitRatio) * 9);
+      ? Math.min(35, 24 + (profitRatio - 1) * 13)
+      : Math.max(18, 23 - (1 - profitRatio) * 10);
 
 
   return (
@@ -419,9 +419,6 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
             <View style={styles.doorShadeRight} />
             <View style={styles.topHighlight} />
             <View style={styles.idPlate}>
-              <View
-                style={[styles.idPlateBar, { backgroundColor: tier.color }]}
-              />
               <View style={styles.idPlateTexts}>
                 <Text style={styles.idPlateSerial} numberOfLines={1}>
                   {serial}
@@ -1640,29 +1637,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(0,0,0,0.35)',
     borderRadius: 4,
-    paddingRight: 8,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     overflow: 'hidden',
-  },
-  idPlateBar: {
-    width: 3,
-    borderRadius: 1.5,
-    marginLeft: 6,
-    marginRight: 6,
   },
   idPlateTexts: {
     justifyContent: 'center',
   },
   idPlateSerial: {
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: 16,
     color: '#14161A',
-    lineHeight: 15,
+    lineHeight: 19,
   },
   idPlateTier: {
-    fontSize: 7.5,
+    fontSize: 10.5,
     fontWeight: '700',
-    lineHeight: 9,
+    lineHeight: 13,
   },
   handleCup: {
     position: 'absolute',
@@ -1735,8 +1726,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: 'rgba(8,10,12,0.8)',
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   floatText: {
     fontWeight: '700',

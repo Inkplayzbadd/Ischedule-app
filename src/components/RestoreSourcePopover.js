@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { palette } from '../theme';
+import { palette, paletteLight, useTheme } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 
 /**
@@ -19,6 +19,8 @@ const SOURCES = [
 ];
 
 export default function RestoreSourcePopover({ open, anchorRect, onClose, onSelect }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   return (
     <AnchoredPopover
       open={open}
@@ -51,7 +53,8 @@ export default function RestoreSourcePopover({ open, anchorRect, onClose, onSele
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   content: {
     paddingVertical: 6,
     paddingHorizontal: 4,
@@ -73,4 +76,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.text,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

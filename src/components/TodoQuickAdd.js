@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import { BlurView } from 'expo-blur';
-import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
+import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 
 /**
  * Quick-add panel that expands from the bottom blue + button: a row
@@ -35,6 +35,8 @@ import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme
  * X or a tap outside dismisses it.
  */
 export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const closePress = useInstantPress(onClose);
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
@@ -227,7 +229,8 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
@@ -368,4 +371,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

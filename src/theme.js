@@ -1,7 +1,8 @@
 /**
  * Central design tokens for the app. Everything visual flows from here so the
- * dark theme stays consistent across screens.
+ * theme stays consistent across screens.
  */
+import { createContext, useContext } from 'react';
 
 export const palette = {
   // Semantic colors (iOS-style names; dark-mode values — app is dark-only).
@@ -93,6 +94,20 @@ export const paletteLight = {
   success: '#34C759',
   warning: '#FF9500',
 };
+
+/**
+ * The active palette for the current render tree (dark `palette`
+ * by default, `paletteLight` when Main Settings Dark Mode is off).
+ * App provides it at the root; components read it via `useTheme()`
+ * into a local `palette` shadow so every `palette.*` reference -
+ * inline styles and StyleSheet factories alike - follows the
+ * toggle without call-site changes.
+ */
+export const ThemeContext = createContext(palette);
+
+export function useTheme() {
+  return useContext(ThemeContext);
+}
 
 /**
  * Font-size multipliers for the Main Settings "Text size" choice.

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { MENU_POPOVER, colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
+import { MENU_POPOVER, colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import TodoCard from './TodoCard';
 import AnchoredPopover from './AnchoredPopover';
@@ -83,6 +83,8 @@ function chunkRows(groups, perRow = 2) {
 }
 
 function GroupGrid({ groups, columns = 'two', textScale = 1, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onRenameTodo, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAddTodoToCategory, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const perRow = TODO_COLUMNS_PER_ROW[columns] || 2;
   const rows = useMemo(() => chunkRows(groups, perRow), [groups, perRow]);
 
@@ -161,6 +163,8 @@ export default function TodoBoard({
   columns = 'two',
   textScale = 1,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   // Edit/delete mode bars render above the board (in App); when one
   // is showing, the board sits right under it with no extra top gap.
   const barActive = Boolean(
@@ -425,7 +429,8 @@ export default function TodoBoard({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   grid: {
     gap: 10,
   },
@@ -524,4 +529,8 @@ const styles = StyleSheet.create({
   emptyBody: {
     height: 44,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

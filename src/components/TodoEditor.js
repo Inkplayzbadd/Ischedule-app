@@ -23,7 +23,7 @@ import {
 import useRecentColors from '../hooks/useRecentColors';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
+import { DEFAULT_TODO_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import ColorPicker from './ColorPicker';
 import RingCheckmark from './RingCheckmark';
@@ -42,6 +42,8 @@ export default function TodoEditor({
   onClose,
   onSave,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const closePress = useInstantPress(onClose);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
@@ -330,7 +332,8 @@ export default function TodoEditor({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
@@ -511,4 +514,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { formatMinutes } from '../utils/date';
 
 const ITEM_H = 36;
@@ -26,6 +26,8 @@ const clampIndex = (index, count) =>
  * centred item is bold/full-opacity and neighbours fade out.
  */
 function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const count = items.length;
   const maxOffset = (count - 1) * ITEM_H;
   const [offset, setOffset] = useState(selectedIndex * ITEM_H);
@@ -316,6 +318,8 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
  * midnight), onChange(minutes).
  */
 export function TimeWheelFields({ value, onChange }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const hour24 = Math.floor(value / 60);
   const minute = value % 60;
   const isPM = hour24 >= 12;
@@ -361,6 +365,8 @@ export function TimeWheelFields({ value, onChange }) {
 }
 
 export default function TimeWheel({ label, value, onChange }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   return (
     <View style={styles.wrap}>
       <View style={styles.header}>
@@ -372,7 +378,8 @@ export default function TimeWheel({ label, value, onChange }) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   wrap: {
     marginTop: spacing.md,
   },
@@ -465,4 +472,8 @@ const styles = StyleSheet.create({
   fadeBottom: {
     bottom: 0,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);
