@@ -192,14 +192,35 @@ function FloatingAmount({ amount, crit, color, fontSize = 20 }) {
       ]}
       pointerEvents="none"
     >
-      <Text
-        style={[styles.floatText, { color, fontSize }]}
-        numberOfLines={1}
-      >
-        {crit ? 'CRIT ' : ''}
-        {amount < 0 ? '' : '+'}
-        {formatMoney(amount)}
-      </Text>
+      {/* Glossy bubble: a tinted pill with a white gloss gradient
+          over its top half, built from plain views/gradients so
+          the shine renders the same on iOS as on web (text
+          shadows/gradient text do not). */}
+      <View style={[styles.floatBubble, { borderColor: `${color}59` }]}>
+        <LinearGradient
+          colors={[`${color}36`, `${color}14`]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        <LinearGradient
+          colors={[
+            'rgba(255,255,255,0.42)',
+            'rgba(255,255,255,0.12)',
+            'rgba(255,255,255,0)',
+          ]}
+          locations={[0, 0.42, 0.58]}
+          style={StyleSheet.absoluteFill}
+        />
+        <Text
+          style={[styles.floatText, { color, fontSize }]}
+          numberOfLines={1}
+        >
+          {crit ? 'CRIT ' : ''}
+          {amount < 0 ? '' : '+'}
+          {formatMoney(amount)}
+        </Text>
+      </View>
     </Animated.View>
   );
 }
@@ -1514,6 +1535,14 @@ const styles = StyleSheet.create({
     right: 0,
     top: '30%',
     alignItems: 'center',
+  },
+  floatBubble: {
+    borderRadius: 999,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(8,10,12,0.8)',
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
   floatText: {
     fontWeight: '700',
