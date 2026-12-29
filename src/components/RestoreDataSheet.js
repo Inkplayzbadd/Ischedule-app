@@ -15,6 +15,9 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -48,6 +51,21 @@ import {
 const MUTED_DOTS = ['#8D99AE', '#93A29B', '#A79B8A', '#9B8FA6', '#8FA0B5', '#A69A90'];
 
 const TEXT_BOX_PLACEHOLDER = 'Category - School\nList - Homework\n- Essay\n- Reading';
+
+/** Format edited categories back into the share/restore text
+ *  format (used by the header Save-to-file action). */
+function formatRestoreCategories(categories) {
+  return (categories || [])
+    .filter((category) => category.items && category.items.length > 0)
+    .map((category) => {
+      const lines = [`Category - ${category.name}`];
+      category.items.forEach((item, index) => {
+        lines.push(index === 0 ? `List - ${item.text}` : `- ${item.text}`);
+      });
+      return lines.join('\n');
+    })
+    .join('\n\n');
+}
 
 function safeHaptic(fn) {
   try {
@@ -274,14 +292,14 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
 
   // ---- text box: parse the pasted format into categories ----
 
-  const handleImportText = useCallback(() => {
-    const parsed = parseRestoreText(text);
+  const applyParsedText = useCallback((sourceText) => {
+    const parsed = parseRestoreText(sourceText);
     const total = parsed.reduce((sum, c) => sum + c.items.length, 0);
     if (total === 0) {
       setInputError(
         'No items found yet. Add a "Category - name" line, then "List - item" lines under it.',
       );
-      return;
+      return false;
     }
     setInputError('');
     setCategories(
@@ -293,8 +311,71 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
     );
     setEditingCategoryId(null);
     setStage('editing');
+    return true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text]);
+  }, []);
+
+  const handleImportText = useCallback(() => {
+    applyParsedText(text);
+  }, [applyParsedText, text]);
+
+  // ---- header file actions (same pattern as Storage Wars):
+  // Import picks a text file and loads it like pasted text;
+  // Save writes the current content to a .txt file via the
+  // share sheet so it can land in Files. ----
+
+  const handleImportFile = useCallback(async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['text/plain', 'application/json'],
+        copyToCacheDirectory: true,
+      });
+      const asset =
+        result && !result.canceled ? result.assets && result.assets[0] : null;
+      if (!asset || !asset.uri) return;
+      const raw = await FileSystem.readAsStringAsync(asset.uri);
+      const fileText = String(raw || '');
+      if (!fileText.trim()) {
+        setStage('input');
+        setInputError('That file is empty — nothing to restore.');
+        return;
+      }
+      setText(fileText);
+      if (!applyParsedText(fileText)) {
+        setStage('input');
+      }
+    } catch (e) {
+      // Not a readable text file - keep the sheet as it was,
+      // but say so when the text box is showing.
+      setStage('input');
+      setInputError('Could not read that file.');
+    }
+  }, [applyParsedText]);
+
+  const handleSaveFile = useCallback(async () => {
+    try {
+      const content =
+        stage === 'editing' && categories.length > 0
+          ? formatRestoreCategories(categories)
+          : text;
+      if (!content || !String(content).trim()) {
+        if (stage === 'input') {
+          setInputError('Nothing to save yet — add or paste list text first.');
+        }
+        return;
+      }
+      const uri = `${FileSystem.cacheDirectory}restore-data.txt`;
+      await FileSystem.writeAsStringAsync(uri, String(content));
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'text/plain',
+          dialogTitle: 'Save restore data',
+        });
+      }
+    } catch (e) {
+      // Best-effort: no file system / share sheet (e.g. web).
+    }
+  }, [stage, categories, text]);
 
   // ---- editor: measuring, dragging, renaming, deleting ----
 
@@ -507,6 +588,34 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
               </View>
               <View style={styles.titleRow}>
                 <Text style={styles.title}>Restore Data</Text>
+                <View style={styles.headerFileActions}>
+                  <Pressable
+                    onPress={handleImportFile}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Import restore file"
+                    style={({ pressed }) => [
+                      styles.headerActionButton,
+                      pressed && styles.rowPressed,
+                    ]}
+                  >
+                    <Ionicons name="download-outline" size={14} color={palette.textDim} />
+                    <Text style={styles.headerActionText}>Import</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleSaveFile}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Save restore file"
+                    style={({ pressed }) => [
+                      styles.headerActionButton,
+                      pressed && styles.rowPressed,
+                    ]}
+                  >
+                    <Ionicons name="save-outline" size={14} color={palette.textDim} />
+                    <Text style={styles.headerActionText}>Save</Text>
+                  </Pressable>
+                </View>
                 <Pressable
                   {...closePress}
                   hitSlop={10}
@@ -542,10 +651,6 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator
                 >
-                  <Text style={styles.hint}>
-                    Paste your list text below. A line starting with "Category" begins a new
-                    category, and the lines under "List" become its tasks.
-                  </Text>
                   <View style={styles.textBoxWrap}>
                     <TextInput
                       style={styles.textBox}
@@ -770,8 +875,27 @@ function createStyles(palette) {
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: spacing.sm,
     minHeight: 40,
+  },
+  headerFileActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  headerActionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: palette.surface2,
+  },
+  headerActionText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.textDim,
   },
   title: {
     fontSize: 20,
@@ -782,6 +906,7 @@ function createStyles(palette) {
   closeButton: {
     width: 36,
     height: 36,
+    marginLeft: 'auto',
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
@@ -798,12 +923,6 @@ function createStyles(palette) {
     opacity: 0.7,
   },
   // Text box stage
-  hint: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: palette.textFaint,
-    marginBottom: spacing.sm,
-  },
   hintFlex: {
     flex: 1,
     fontSize: 13,
