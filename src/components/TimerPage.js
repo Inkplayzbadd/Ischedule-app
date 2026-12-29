@@ -7,7 +7,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -52,9 +51,18 @@ const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
 
 const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
 const ALARM_SOUNDS = ['Unfold', 'Radar', 'Alerts', 'Timeless', 'iPhone Round N Round'];
-const SNOOZE_OPTIONS = [5, 9, 10, 14, 15, 20, 30];
+const SNOOZE_OPTIONS = [5, 10, 15, 20];
 const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const WEEKDAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// Snap any saved snooze duration (older versions offered 14 etc.)
+// to the nearest current option.
+function snapSnoozeMinutes(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return SNOOZE_OPTIONS[0];
+  return SNOOZE_OPTIONS.reduce(
+    (best, option) => (Math.abs(option - value) < Math.abs(best - value) ? option : best),
+    SNOOZE_OPTIONS[0],
+  );
+}
 
 const INITIAL_ALARMS = [
   { id: 1, hour: 5, minute: 35, period: 'AM', label: 'Alarm', on: false, notifId: null },
@@ -337,7 +345,7 @@ function SwipeableRow({ rowId, isLast, styles, onReveal, onHide, children }) {
   );
 }
 
-function SwitchToggle({ on, onPress, accessibilityLabel, styles }) {
+function SwitchToggle({ on, onPress, accessibilityLabel, styles, onStyle }) {
   return (
     <Pressable
       onPress={onPress}
@@ -345,7 +353,7 @@ function SwitchToggle({ on, onPress, accessibilityLabel, styles }) {
       accessibilityState={{ checked: on }}
       accessibilityLabel={accessibilityLabel}
       hitSlop={6}
-      style={[styles.switchTrack, on && styles.switchTrackOn]}
+      style={[styles.switchTrack, on && (onStyle || styles.switchTrackOn)]}
     >
       <View style={[styles.switchThumb, on && styles.switchThumbOn]} />
     </Pressable>
@@ -407,7 +415,7 @@ const wheelStyles = StyleSheet.create({
 // forever. Dragging throws with momentum and springs to the
 // nearest whole item; tapping an off-centre item scrolls it to
 // the centre. The unit label stays fixed next to the number.
-function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null }) {
+function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null, clamp = false }) {
   const offset = useRef(new Animated.Value(value)).current;
   const offsetValueRef = useRef(value);
   const lastReportedRef = useRef(value);
@@ -428,13 +436,15 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   const columnRef = useRef(null);
 
   const mod = (n) => ((n % count) + count) % count;
+  const clampIndex = (n) => Math.max(0, Math.min(count - 1, n));
+  const clampOffset = (v) => (clamp ? Math.max(-0.45, Math.min(count - 1 + 0.45, v)) : v);
 
   useEffect(() => {
     const id = offset.addListener(({ value: v }) => {
       offsetValueRef.current = v;
       const center = Math.round(v);
       setWinStart((ws) => (center < ws + 5 || center > ws + 11 ? center - 8 : ws));
-      const m = mod(center);
+      const m = clamp ? clampIndex(center) : mod(center);
       if (m !== lastReportedRef.current) {
         lastReportedRef.current = m;
         onChangeRef.current?.(m);
@@ -451,6 +461,21 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
     propValueRef.current = value;
     if (dragRef.current.active || busyRef.current) return;
     const currentAbs = Math.round(offsetValueRef.current);
+    if (clamp) {
+      if (clampIndex(currentAbs) === value) return;
+      offset.stopAnimation();
+      busyRef.current = true;
+      Animated.spring(offset, {
+        toValue: value,
+        stiffness: 170,
+        damping: 22,
+        mass: 0.7,
+        useNativeDriver: false,
+      }).start(() => {
+        busyRef.current = false;
+      });
+      return;
+    }
     const currentMod = mod(currentAbs);
     if (currentMod === value) return;
     let delta = value - currentMod;
@@ -473,8 +498,8 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   const scrollByWheelDelta = (dy) => {
     if (!dy) return;
     const start = wheelTargetRef.current ?? offsetValueRef.current;
-    const next = start - dy / WHEEL_ITEM_H;
-    const target = Math.round(next);
+    const next = clampOffset(start - dy / WHEEL_ITEM_H);
+    const target = clamp ? clampIndex(Math.round(next)) : Math.round(next);
     wheelTargetRef.current = next;
     busyRef.current = true;
     onInteractionRef.current?.(true);
@@ -556,7 +581,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
             d.lastY = currentY;
             d.lastT = now;
           }
-          offset.setValue(d.startOffset - dyTotal / WHEEL_ITEM_H);
+          offset.setValue(clampOffset(d.startOffset - dyTotal / WHEEL_ITEM_H));
         },
         onPanResponderRelease: () => {
           const d = dragRef.current;
@@ -567,6 +592,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           } else {
             target = Math.round(current + Math.max(-40, Math.min(40, d.velocity * 0.22)));
           }
+          if (clamp) target = clampIndex(target);
           d.active = false;
           busyRef.current = true;
           Animated.spring(offset, {
@@ -586,7 +612,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           dragRef.current.active = false;
           busyRef.current = true;
           Animated.spring(offset, {
-            toValue: Math.round(offsetValueRef.current),
+            toValue: clamp ? clampIndex(Math.round(offsetValueRef.current)) : Math.round(offsetValueRef.current),
             stiffness: 160,
             damping: 21,
             mass: 0.55,
@@ -642,7 +668,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           >
             <View style={wheelStyles.numberSlot}>
               <Animated.Text style={[wheelStyles.text, { color, opacity }]}>
-                {labels ? labels[mod(k)] : pad ? String(mod(k) + labelOffset).padStart(2, '0') : mod(k) + labelOffset}
+                {clamp && (k < 0 || k >= count) ? '' : labels ? labels[clamp ? k : mod(k)] : pad ? String(mod(k) + labelOffset).padStart(2, '0') : mod(k) + labelOffset}
               </Animated.Text>
             </View>
             <View style={{ width: WHEEL_UNIT_GAP + unitBoxW }} />
@@ -768,7 +794,7 @@ export default function TimerPage() {
                   : derivedRepeatFromLabel(a.label),
               soundIdx: typeof a.soundIdx === 'number' ? a.soundIdx : 0,
               snoozeOn: a.snoozeOn !== false,
-              snoozeMinutes: typeof a.snoozeMinutes === 'number' ? a.snoozeMinutes : 14,
+              snoozeMinutes: snapSnoozeMinutes(a.snoozeMinutes),
             }));
             setAlarms(restored);
             for (const alarm of restored) {
@@ -1219,7 +1245,7 @@ export default function TimerPage() {
       label: 'Alarm',
       soundIdx: 0,
       snoozeOn: true,
-      snoozeMinutes: 14,
+      snoozeMinutes: SNOOZE_OPTIONS[0],
     });
   }, []);
 
@@ -1238,7 +1264,7 @@ export default function TimerPage() {
       label: baseLabelFromLabel(alarm.label) || 'Alarm',
       soundIdx: typeof alarm.soundIdx === 'number' ? alarm.soundIdx : 0,
       snoozeOn: alarm.snoozeOn !== false,
-      snoozeMinutes: typeof alarm.snoozeMinutes === 'number' ? alarm.snoozeMinutes : 14,
+      snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
     });
   }, []);
 
@@ -1441,7 +1467,7 @@ export default function TimerPage() {
                 <View style={styles.wheelRow}>
                   <WheelColumn count={12} value={draft.hour - 1} labelOffset={1} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ hour: v + 1 })} />
                   <WheelColumn count={60} value={draft.minute} pad unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ minute: v })} />
-                  <WheelColumn count={2} value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
+                  <WheelColumn count={2} clamp value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
                 </View>
                 <LinearGradient colors={['#000000', 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
                 <LinearGradient colors={['transparent', '#000000']} style={styles.wheelFadeBottom} pointerEvents="none" />
@@ -1505,12 +1531,12 @@ export default function TimerPage() {
                 <View style={styles.alarmDivider} />
                 <View style={styles.alarmSettingRow}>
                   <Text style={styles.alarmCardLabel}>Snooze</Text>
-                  <Switch
-                    value={draft.snoozeOn}
-                    onValueChange={(v) => updateAlarmDraft({ snoozeOn: v })}
-                    trackColor={{ false: '#3A3A3C', true: '#30D158' }}
-                    thumbColor="#FFFFFF"
-                    ios_backgroundColor="#3A3A3C"
+                  <SwitchToggle
+                    on={draft.snoozeOn}
+                    onPress={() => updateAlarmDraft({ snoozeOn: !draft.snoozeOn })}
+                    accessibilityLabel="Snooze"
+                    styles={styles}
+                    onStyle={styles.alarmSnoozeTrackOn}
                   />
                 </View>
                 <View style={styles.alarmDivider} />
@@ -2159,7 +2185,7 @@ function createStyles(palette) {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#FF9F0A',
+    backgroundColor: '#2563EB',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2252,10 +2278,13 @@ function createStyles(palette) {
   alarmSnoozeValue: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#FF9F0A',
+    color: '#FFFFFF',
   },
   alarmSnoozeValueDim: {
     color: '#6E6E73',
+  },
+  alarmSnoozeTrackOn: {
+    backgroundColor: '#1E40AF',
   },
   alarmDeleteBtn: {
     backgroundColor: '#1C1C1E',
