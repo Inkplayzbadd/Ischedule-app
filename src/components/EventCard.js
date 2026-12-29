@@ -46,15 +46,17 @@ export default function EventCard({ event, onEdit, onDelete, highlighted = false
       <View style={[styles.bar, { backgroundColor: color.hex }]} />
 
       <View style={styles.body}>
-        <Text style={styles.title} numberOfLines={2}>
-          {event.title}
-        </Text>
-
-        <View style={styles.timeRow}>
-          <Ionicons name="time-outline" size={12} color={palette.textDim} />
-          <Text style={styles.time}>
-            {formatMinutes(startMin)} – {formatMinutes(endMin)}
+        <View style={styles.headerRow}>
+          <Text style={styles.title} numberOfLines={2}>
+            {event.title}
           </Text>
+
+          <View style={styles.timeRow}>
+            <Ionicons name="time-outline" size={16} color={palette.textDim} />
+            <Text style={styles.time}>
+              {formatMinutes(startMin)} – {formatMinutes(endMin)}
+            </Text>
+          </View>
         </View>
 
         {event.notes ? (
@@ -114,20 +116,31 @@ function createStyles(palette) {
     flex: 1,
     minWidth: 0,
     paddingVertical: spacing.md,
+    // With no description the single name/time line sits in the
+    // vertical middle of the container; with one, the line stays
+    // put and the description goes below it.
+    justifyContent: 'center',
+  },
+  // Name and timer/time share the first line.
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   title: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '700',
     color: palette.text,
+    flexShrink: 1,
   },
   timeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 4,
+    marginLeft: 10,
+    flexShrink: 0,
   },
   time: {
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '600',
     color: palette.textDim,
   },

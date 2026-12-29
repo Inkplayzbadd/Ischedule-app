@@ -19,7 +19,7 @@ import {
   WEEKDAY_SHORT,
 } from '../utils/date';
 
-const ROW_H = 48;
+const ROW_H = 60;
 
 /**
  * The schedule calendar: a single month grid for the selected day's
@@ -250,9 +250,8 @@ export default function WeekCalendar({
                 ),
               )}
             </View>
-          ) : isToday && !isSelected ? (
-            <View style={styles.todayDot} />
           ) : null}
+          {isToday ? <View style={styles.todayTriangle} /> : null}
         </View>
       </Pressable>
     );
@@ -383,12 +382,13 @@ function createStyles(palette) {
     width: '100%',
     height: ROW_H,
     alignItems: 'center',
-    justifyContent: 'center',
   },
   // Glossy circle around the selected day: a 40x40 gradient bubble
-  // centred in the 48pt row (top 4 = (48 - 40) / 2, marginLeft -20
-  // centres it horizontally), with a rim outline around the outside
-  // and a gloss sheen covering the whole bubble - no white spot.
+  // sitting over the number at the top of the 60pt row (marginLeft
+  // -20 centres it horizontally), with a rim outline around the
+  // outside and a gloss sheen covering the whole bubble - no white
+  // spot. The taller row leaves room below the bubble for the
+  // today triangle and the event lines, clear of it.
   cellBubbleWrap: {
     position: 'absolute',
     top: 4,
@@ -427,12 +427,23 @@ function createStyles(palette) {
     backgroundColor: 'rgba(37, 99, 235, 0.35)',
   },
   number: {
+    // Pinned over the bubble's centre (bubble spans top 4..44,
+    // so the number's centre lands at 24) instead of flowing in
+    // the cell, leaving the space below the bubble free for the
+    // today triangle and the event lines.
+    position: 'absolute',
+    top: 14,
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    zIndex: 2,
     fontSize: 17,
     fontWeight: '700',
     color: palette.text,
   },
   numberSelected: {
-    color: '#FFFFFF',
+    // Yellow on the blue bubble while the day is selected.
+    color: '#FFD60A',
     fontWeight: '800',
   },
   numberToday: {
@@ -447,10 +458,14 @@ function createStyles(palette) {
   // the bottom of the cell so the stack grows up toward the number.
   eventLines: {
     position: 'absolute',
-    bottom: 3,
+    bottom: 2,
     alignSelf: 'center',
     alignItems: 'center',
     gap: 2,
+    // Above the bubble's layer (elevation 3) so the lines are
+    // never hidden underneath it.
+    zIndex: 2,
+    elevation: 4,
   },
   eventLine: {
     width: 20,
@@ -462,14 +477,23 @@ function createStyles(palette) {
   eventLineSelected: {
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
   },
-  todayDot: {
+  // Big upside-down triangle under today's number: a 14x10
+  // filled triangle (CSS borders).
+  todayTriangle: {
     position: 'absolute',
-    bottom: 8,
-    alignSelf: 'center',
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: palette.accent,
+    top: 36,
+    left: '50%',
+    marginLeft: -7,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 7,
+    borderRightWidth: 7,
+    borderTopWidth: 10,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: palette.accentText,
+    zIndex: 2,
+    elevation: 4,
   },
   });
 }
