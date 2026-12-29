@@ -470,8 +470,8 @@ function createStyles(palette) {
     color: palette.text,
   },
   numberSelected: {
-    // Yellow on the blue bubble while the day is selected.
-    color: '#FFD60A',
+    // White on the blue bubble while the day is selected.
+    color: '#FFFFFF',
     fontWeight: '800',
   },
   numberToday: {
