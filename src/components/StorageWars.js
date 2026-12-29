@@ -1155,6 +1155,19 @@ export default function StorageWars({ visible, onClose }) {
                 <Text style={styles.restartButtonText}>Import</Text>
               </Pressable>
               <Pressable
+                onPress={handleSaveData}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Save data"
+                style={({ pressed }) => [
+                  styles.restartButton,
+                  pressed && styles.restartButtonPressed,
+                ]}
+              >
+                <Ionicons name="save-outline" size={14} color="#C9CED6" />
+                <Text style={styles.restartButtonText}>Save</Text>
+              </Pressable>
+              <Pressable
                 {...restartPress}
                 hitSlop={8}
                 accessibilityRole="button"
@@ -1182,19 +1195,6 @@ export default function StorageWars({ visible, onClose }) {
                 >
                   {restartArmed ? 'Confirm?' : 'Restart'}
                 </Text>
-              </Pressable>
-              <Pressable
-                onPress={handleSaveData}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Save data"
-                style={({ pressed }) => [
-                  styles.restartButton,
-                  pressed && styles.restartButtonPressed,
-                ]}
-              >
-                <Ionicons name="save-outline" size={14} color="#C9CED6" />
-                <Text style={styles.restartButtonText}>Save</Text>
               </Pressable>
             </View>
           </View>
@@ -1449,23 +1449,19 @@ const styles = StyleSheet.create({
   closeButtonPressed: {
     backgroundColor: '#1E2127',
   },
+  // Plain icon+text header actions (Import / Save / Restart) -
+  // no pill background or border; pressed just dims, and the
+  // armed Restart state reads from its red icon/text alone.
   restartButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     height: 28,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: '#14161A',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
+    paddingHorizontal: 2,
   },
-  restartButtonArmed: {
-    backgroundColor: 'rgba(255,81,71,0.14)',
-    borderColor: 'rgba(255,81,71,0.5)',
-  },
+  restartButtonArmed: {},
   restartButtonPressed: {
-    backgroundColor: '#1E2127',
+    opacity: 0.6,
   },
   restartButtonText: {
     fontSize: 12.5,
