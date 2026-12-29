@@ -443,6 +443,11 @@ function AppShell() {
   const weekCardRef = useRef(null);
   const weekCardRectRef = useRef(null);
   const monthGestureRef = useRef(false);
+  // True when the current tagged gesture started on the
+  // month/year label specifically: sideways swipes there step
+  // the selected DAY (left -> next date, right -> previous)
+  // instead of paging the month.
+  const labelGestureRef = useRef(false);
   // Set when the container PanResponder already paged the month
   // during the swipe move, so the release handler doesn't page twice.
   const monthPagedRef = useRef(false);
@@ -999,7 +1004,9 @@ function AppShell() {
       const start = touchStartRef.current;
       touchStartRef.current = null;
       const wasMonthGesture = monthGestureRef.current;
+      const wasLabelGesture = labelGestureRef.current;
       monthGestureRef.current = false;
+      labelGestureRef.current = false;
       monthZoneStampRef.current = null;
       if (!start || dragSwitchedRef.current || swishingRef.current) return;
 
@@ -1014,6 +1021,8 @@ function AppShell() {
       // switch. (Decided by the start tag, not the finger's
       // current position - measured rects can be stale after a
       // page flip and must not override where the swipe began.)
+      // Swipes that started on the month/year label step the
+      // selected day instead (left -> next date).
       if (wasMonthGesture) {
         if (
           !monthPagedRef.current &&
@@ -1021,7 +1030,11 @@ function AppShell() {
           Math.abs(dx) > 28 &&
           Math.abs(dx) > Math.abs(dy) * 1.5
         ) {
-          goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
+          if (wasLabelGesture) {
+            stepSelectedDayRef.current?.(dx < 0 ? 1 : -1);
+          } else {
+            goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
+          }
         }
         monthPagedRef.current = false;
         return;
@@ -1084,7 +1097,10 @@ function AppShell() {
     // the swipe's START point only - no measured rects - so a
     // stale rect after a page flip can never send an inside
     // swipe to Tasks. Swipes starting outside still flip pages.
+    // (The label's own capture runs after this one and re-tags
+    // label swipes as day-steps via labelGestureRef.)
     monthGestureRef.current = true;
+    labelGestureRef.current = false;
   }, []);
 
   // The month/year label tags the same way (plus the timestamp
@@ -1092,6 +1108,8 @@ function AppShell() {
   const markMonthLabelGesture = useCallback((event) => {
     if (activeViewRef.current !== 'schedule') return;
     monthGestureRef.current = true;
+    // Label swipes step the selected day, not the month.
+    labelGestureRef.current = true;
     monthZoneStampRef.current =
       event?.nativeEvent?.timestamp ?? event?.timeStamp ?? null;
   }, []);
@@ -1366,15 +1384,21 @@ function AppShell() {
           ) {
             return;
           }
-          // Tagged month gesture (it STARTED inside the
-          // container): page the month now - left -> next month,
-          // right -> previous. Decided by the start tag alone;
-          // measured container rects can be stale right after a
-          // page flip and must not send an inside swipe to Tasks.
+          // Tagged gesture (it STARTED inside the container):
+          // page the month now - left -> next month, right ->
+          // previous - or, if it started on the month/year
+          // label, step the selected day instead (left -> next
+          // date). Decided by the start tag alone; measured
+          // container rects can be stale right after a page flip
+          // and must not send an inside swipe to Tasks.
           // (monthPagedRef suppresses the release handler's
-          // month page, so the month turns exactly once.)
+          // month page, so it turns exactly once.)
           monthPagedRef.current = true;
-          goCalendarMonthRef.current?.(gestureState.dx < 0 ? 1 : -1);
+          if (labelGestureRef.current) {
+            stepSelectedDayRef.current?.(gestureState.dx < 0 ? 1 : -1);
+          } else {
+            goCalendarMonthRef.current?.(gestureState.dx < 0 ? 1 : -1);
+          }
         },
       }),
     [],
@@ -1397,11 +1421,12 @@ function AppShell() {
       // it already; the cached rects are the fallback if it
       // missed. Starting outside falls through to the page drag.
       if (activeViewRef.current === 'schedule') {
-        if (
-          pointInRect(monthNavRectRef.current, startX, startY) ||
-          pointInRect(weekCardRectRef.current, startX, startY)
-        ) {
+        if (pointInRect(monthNavRectRef.current, startX, startY)) {
           monthGestureRef.current = true;
+          labelGestureRef.current = true;
+        } else if (pointInRect(weekCardRectRef.current, startX, startY)) {
+          monthGestureRef.current = true;
+          labelGestureRef.current = false;
         }
       }
       // Refresh the cached rects for the next gesture either way.
@@ -1453,7 +1478,12 @@ function AppShell() {
           const mdy = moveEvent.clientY - drag.startY;
           if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
             monthGestureRef.current = false;
-            goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            if (labelGestureRef.current) {
+              labelGestureRef.current = false;
+              stepSelectedDayRef.current?.(mdx < 0 ? 1 : -1);
+            } else {
+              goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            }
             mouseDragRef.current = null;
             cleanup();
           }
@@ -1502,9 +1532,11 @@ function AppShell() {
       const onMouseUp = (upEvent) => {
         const drag = mouseDragRef.current;
         const wasMonthGesture = Boolean(drag) && monthGestureRef.current;
+        const wasLabelGesture = Boolean(drag) && labelGestureRef.current;
         mouseDragRef.current = null;
         cleanup();
         monthGestureRef.current = false;
+        labelGestureRef.current = false;
         monthZoneStampRef.current = null;
         monthPagedRef.current = false;
         // Released before the move threshold paged: the press
@@ -1518,7 +1550,11 @@ function AppShell() {
           const mdx = upEvent.clientX - drag.startX;
           const mdy = upEvent.clientY - drag.startY;
           if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
-            goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            if (wasLabelGesture) {
+              stepSelectedDayRef.current?.(mdx < 0 ? 1 : -1);
+            } else {
+              goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            }
           }
           return;
         }
@@ -1595,6 +1631,19 @@ function AppShell() {
   // they reach the latest goCalendarMonth through this ref.
   const goCalendarMonthRef = useRef(goCalendarMonth);
   goCalendarMonthRef.current = goCalendarMonth;
+
+  // Label swipe = step the selected day by one (week strip and
+  // month label follow; crossing a month boundary rolls over).
+  const stepSelectedDay = useCallback(
+    (delta) => {
+      const next = addDays(fromISODate(selectedISO), delta);
+      setSelectedISO(toISODate(next));
+      setWeekStart(startOfWeek(next));
+    },
+    [selectedISO],
+  );
+  const stepSelectedDayRef = useRef(stepSelectedDay);
+  stepSelectedDayRef.current = stepSelectedDay;
 
   // Web: scrolling (wheel/trackpad) while over the month/year label
   // pages months; the label then swishes like the page switch.

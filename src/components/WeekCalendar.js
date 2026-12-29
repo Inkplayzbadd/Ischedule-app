@@ -50,6 +50,10 @@ export default function WeekCalendar({
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
+  // Show more/less is tap-only: remember where the press started
+  // and ignore the release if the finger travelled (a swipe
+  // starting here pages the month / scrolls instead).
+  const arrowTouchRef = useRef(null);
 
   useEffect(() => {
     animateExpand(progress, expanded ? 1 : 0, {
@@ -298,7 +302,23 @@ export default function WeekCalendar({
       </Animated.View>
 
       <Pressable
-        onPress={onToggleExpanded}
+        onPressIn={(event) => {
+          arrowTouchRef.current = {
+            x: event.nativeEvent.pageX,
+            y: event.nativeEvent.pageY,
+          };
+        }}
+        onPress={(event) => {
+          const start = arrowTouchRef.current;
+          arrowTouchRef.current = null;
+          if (!start) {
+            onToggleExpanded();
+            return;
+          }
+          const dx = Math.abs((event.nativeEvent.pageX ?? start.x) - start.x);
+          const dy = Math.abs((event.nativeEvent.pageY ?? start.y) - start.y);
+          if (dx < 10 && dy < 10) onToggleExpanded();
+        }}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={expanded ? 'Collapse calendar' : 'Expand calendar'}
