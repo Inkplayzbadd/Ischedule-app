@@ -127,12 +127,12 @@ export function lossReduction(level = 0) {
 }
 
 /* ---------------- artifacts ----------------
- * Collectible equipment held in a 15-slot inventory (3 rows x 5);
+ * Collectible equipment held in a 10-slot inventory (2 rows x 5);
  * up to 3 may be equipped at once. Definitions live here so new
  * artifacts are just another entry in ARTIFACTS. Protection
  * stacks additively (Helmet 5% + Shield 80% = 85%) and the total
  * is clamped to 0..1 so a loss can never become a gain. */
-export const ARTIFACT_INVENTORY_SIZE = 15;
+export const ARTIFACT_INVENTORY_SIZE = 10;
 export const ARTIFACT_EQUIPMENT_SIZE = 3;
 
 export const ARTIFACTS = {
@@ -174,6 +174,19 @@ export function createArtifactUid() {
 
 export function createEmptyArtifactInventory() {
   return Array.from({ length: ARTIFACT_INVENTORY_SIZE }, () => null);
+}
+
+/** Starting inventory: the three artifacts in the first three
+ *  slots of the top row. Used for fresh games and as a one-time
+ *  migration for saves written before artifacts existed. */
+export function createStartingArtifactInventory() {
+  const inventory = createEmptyArtifactInventory();
+  ARTIFACT_ORDER.forEach((artifactId, index) => {
+    if (index < inventory.length) {
+      inventory[index] = { uid: createArtifactUid(), artifactId };
+    }
+  });
+  return inventory;
 }
 
 /** Coerce any saved shape into exactly 15 slots of {uid, artifactId}

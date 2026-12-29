@@ -56,6 +56,7 @@ import {
   artifactIncomePerSecond,
   artifactLossReduction,
   createEmptyArtifactInventory,
+  createStartingArtifactInventory,
   getArtifact,
   normalizeArtifactInventory,
   normalizeEquippedArtifacts,
@@ -104,7 +105,7 @@ function freshGame() {
     lockers: generateLockers(LOCKERS_PER_WAVE, 0),
     opensSinceRare: 0,
     risk: RISK_START,
-    artifactInventory: createEmptyArtifactInventory(),
+    artifactInventory: createStartingArtifactInventory(),
     equippedArtifacts: Array.from({ length: ARTIFACT_EQUIPMENT_SIZE }, () => null),
   };
 }
@@ -831,7 +832,7 @@ export default function StorageWars({ visible, onClose }) {
   const artifactsDragY = useRef(new Animated.Value(0)).current;
   const artifactsClosingRef = useRef(false);
   const [artifactInventory, setArtifactInventory] = useState(() =>
-    createEmptyArtifactInventory(),
+    createStartingArtifactInventory(),
   );
   const [equippedArtifacts, setEquippedArtifacts] = useState(() =>
     Array.from({ length: ARTIFACT_EQUIPMENT_SIZE }, () => null),
@@ -947,9 +948,10 @@ export default function StorageWars({ visible, onClose }) {
                 ? Number(saved.risk)
                 : lockerRisk(Number(saved.wave) || 1),
             );
-            const savedInventory = normalizeArtifactInventory(
-              saved.artifactInventory,
-            );
+            const savedInventory =
+              saved.artifactInventory === undefined
+                ? createStartingArtifactInventory()
+                : normalizeArtifactInventory(saved.artifactInventory);
             setArtifactInventory(savedInventory);
             setEquippedArtifacts(
               normalizeEquippedArtifacts(
@@ -1251,9 +1253,10 @@ export default function StorageWars({ visible, onClose }) {
           ? Math.min(RISK_MAX, Number(data.risk))
           : lockerRisk(importedWave),
       );
-      const importedInventory = normalizeArtifactInventory(
-        data.artifactInventory,
-      );
+      const importedInventory =
+        data.artifactInventory === undefined
+          ? createStartingArtifactInventory()
+          : normalizeArtifactInventory(data.artifactInventory);
       setArtifactInventory(importedInventory);
       setEquippedArtifacts(
         normalizeEquippedArtifacts(data.equippedArtifacts, importedInventory),
@@ -2157,7 +2160,7 @@ export default function StorageWars({ visible, onClose }) {
                   ARTIFACT INVENTORY
                 </Text>
                 <View style={styles.artifactGrid}>
-                  {[0, 1, 2].map((rowIndex) => (
+                  {[0, 1].map((rowIndex) => (
                     <View key={rowIndex} style={styles.artifactGridRow}>
                       {artifactInventory
                         .slice(rowIndex * 5, rowIndex * 5 + 5)
