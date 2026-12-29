@@ -249,22 +249,46 @@ export default function TimerPage() {
   const [barWidth, setBarWidth] = useState(0);
   const progress = useRef(new Animated.Value(DEFAULT_TAB_INDEX)).current;
   const squash = useRef(new Animated.Value(0)).current;
+  const progressValueRef = useRef(DEFAULT_TAB_INDEX);
+  const dragStartProgressRef = useRef(0);
+  const squashHeldRef = useRef(false);
   const segmentWidth = Math.max(0, (barWidth - 8) / SUBTABS.length);
   const pillTranslateX = progress.interpolate({
     inputRange: SUBTABS.map((_, i) => i),
     outputRange: SUBTABS.map((_, i) => i * segmentWidth),
   });
-  const pillScaleX = squash.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.94, 1, 1.1] });
-  const pillScaleY = squash.interpolate({ inputRange: [-1, 0, 1], outputRange: [1.05, 1, 0.9] });
+  const pillScaleX = squash.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.94, 1, 1.12] });
+  const pillScaleY = squash.interpolate({ inputRange: [-1, 0, 1], outputRange: [1.06, 1, 0.87] });
 
   const pulseSquash = () => {
     squash.stopAnimation();
+    squashHeldRef.current = false;
     Animated.sequence([
       Animated.timing(squash, { toValue: 1, duration: 110, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
       Animated.timing(squash, { toValue: -0.5, duration: 130, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
       Animated.timing(squash, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start();
   };
+
+  useEffect(() => {
+    const listenerId = progress.addListener(({ value: nextValue }) => {
+      progressValueRef.current = nextValue;
+    });
+    return () => progress.removeListener(listenerId);
+  }, [progress]);
+
+  // Same motion as the top Schedule/Tasks/Timer toggle: eased
+  // slide plus squash-and-stretch pulse whenever the tab changes.
+  useEffect(() => {
+    Animated.timing(progress, {
+      toValue: tabIndex,
+      duration: 300,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+    pulseSquash();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress, squash, tabIndex]);
 
   const tab = SUBTABS[tabIndex];
 
@@ -333,14 +357,67 @@ export default function TimerPage() {
   const selectTab = (index) => {
     setTabIndex(index);
     setEditing(false);
+  };
+
+  const settleBottomPill = () => {
+    const targetIndex = Math.max(
+      0,
+      Math.min(SUBTABS.length - 1, Math.round(progressValueRef.current)),
+    );
     Animated.timing(progress, {
-      toValue: index,
-      duration: 300,
-      easing: Easing.inOut(Easing.cubic),
+      toValue: targetIndex,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
     pulseSquash();
+    selectTab(targetIndex);
   };
+
+  // Hold-and-drag the bottom pill exactly like the top toggle:
+  // the segment follows the finger (squashed while held) and
+  // snaps to the nearest tab on release.
+  const bottomPillPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gestureState) =>
+          Math.abs(gestureState.dx) > 6 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
+        onPanResponderGrant: () => {
+          progress.stopAnimation();
+          dragStartProgressRef.current = progressValueRef.current;
+          squash.stopAnimation();
+          squashHeldRef.current = true;
+          Animated.timing(squash, {
+            toValue: 1,
+            duration: 110,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }).start();
+        },
+        onPanResponderMove: (_event, gestureState) => {
+          if (segmentWidth <= 0) return;
+          const next = Math.max(
+            0,
+            Math.min(
+              SUBTABS.length - 1,
+              dragStartProgressRef.current + gestureState.dx / segmentWidth,
+            ),
+          );
+          progress.setValue(next);
+          if (squashHeldRef.current) {
+            squash.stopAnimation();
+            squashHeldRef.current = false;
+          }
+          const travel = Math.min(1, Math.abs(gestureState.dx) / segmentWidth);
+          squash.setValue(0.7 + travel * 0.3);
+        },
+        onPanResponderRelease: settleBottomPill,
+        onPanResponderTerminate: settleBottomPill,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [progress, segmentWidth],
+  );
 
   const toggleStopwatch = () => {
     if (swRunning) {
@@ -486,6 +563,7 @@ export default function TimerPage() {
       </ScrollView>
 
       <View
+        {...bottomPillPanResponder.panHandlers}
         style={[styles.tabBar, { bottom: insets.bottom + 10 }]}
         onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
       >
