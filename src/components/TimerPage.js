@@ -565,6 +565,34 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
 
   const scrollByWheelDelta = (dy) => {
     if (!dy) return;
+    // Two-stop columns (AM/PM): scrolling either way toggles to
+    // the other stop. Bounded rounding otherwise dead-ends half
+    // the scrolls — wheel-down from AM (index 0) clamps back to
+    // AM and wheel-up from PM clamps back to PM, so the picker
+    // feels stuck. One toggle per animation (busy guard) keeps
+    // trackpad bursts to a single flip.
+    if (clamp && count === 2) {
+      if (busyRef.current) return;
+      const target = 1 - clampIndex(Math.round(offsetValueRef.current));
+      wheelTargetRef.current = target;
+      busyRef.current = true;
+      onInteractionRef.current?.(true);
+      offset.stopAnimation();
+      Animated.spring(offset, {
+        toValue: target,
+        stiffness: 170,
+        damping: 22,
+        mass: 0.7,
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) {
+          busyRef.current = false;
+          wheelTargetRef.current = null;
+          onInteractionRef.current?.(false);
+        }
+      });
+      return;
+    }
     const start = wheelTargetRef.current ?? offsetValueRef.current;
     const next = clampOffset(start - dy / WHEEL_ITEM_H);
     const target = clamp ? clampIndex(Math.round(next)) : Math.round(next);
@@ -657,6 +685,11 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           let target;
           if (d.moved < 8 && d.grantY != null) {
             target = Math.round(current + (d.grantY - WHEEL_H / 2) / WHEEL_ITEM_H);
+          } else if (clamp && count === 2 && (d.moved >= 20 || Math.abs(d.velocity) > 2.5)) {
+            // AM/PM: any decisive swipe toggles to the other stop
+            // (see scrollByWheelDelta) instead of snapping back to
+            // the bound the swipe started from.
+            target = 1 - clampIndex(Math.round(d.startOffset));
           } else {
             target = Math.round(current + Math.max(-40, Math.min(40, d.velocity * 0.22)));
           }

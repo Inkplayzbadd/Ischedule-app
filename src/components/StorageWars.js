@@ -553,12 +553,6 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
           <Text style={styles.upgradeName} numberOfLines={1}>
             {meta.label}
           </Text>
-          <Text style={styles.upgradeLevel} numberOfLines={1}>
-            Level {level}
-            {!maxed ? (
-              <Text style={{ color: meta.tint }}> → {level + 1}</Text>
-            ) : null}
-          </Text>
         </View>
         <Text style={styles.upgradeCount} numberOfLines={1}>
           {meta.maxLevel !== null ? `(${level}/${meta.maxLevel})` : `(${level})`}
@@ -1355,7 +1349,7 @@ export default function StorageWars({ visible, onClose }) {
               <View {...sheetDragHandlers} style={styles.sheetHeader}>
                 <View style={styles.sheetHandle} />
                 <View style={styles.sheetTitleRow}>
-                  <Text style={styles.sheetTitle}>{`Upgrades (${totalLevels})`}</Text>
+                  <Text style={styles.sheetTitle}>Upgrades</Text>
                   <View style={styles.sheetMoney}>
                     <Image
                       source={COIN_ICON}
@@ -1364,6 +1358,7 @@ export default function StorageWars({ visible, onClose }) {
                     />
                     <AnimatedMoney value={money} style={styles.sheetMoneyText} />
                   </View>
+                  <View style={styles.sheetMoneySpacer} />
                 </View>
               </View>
               <ScrollView
@@ -1872,12 +1867,17 @@ const styles = StyleSheet.create({
   sheetTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
   },
   sheetTitle: {
+    flex: 1,
     fontWeight: '600',
     fontSize: 17,
     color: '#F2F4F7',
+  },
+  // Equal flex opposite the title so the money lands dead-centre
+  // in the header row instead of hugging the right corner.
+  sheetMoneySpacer: {
+    flex: 1,
   },
   sheetMoney: {
     flexDirection: 'row',
@@ -1935,12 +1935,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 14.5,
     color: '#F2F4F7',
-  },
-  upgradeLevel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#8A9099',
-    marginTop: 1,
   },
   upgradeCount: {
     fontSize: 13,
