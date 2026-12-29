@@ -7,7 +7,6 @@ import {
   PanResponder,
   Platform,
   Pressable,
-  RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
@@ -609,17 +608,6 @@ function AppShell() {
       });
     }, 3200);
   }, [toastAnim]);
-
-  const refreshAll = useCallback(() => {
-    // Explicit refresh always goes to the backend (bypasses the cache),
-    // but never wakes the lazy Assignments fetch from the Schedule page.
-    return Promise.all([
-      refreshEvents({ force: true }),
-      todoStatus === 'idle'
-        ? Promise.resolve()
-        : refreshTodos({ force: true }),
-    ]);
-  }, [refreshEvents, refreshTodos, todoStatus]);
 
   const switchView = useCallback(
     (view) => {
@@ -1225,17 +1213,28 @@ function AppShell() {
   }, [pageInnerWidth, dragX, restingXFor]);
 
   /* When the starting-screen choice flips the page order (in Main
-     Settings), snap the row to the active page's new resting
-     offset so the layout swaps with the active page staying put. */
+     Settings), the row MUST snap to the (new) resting offset
+     immediately: this effect is authoritative on a flip - it stops
+     any in-flight swish/smoothing, clears the swish lock, then sets
+     the offset outright. Bailing out while a swish runs (the old
+     guard) raced the view-change settle and could strand the row
+     at an offset displaying neither page (blank pages on iOS after
+     Apply). activeViewRef is already synced by its effect above
+     (declared earlier), so this reads the chosen page. */
   useEffect(() => {
-    if (dragRafRef.current != null || dragSwitchedRef.current) return;
-    if (swishingRef.current) return;
-    const rest = restingXFor(activeViewRef.current);
+    stopDragSmoothing();
     dragX.stopAnimation();
+    if (swishingTimeoutRef.current) {
+      clearTimeout(swishingTimeoutRef.current);
+      swishingTimeoutRef.current = null;
+    }
+    swishingRef.current = false;
+    setSwishing(false);
+    const rest = restingXFor(activeViewRef.current);
     dragX.setValue(rest);
     dragCurrentRef.current = rest;
     dragTargetRef.current = rest;
-  }, [scheduleFirst, dragX, restingXFor]);
+  }, [scheduleFirst, dragX, restingXFor, stopDragSmoothing]);
 
   const swipePanResponder = useMemo(
     () =>
@@ -2402,32 +2401,14 @@ function AppShell() {
     <View style={styles.root}>
       <StatusBar style="light" />
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.content,
-          {
-            width: contentWidth,
-            alignSelf: 'center',
-            paddingTop: insets.top + spacing.md,
-          },
+      {/* ---------- top bar (fixed OUTSIDE the scroll content:
+          it never moves up/down with either page) ---------- */}
+      <View
+        style={[
+          styles.headerWrap,
+          { width: contentWidth, paddingTop: insets.top + spacing.md },
         ]}
-        decelerationRate="normal"
-        showsVerticalScrollIndicator={false}
-        scrollEnabled={activeView === 'todos'}
-        onTouchStart={handleViewTouchStart}
-        onTouchEnd={handleViewTouchEnd}
-        refreshControl={
-          <RefreshControl
-            refreshing={activeLoading && activeEmpty}
-            onRefresh={refreshAll}
-            tintColor={palette.accent}
-            colors={[palette.accent]}
-            progressBackgroundColor={palette.surface}
-          />
-        }
       >
-        {/* ---------- top bar ---------- */}
         <View style={styles.headerRow}>
           <View style={styles.headerSideLeft}>
             <Pressable
@@ -2605,6 +2586,7 @@ function AppShell() {
         {activeNotice ? (
           <Banner tone="warn" icon="cloud-offline-outline" message={activeNotice} />
         ) : null}
+      </View>
 
         {/* Tap anywhere outside the search bar/results exits search.
             Sits above the page (zIndex 80) but below the header
@@ -2619,13 +2601,30 @@ function AppShell() {
           />
         ) : null}
 
+      {/* Page carousel. The outer scroll is locked (no vertical
+          movement, no iOS bounce): the fixed-height column inside
+          lets only the day-events list (Schedule) and the board
+          (Tasks, when it overflows) scroll. */}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          { width: contentWidth, alignSelf: 'center', flexGrow: 1 },
+        ]}
+        showsVerticalScrollIndicator={false}
+        scrollEnabled={false}
+        bounces={false}
+        alwaysBounceVertical={false}
+        onTouchStart={handleViewTouchStart}
+        onTouchEnd={handleViewTouchEnd}
+      >
         <Animated.View
           {...swipePanResponder.panHandlers}
           {...(Platform.OS === 'web' ? { onMouseDown: handlePageMouseDown } : {})}
-          style={styles.carouselClip}
+          style={[styles.carouselClip, styles.carouselFlex]}
         >
           <Animated.View
-            style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 2 }]}
+            style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 2, flex: 1 }]}
           >
             <View
               style={[
@@ -2730,7 +2729,7 @@ function AppShell() {
                 sideways swipes here go to the Tasks page - only
                 swipes starting inside the week card above page
                 the month. */}
-            <View>
+            <View style={styles.daySection}>
             <View style={styles.dayHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.dayTitle}>
@@ -2760,6 +2759,15 @@ function AppShell() {
               </Pressable>
             </View>
 
+            {/* Only this events list scrolls (and only when the
+                day's events overflow the space left below the
+                calendar card - with few/no events it cannot move). */}
+            <ScrollView
+              bounces={false}
+              alwaysBounceVertical={false}
+              showsVerticalScrollIndicator={false}
+              style={styles.dayScroll}
+            >
             {eventStatus === 'loading' && events.length === 0 ? (
               <View style={styles.loadingWrap}>
                 <ActivityIndicator color={palette.accent} size="small" />
@@ -2804,6 +2812,7 @@ function AppShell() {
                 ) : null}
               </View>
             )}
+            </ScrollView>
             </View>
             </View>
             <View
@@ -2873,6 +2882,12 @@ function AppShell() {
                 <ActivityIndicator color={palette.accent} size="small" />
               </View>
             ) : (
+              <ScrollView
+                bounces={false}
+                alwaysBounceVertical={false}
+                showsVerticalScrollIndicator={false}
+                style={styles.boardScroll}
+              >
               <TodoBoard
                 todos={filteredTodos}
                 deleteMode={deleteMode}
@@ -2905,6 +2920,7 @@ function AppShell() {
                     : null
                 }
               />
+              </ScrollView>
             )}
             </View>
           </Animated.View>
@@ -3147,6 +3163,28 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xxxl + 84,
+  },
+  // Fixed top-bar wrapper (outside the locked outer scroll): same
+  // horizontal inset the old scroll content gave the header row.
+  headerWrap: {
+    alignSelf: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  // Schedule day section + its events scroll region, and the Tasks
+  // board scroll region: bounded flex heights so ONLY these inner
+  // lists can scroll (and only when their content overflows);
+  // the containers themselves never move up/down.
+  daySection: {
+    flex: 1,
+    minHeight: 0,
+  },
+  dayScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  boardScroll: {
+    flex: 1,
+    minHeight: 0,
   },
 
   /* top bar */
@@ -3460,6 +3498,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     // No grab cursor over the pages: the hand only shows when
     // hovering an actual drag handle (Tasks row hamburgers).
+  },
+  // The carousel column fills the (fixed) viewport height below
+  // the top bar, so pages are height-bounded and only inner
+  // regions (day events / board) ever scroll.
+  carouselFlex: {
+    flex: 1,
   },
   carouselRow: {
     flexDirection: 'row',
