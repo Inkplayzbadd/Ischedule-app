@@ -709,7 +709,7 @@ function createStyles(palette) {
   },
   bigTime: {
     fontSize: 56,
-    fontWeight: '500',
+    fontWeight: '400',
     color: '#8E8E93',
   },
   bigTimeOn: {
@@ -717,7 +717,7 @@ function createStyles(palette) {
   },
   period: {
     fontSize: 26,
-    fontWeight: '600',
+    fontWeight: '500',
     color: '#8E8E93',
     marginLeft: 5,
   },
