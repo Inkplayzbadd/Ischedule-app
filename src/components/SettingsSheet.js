@@ -42,10 +42,11 @@ function SettingsSwitch({ value }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
-  // The knob is a plain layout view positioned by marginLeft (fed
-  // from the same animation that colours the track). Animated
-  // transform children were not painting on iOS, leaving the
-  // switches as knob-less green pills in both themes.
+  // The knob is a plain ABSOLUTE view positioned by `left`, kept
+  // as a sibling OUTSIDE the animated track fill. Every previous
+  // arrangement (transform child, layout-flow child, marginLeft
+  // child of the Animated.View track) was not painting on iOS,
+  // leaving knob-less green pills in both themes.
   const [knobX, setKnobX] = useState(value ? 20 : 0);
   useEffect(() => {
     const id = anim.addListener(({ value: v }) => setKnobX(v * 20));
@@ -60,19 +61,20 @@ function SettingsSwitch({ value }) {
     }).start();
   }, [value, anim]);
   return (
-    <Animated.View
-      style={[
-        styles.switchTrack,
-        {
-          backgroundColor: anim.interpolate({
-            inputRange: [0, 1],
-            outputRange: ['rgba(120, 120, 128, 0.32)', '#34C759'],
-          }),
-        },
-      ]}
-    >
-      <View style={[styles.switchKnob, { marginLeft: knobX }]} />
-    </Animated.View>
+    <View style={styles.switchTrackWrap}>
+      <Animated.View
+        style={[
+          styles.switchTrackFill,
+          {
+            backgroundColor: anim.interpolate({
+              inputRange: [0, 1],
+              outputRange: ['rgba(120, 120, 128, 0.32)', '#34C759'],
+            }),
+          },
+        ]}
+      />
+      <View style={[styles.switchKnob, { left: 2 + knobX }]} />
+    </View>
   );
 }
 
@@ -167,10 +169,12 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
         <Text style={styles.selectorValue} numberOfLines={1}>
           {current.label}
         </Text>
-        <View style={styles.selectorChevron}>
-          <View style={[styles.selectorChevronBar, styles.selectorChevronLeft]} />
-          <View style={[styles.selectorChevronBar, styles.selectorChevronRight]} />
-        </View>
+        <Ionicons
+          name={open ? 'chevron-up' : 'chevron-down'}
+          size={18}
+          color={palette.textFaint}
+          style={styles.selectorChevronIcon}
+        />
       </Pressable>
       <AnchoredPopover
         open={open}
@@ -418,10 +422,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
               pressed && styles.closeButtonPressed,
             ]}
           >
-            <View style={styles.closeIcon}>
-              <View style={[styles.closeBar, styles.closeBarDown]} />
-              <View style={[styles.closeBar, styles.closeBarUp]} />
-            </View>
+            <Ionicons name="close" size={22} color={palette.textDim} />
           </Pressable>
         </View>
 
@@ -537,25 +538,6 @@ function createStyles(palette) {
   closeButtonPressed: {
     backgroundColor: palette.surface2,
   },
-  closeIcon: {
-    width: 22,
-    height: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeBar: {
-    width: 20,
-    height: 2.4,
-    borderRadius: 1.2,
-    backgroundColor: palette.textDim,
-  },
-  closeBarDown: {
-    transform: [{ rotate: '45deg' }],
-  },
-  closeBarUp: {
-    marginTop: -2.4,
-    transform: [{ rotate: '-45deg' }],
-  },
   label: {
     fontSize: 11,
     fontWeight: '700',
@@ -648,49 +630,37 @@ function createStyles(palette) {
     fontSize: 15,
     color: palette.textFaint,
   },
-  selectorChevron: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+  selectorChevronIcon: {
     width: 20,
-    height: 18,
-  },
-  selectorChevronBar: {
-    width: 10,
-    height: 2.2,
-    borderRadius: 1.1,
-    backgroundColor: palette.textFaint,
-  },
-  selectorChevronLeft: {
-    transform: [{ rotate: '45deg' }],
-    marginRight: -5,
-  },
-  selectorChevronRight: {
-    transform: [{ rotate: '-45deg' }],
+    textAlign: 'center',
   },
   rowSeparator: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: 'rgba(255, 255, 255, 0.09)',
     marginLeft: 50,
   },
-  switchTrack: {
+  switchTrackWrap: {
     width: 51,
     height: 31,
     borderRadius: 15.5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 2,
+  },
+  switchTrackFill: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 15.5,
   },
   switchKnob: {
+    position: 'absolute',
+    top: 2,
     width: 27,
     height: 27,
     borderRadius: 13.5,
     backgroundColor: '#FFFFFF',
-    shadowColor: '#000000',
-    shadowOpacity: 0.18,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
+    borderWidth: 0.5,
+    borderColor: 'rgba(0, 0, 0, 0.06)',
   },
   });
 }
