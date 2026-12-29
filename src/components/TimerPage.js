@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
+  Modal,
   PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -49,6 +51,10 @@ const SUBTABS = [
 const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
 
 const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
+const ALARM_SOUNDS = ['Unfold', 'Radar', 'Alerts', 'Timeless', 'iPhone Round N Round'];
+const SNOOZE_OPTIONS = [5, 9, 10, 14, 15, 20, 30];
+const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WEEKDAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 const INITIAL_ALARMS = [
   { id: 1, hour: 5, minute: 35, period: 'AM', label: 'Alarm', on: false, notifId: null },
@@ -62,6 +68,7 @@ const INITIAL_ALARMS = [
 
 const RED = '#FF453A';
 const GREEN = '#30D158';
+const ORANGE = '#FF9F0A';
 
 // Foreground presentation: banner + sound when the app is open.
 // (Guarded: the web stub may not support a handler.)
@@ -90,31 +97,82 @@ const WEEKDAY_BY_LABEL = {
   Saturday: 7,
 };
 
-function triggerForAlarm(alarm) {
+// Repeat days (index 0 = Sunday .. 6 = Saturday). Legacy alarms
+// encoded a single weekly repeat in their label text
+// ("... • Every Monday"); newer alarms carry repeatDays directly.
+function derivedRepeatFromLabel(label) {
+  const text = String(label || '');
+  const days = [false, false, false, false, false, false, false];
+  if (/Every day/i.test(text)) return days.fill(true);
+  const every = /Every (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)/i.exec(text);
+  if (every) {
+    const idx = WEEKDAY_FULL.findIndex((d) => d.toLowerCase() === every[1].toLowerCase());
+    if (idx >= 0) days[idx] = true;
+    return days;
+  }
+  if (/Weekdays/i.test(text)) [1, 2, 3, 4, 5].forEach((i) => { days[i] = true; });
+  else if (/Weekends/i.test(text)) { days[0] = true; days[6] = true; }
+  return days;
+}
+
+function baseLabelFromLabel(label) {
+  const text = String(label || '').trim();
+  if (/^Every (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)$/i.test(text)) return '';
+  return text
+    .replace(/\s*•\s*(Every day|Weekdays|Weekends|Every (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday))\s*$/i, '')
+    .trim();
+}
+
+function repeatSummary(days) {
+  if (!Array.isArray(days) || !days.some(Boolean)) return 'Never';
+  if (days.every(Boolean)) return 'Every day';
+  const isWeekdays = days[1] && days[2] && days[3] && days[4] && days[5] && !days[0] && !days[6];
+  if (isWeekdays) return 'Weekdays';
+  if (days[0] && days[6] && days.filter(Boolean).length === 2) return 'Weekends';
+  const selected = days.map((d, i) => (d ? WEEKDAY_FULL[i] : null)).filter(Boolean);
+  return selected.length === 1
+    ? `Every ${selected[0]}`
+    : selected.map((n) => n.slice(0, 3)).join(', ');
+}
+
+function buildAlarmLabel(baseLabel, days) {
+  const base = String(baseLabel || '').trim() || 'Alarm';
+  if (!Array.isArray(days) || !days.some(Boolean)) return base;
+  if (days.every(Boolean)) return `${base} • Every day`;
+  const isWeekdays = days[1] && days[2] && days[3] && days[4] && days[5] && !days[0] && !days[6];
+  if (isWeekdays) return `${base} • Weekdays`;
+  if (days[0] && days[6] && days.filter(Boolean).length === 2) return `${base} • Weekends`;
+  const selected = days.map((d, i) => (d ? WEEKDAY_FULL[i] : null)).filter(Boolean);
+  return selected.length === 1
+    ? `${base} • Every ${selected[0]}`
+    : `${base} • ${selected.map((n) => n.slice(0, 3)).join(', ')}`;
+}
+
+function alarmTriggerSpecs(alarm) {
   const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
-  const match = /Every (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)/.exec(
-    alarm.label || '',
-  );
-  if (match) {
-    return {
-      type: 'weekly',
-      weekday: WEEKDAY_BY_LABEL[match[1]],
-      hour: hour24,
-      minute: alarm.minute,
-      channelId: 'alarms',
-    };
+  const days = Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+    ? alarm.repeatDays
+    : derivedRepeatFromLabel(alarm.label);
+  if (days.some(Boolean)) {
+    return days
+      .map((selected, index) =>
+        selected
+          ? { type: 'weekly', weekday: index + 1, hour: hour24, minute: alarm.minute, channelId: 'alarms' }
+          : null,
+      )
+      .filter(Boolean);
   }
   const next = new Date();
   next.setHours(hour24, alarm.minute, 0, 0);
   if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
-  return { type: 'date', date: next, channelId: 'alarms' };
+  return [{ type: 'date', date: next, channelId: 'alarms' }];
 }
 
 async function scheduleAlarm(alarm) {
   try {
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync();
-    if (!status.granted) return null;
+    if (!status.granted) return [];
     try {
       await Notifications.setNotificationChannelAsync('alarms', {
         name: 'Alarms',
@@ -126,26 +184,33 @@ async function scheduleAlarm(alarm) {
     } catch (e) {
       // Android-only; harmless on iOS.
     }
-    return await Notifications.scheduleNotificationAsync({
-      content: {
-        title: alarm.label || 'Alarm',
-        body: `${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period} alarm`,
-        sound: true,
-        data: { alarmId: alarm.id },
-      },
-      trigger: triggerForAlarm(alarm),
-    });
+    const ids = [];
+    for (const trigger of alarmTriggerSpecs(alarm)) {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: alarm.label || 'Alarm',
+          body: `${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period} alarm`,
+          sound: true,
+          data: { alarmId: alarm.id },
+        },
+        trigger,
+      });
+      if (id) ids.push(id);
+    }
+    return ids;
   } catch (e) {
-    return null;
+    return [];
   }
 }
 
 async function cancelAlarm(alarm) {
-  if (!alarm.notifId) return;
-  try {
-    await Notifications.cancelScheduledNotificationAsync(alarm.notifId);
-  } catch (e) {
-    // Already fired or gone; nothing to cancel.
+  const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
+  for (const id of [...new Set(ids)]) {
+    try {
+      await Notifications.cancelScheduledNotificationAsync(id);
+    } catch (e) {
+      // Already fired or gone; nothing to cancel.
+    }
   }
 }
 
@@ -342,7 +407,7 @@ const wheelStyles = StyleSheet.create({
 // forever. Dragging throws with momentum and springs to the
 // nearest whole item; tapping an off-centre item scrolls it to
 // the centre. The unit label stays fixed next to the number.
-function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange }) {
+function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null }) {
   const offset = useRef(new Animated.Value(value)).current;
   const offsetValueRef = useRef(value);
   const lastReportedRef = useRef(value);
@@ -576,7 +641,9 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
             ]}
           >
             <View style={wheelStyles.numberSlot}>
-              <Animated.Text style={[wheelStyles.text, { color, opacity }]}>{mod(k)}</Animated.Text>
+              <Animated.Text style={[wheelStyles.text, { color, opacity }]}>
+                {labels ? labels[mod(k)] : pad ? String(mod(k) + labelOffset).padStart(2, '0') : mod(k) + labelOffset}
+              </Animated.Text>
             </View>
             <View style={{ width: WHEEL_UNIT_GAP + unitBoxW }} />
           </Animated.View>
@@ -691,15 +758,28 @@ export default function TimerPage() {
         if (!cancelled && raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const restored = parsed.map((a) => ({ ...a, notifId: a.notifId ?? null }));
+            const restored = parsed.map((a) => ({
+              ...a,
+              notifId: a.notifId ?? null,
+              notifIds: Array.isArray(a.notifIds) ? a.notifIds : [],
+              repeatDays:
+                Array.isArray(a.repeatDays) && a.repeatDays.length === 7
+                  ? a.repeatDays
+                  : derivedRepeatFromLabel(a.label),
+              soundIdx: typeof a.soundIdx === 'number' ? a.soundIdx : 0,
+              snoozeOn: a.snoozeOn !== false,
+              snoozeMinutes: typeof a.snoozeMinutes === 'number' ? a.snoozeMinutes : 14,
+            }));
             setAlarms(restored);
             for (const alarm of restored) {
               if (!alarm.on) continue;
               await cancelAlarm(alarm);
-              const notifId = await scheduleAlarm(alarm);
-              if (notifId && !cancelled) {
+              const notifIds = await scheduleAlarm(alarm);
+              if (notifIds.length > 0 && !cancelled) {
                 setAlarms((prev) =>
-                  prev.map((a) => (a.id === alarm.id ? { ...a, notifId } : a)),
+                  prev.map((a) =>
+                    a.id === alarm.id ? { ...a, notifIds, notifId: notifIds[0] || null } : a,
+                  ),
                 );
               }
             }
@@ -724,14 +804,16 @@ export default function TimerPage() {
     if (alarm.on) {
       await cancelAlarm(alarm);
       setAlarms((prev) =>
-        prev.map((a) => (a.id === alarm.id ? { ...a, on: false, notifId: null } : a)),
+        prev.map((a) => (a.id === alarm.id ? { ...a, on: false, notifId: null, notifIds: [] } : a)),
       );
       return;
     }
     // Schedule first so the state we persist carries the id.
-    const notifId = await scheduleAlarm(alarm);
+    const notifIds = await scheduleAlarm(alarm);
     setAlarms((prev) =>
-      prev.map((a) => (a.id === alarm.id ? { ...a, on: true, notifId } : a)),
+      prev.map((a) =>
+        a.id === alarm.id ? { ...a, on: true, notifIds, notifId: notifIds[0] || null } : a,
+      ),
     );
   };
 
@@ -1113,6 +1195,360 @@ export default function TimerPage() {
     );
   };
 
+  // ---- Add/Edit Alarm sheet (slide-up modal) ----
+  const [alarmEditor, setAlarmEditor] = useState(null);
+  const [alarmWheelActive, setAlarmWheelActive] = useState(false);
+  const alarmSheetY = useRef(new Animated.Value(1000)).current;
+  const alarmBackdropAnim = useRef(new Animated.Value(0)).current;
+  const alarmClosingRef = useRef(false);
+  const alarmOpenRef = useRef(false);
+  const alarmEditorRef = useRef(null);
+  useEffect(() => {
+    alarmEditorRef.current = alarmEditor;
+  }, [alarmEditor]);
+
+  const openAddAlarm = useCallback(() => {
+    alarmClosingRef.current = false;
+    setAlarmEditor({
+      mode: 'add',
+      alarmId: null,
+      hour: 7,
+      minute: 0,
+      period: 'AM',
+      repeatDays: [false, false, false, false, false, false, false],
+      label: 'Alarm',
+      soundIdx: 0,
+      snoozeOn: true,
+      snoozeMinutes: 14,
+    });
+  }, []);
+
+  const openEditAlarm = useCallback((alarm) => {
+    alarmClosingRef.current = false;
+    setAlarmEditor({
+      mode: 'edit',
+      alarmId: alarm.id,
+      hour: alarm.hour,
+      minute: alarm.minute,
+      period: alarm.period,
+      repeatDays:
+        Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+          ? alarm.repeatDays
+          : derivedRepeatFromLabel(alarm.label),
+      label: baseLabelFromLabel(alarm.label) || 'Alarm',
+      soundIdx: typeof alarm.soundIdx === 'number' ? alarm.soundIdx : 0,
+      snoozeOn: alarm.snoozeOn !== false,
+      snoozeMinutes: typeof alarm.snoozeMinutes === 'number' ? alarm.snoozeMinutes : 14,
+    });
+  }, []);
+
+  // Entrance runs only on the null -> open transition (draft updates
+  // from the wheels must not replay it).
+  useEffect(() => {
+    const isOpen = alarmEditor !== null;
+    if (isOpen && !alarmOpenRef.current) {
+      alarmSheetY.setValue(1000);
+      alarmBackdropAnim.setValue(0);
+      Animated.spring(alarmSheetY, {
+        toValue: 0,
+        stiffness: 170,
+        damping: 26,
+        mass: 0.9,
+        useNativeDriver: true,
+      }).start();
+      Animated.timing(alarmBackdropAnim, {
+        toValue: 1,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    }
+    alarmOpenRef.current = isOpen;
+  }, [alarmEditor, alarmSheetY, alarmBackdropAnim]);
+
+  const closeAlarmEditor = useCallback(() => {
+    if (alarmClosingRef.current) return;
+    alarmClosingRef.current = true;
+    Animated.spring(alarmSheetY, {
+      toValue: 1000,
+      stiffness: 190,
+      damping: 28,
+      mass: 0.9,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        setAlarmEditor(null);
+        alarmOpenRef.current = false;
+      } else {
+        alarmClosingRef.current = false;
+      }
+    });
+    Animated.timing(alarmBackdropAnim, {
+      toValue: 0,
+      duration: 180,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [alarmSheetY, alarmBackdropAnim]);
+
+  // Swipe-down on the header dismisses (spring back if short).
+  const alarmHeaderPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gestureState) =>
+          Math.abs(gestureState.dy) > 8 && Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
+        onPanResponderGrant: () => {
+          alarmSheetY.stopAnimation();
+        },
+        onPanResponderMove: (_event, gestureState) => {
+          alarmSheetY.setValue(Math.max(0, gestureState.dy));
+        },
+        onPanResponderRelease: (_event, gestureState) => {
+          if (gestureState.dy > 90) {
+            closeAlarmEditor();
+          } else {
+            Animated.spring(alarmSheetY, {
+              toValue: 0,
+              stiffness: 200,
+              damping: 26,
+              mass: 0.8,
+              useNativeDriver: true,
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(alarmSheetY, {
+            toValue: 0,
+            stiffness: 200,
+            damping: 26,
+            mass: 0.8,
+            useNativeDriver: true,
+          }).start();
+        },
+      }),
+    [alarmSheetY, closeAlarmEditor],
+  );
+
+  const updateAlarmDraft = useCallback((patch) => {
+    setAlarmEditor((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
+
+  const saveAlarmEditor = async () => {
+    const draft = alarmEditorRef.current;
+    if (!draft) return;
+    const label = buildAlarmLabel(draft.label, draft.repeatDays);
+    if (draft.mode === 'add') {
+      setAlarms((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          hour: draft.hour,
+          minute: draft.minute,
+          period: draft.period,
+          label,
+          on: false,
+          notifId: null,
+          notifIds: [],
+          repeatDays: draft.repeatDays,
+          soundIdx: draft.soundIdx,
+          snoozeOn: draft.snoozeOn,
+          snoozeMinutes: draft.snoozeMinutes,
+        },
+      ]);
+      closeAlarmEditor();
+      return;
+    }
+    const existing = alarms.find((a) => a.id === draft.alarmId);
+    if (!existing) {
+      closeAlarmEditor();
+      return;
+    }
+    let updated = {
+      ...existing,
+      hour: draft.hour,
+      minute: draft.minute,
+      period: draft.period,
+      label,
+      repeatDays: draft.repeatDays,
+      soundIdx: draft.soundIdx,
+      snoozeOn: draft.snoozeOn,
+      snoozeMinutes: draft.snoozeMinutes,
+    };
+    if (existing.on) {
+      await cancelAlarm(existing);
+      const notifIds = await scheduleAlarm(updated);
+      updated = { ...updated, notifIds, notifId: notifIds[0] || null };
+    }
+    setAlarms((prev) => prev.map((a) => (a.id === draft.alarmId ? updated : a)));
+    closeAlarmEditor();
+  };
+
+  const deleteAlarmFromSheet = async () => {
+    const draft = alarmEditorRef.current;
+    if (!draft || draft.mode !== 'edit') return;
+    const existing = alarms.find((a) => a.id === draft.alarmId);
+    if (existing?.on) await cancelAlarm(existing);
+    setAlarms((prev) => prev.filter((a) => a.id !== draft.alarmId));
+    closeAlarmEditor();
+  };
+
+  const renderAlarmEditorSheet = () => {
+    const draft = alarmEditor;
+    if (!draft) return null;
+    const isEdit = draft.mode === 'edit';
+    return (
+      <Modal visible transparent animationType="none" onRequestClose={closeAlarmEditor} statusBarTranslucent>
+        <View style={styles.alarmEditorRoot}>
+          <Animated.View style={[styles.alarmEditorBackdrop, { opacity: alarmBackdropAnim }]}>
+            <Pressable
+              style={{ flex: 1 }}
+              onPress={closeAlarmEditor}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss alarm editor"
+            />
+          </Animated.View>
+          <Animated.View
+            style={[styles.alarmEditorSheet, { transform: [{ translateY: alarmSheetY }] }]}
+          >
+            <View style={styles.alarmEditorHeader} {...alarmHeaderPanResponder.panHandlers}>
+              <Pressable
+                onPress={closeAlarmEditor}
+                accessibilityRole="button"
+                accessibilityLabel="Close alarm editor"
+                style={styles.alarmEditorIconBtn}
+              >
+                <Ionicons name="close" size={20} color="#FFFFFF" />
+              </Pressable>
+              <Text style={styles.alarmEditorTitle}>{isEdit ? 'Edit Alarm' : 'Add Alarm'}</Text>
+              <Pressable
+                onPress={saveAlarmEditor}
+                accessibilityRole="button"
+                accessibilityLabel="Save alarm"
+                style={styles.alarmEditorSaveBtn}
+              >
+                <Ionicons name="checkmark" size={22} color="#FFFFFF" />
+              </Pressable>
+            </View>
+            <ScrollView
+              style={styles.alarmEditorScroll}
+              contentContainerStyle={[styles.alarmEditorContent, { paddingBottom: insets.bottom + 24 }]}
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+              scrollEnabled={!alarmWheelActive}
+            >
+              <View style={styles.alarmWheelWrap}>
+                <View style={styles.alarmWheelPill} pointerEvents="none" />
+                <View style={styles.wheelRow}>
+                  <WheelColumn count={12} value={draft.hour - 1} labelOffset={1} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ hour: v + 1 })} />
+                  <WheelColumn count={60} value={draft.minute} pad unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ minute: v })} />
+                  <WheelColumn count={2} value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
+                </View>
+                <LinearGradient colors={['#000000', 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
+                <LinearGradient colors={['transparent', '#000000']} style={styles.wheelFadeBottom} pointerEvents="none" />
+              </View>
+              <View style={styles.alarmCard}>
+                <View style={styles.alarmCardHeaderRow}>
+                  <Text style={styles.alarmCardLabel}>Repeat</Text>
+                  <Text style={styles.alarmCardValue}>{repeatSummary(draft.repeatDays)}</Text>
+                </View>
+                <View style={styles.alarmDivider} />
+                <View style={styles.alarmDayRow}>
+                  {WEEKDAY_LETTERS.map((letter, index) => {
+                    const selected = draft.repeatDays[index];
+                    return (
+                      <Pressable
+                        key={index}
+                        onPress={() =>
+                          updateAlarmDraft({
+                            repeatDays: draft.repeatDays.map((d, i) => (i === index ? !d : d)),
+                          })
+                        }
+                        accessibilityRole="button"
+                        accessibilityLabel={`Repeat ${WEEKDAY_FULL[index]}`}
+                        accessibilityState={{ selected }}
+                        style={[styles.alarmDayToggle, selected ? styles.alarmDayToggleSelected : null]}
+                      >
+                        <Text style={styles.alarmDayText}>{letter}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.alarmCard}>
+                <View style={styles.alarmSettingRow}>
+                  <Text style={styles.alarmCardLabel}>Label</Text>
+                  <TextInput
+                    value={draft.label}
+                    onChangeText={(text) => updateAlarmDraft({ label: text })}
+                    style={styles.alarmLabelInput}
+                    placeholder="Alarm"
+                    placeholderTextColor="#8E8E93"
+                    returnKeyType="done"
+                    maxLength={40}
+                  />
+                </View>
+                <View style={styles.alarmDivider} />
+                <Pressable
+                  onPress={() => updateAlarmDraft({ soundIdx: (draft.soundIdx + 1) % ALARM_SOUNDS.length })}
+                  accessibilityRole="button"
+                  accessibilityLabel="Alarm sound"
+                  style={styles.alarmSettingRow}
+                >
+                  <Text style={styles.alarmCardLabel}>Sound</Text>
+                  <View style={styles.alarmSoundValue}>
+                    <Text style={styles.alarmCardValue} numberOfLines={1}>
+                      {ALARM_SOUNDS[draft.soundIdx] || ALARM_SOUNDS[0]}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={18} color="#8E8E93" />
+                  </View>
+                </Pressable>
+                <View style={styles.alarmDivider} />
+                <View style={styles.alarmSettingRow}>
+                  <Text style={styles.alarmCardLabel}>Snooze</Text>
+                  <Switch
+                    value={draft.snoozeOn}
+                    onValueChange={(v) => updateAlarmDraft({ snoozeOn: v })}
+                    trackColor={{ false: '#3A3A3C', true: '#30D158' }}
+                    thumbColor="#FFFFFF"
+                    ios_backgroundColor="#3A3A3C"
+                  />
+                </View>
+                <View style={styles.alarmDivider} />
+                <Pressable
+                  onPress={() => {
+                    if (!draft.snoozeOn) return;
+                    const idx = SNOOZE_OPTIONS.indexOf(draft.snoozeMinutes);
+                    updateAlarmDraft({
+                      snoozeMinutes: SNOOZE_OPTIONS[(idx + 1) % SNOOZE_OPTIONS.length] || SNOOZE_OPTIONS[0],
+                    });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Snooze duration"
+                  style={styles.alarmSettingRow}
+                >
+                  <Text style={styles.alarmCardLabel}>Snooze Duration</Text>
+                  <Text style={[styles.alarmSnoozeValue, !draft.snoozeOn ? styles.alarmSnoozeValueDim : null]}>
+                    {draft.snoozeMinutes} min
+                  </Text>
+                </Pressable>
+              </View>
+              {isEdit ? (
+                <Pressable
+                  onPress={deleteAlarmFromSheet}
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete alarm"
+                  style={styles.alarmDeleteBtn}
+                >
+                  <Text style={styles.alarmDeleteText}>Delete Alarm</Text>
+                </Pressable>
+              ) : null}
+            </ScrollView>
+          </Animated.View>
+        </View>
+      </Modal>
+    );
+  };
+
   const renderAlarms = () => (
     <View>
       {alarms.map((alarm, index) => (
@@ -1125,7 +1561,15 @@ export default function TimerPage() {
           onHide={hideSwipeDelete}
         >
           {editing ? renderDeleteButton(() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)), `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : null}
-          <View style={styles.rowMain}>
+          <Pressable
+            style={styles.rowMain}
+            onPress={() => {
+              if (swipeDeleteId === `alarm-${alarm.id}`) hideSwipeDelete(`alarm-${alarm.id}`);
+              else openEditAlarm(alarm);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
+          >
             <View style={styles.timeRow}>
               <Text style={[styles.bigTime, alarm.on && styles.bigTimeOn]}>
                 {alarm.hour}:{String(alarm.minute).padStart(2, '0')}
@@ -1133,7 +1577,7 @@ export default function TimerPage() {
               <Text style={[styles.period, alarm.on && styles.bigTimeOn]}>{alarm.period}</Text>
             </View>
             <Text style={styles.rowLabel} numberOfLines={1}>{alarm.label}</Text>
-          </View>
+          </Pressable>
           {swipeDeleteId === `alarm-${alarm.id}` ? (
             <Pressable
               onPress={() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id))}
@@ -1223,7 +1667,7 @@ export default function TimerPage() {
       </ScrollView>
 
       <Pressable
-        onPress={() => {}}
+        onPress={openAddAlarm}
         accessibilityRole="button"
         accessibilityLabel="Add"
         style={[styles.addTimerButton, { bottom: insets.bottom + 88 }]}
@@ -1270,6 +1714,7 @@ export default function TimerPage() {
           );
         })}
       </View>
+      {renderAlarmEditorSheet()}
     </View>
   );
 }
@@ -1663,6 +2108,166 @@ function createStyles(palette) {
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
+  },
+  // Add/Edit Alarm slide-up sheet (dark, iOS Clock style).
+  alarmEditorRoot: {
+    flex: 1,
+  },
+  alarmEditorBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  alarmEditorSheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    maxHeight: '92%',
+    backgroundColor: '#000000',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: 'hidden',
+  },
+  alarmEditorHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#1C1C1E',
+  },
+  alarmEditorIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#2C2C2E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alarmEditorTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  alarmEditorSaveBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FF9F0A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alarmEditorScroll: {
+    flexShrink: 1,
+  },
+  alarmEditorContent: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+  },
+  alarmWheelWrap: {
+    position: 'relative',
+    marginTop: 2,
+    marginBottom: 14,
+  },
+  alarmWheelPill: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    top: 92,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#2C2C2E',
+  },
+  alarmCard: {
+    backgroundColor: '#1C1C1E',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    marginBottom: 16,
+  },
+  alarmCardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 50,
+  },
+  alarmCardLabel: {
+    fontSize: 16,
+    color: '#FFFFFF',
+  },
+  alarmCardValue: {
+    fontSize: 16,
+    color: '#8E8E93',
+  },
+  alarmDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  alarmDayRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+  },
+  alarmDayToggle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#2C2C2E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alarmDayToggleSelected: {
+    backgroundColor: '#FF9F0A',
+  },
+  alarmDayText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  alarmSettingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 52,
+  },
+  alarmLabelInput: {
+    flex: 1,
+    marginLeft: 16,
+    textAlign: 'right',
+    fontSize: 16,
+    color: '#8E8E93',
+    paddingVertical: 10,
+  },
+  alarmSoundValue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    marginLeft: 16,
+  },
+  alarmSnoozeValue: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FF9F0A',
+  },
+  alarmSnoozeValueDim: {
+    color: '#6E6E73',
+  },
+  alarmDeleteBtn: {
+    backgroundColor: '#1C1C1E',
+    borderRadius: 16,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  alarmDeleteText: {
+    fontSize: 17,
+    color: '#FF453A',
   },
   });
 }
