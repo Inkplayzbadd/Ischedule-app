@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { EVENT_COLORS, colorFor, palette, spacing } from '../theme';
+import { GlossSheenFill } from './AccentGlossFill';
 import HsvColorPicker from './HsvColorPicker';
 import useRecentColors from '../hooks/useRecentColors';
 
@@ -53,6 +54,7 @@ export default function ColorPicker({ value, onChange }) {
                 pressed && styles.swatchPressed,
               ]}
             >
+              <GlossSheenFill />
               {selected ? <Ionicons name="checkmark" size={17} color="#0B0D12" /> : null}
             </Pressable>
           );
@@ -79,6 +81,7 @@ export default function ColorPicker({ value, onChange }) {
                     pressed && styles.swatchPressed,
                   ]}
                 >
+                  <GlossSheenFill />
                   {selected ? (
                     <Ionicons name="checkmark" size={17} color="#0B0D12" />
                   ) : null}
@@ -109,6 +112,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -23,7 +23,7 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_EVENT_COLOR, palette, radius, spacing } from '../theme';
-import AccentGlossFill from './AccentGlossFill';
+import AccentGlossFill, { GlossSheenFill } from './AccentGlossFill';
 import {
   formatMinutes,
   formatTimeRange,
@@ -351,6 +351,7 @@ export default function EventEditor({
                   pressed && styles.iconButtonPressed,
                 ]}
               >
+                <GlossSheenFill />
                 <Ionicons name="close" size={25} color={palette.text} />
               </Pressable>
             </View>
