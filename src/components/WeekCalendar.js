@@ -425,17 +425,23 @@ function createStyles(palette) {
     width: 40,
     height: 40,
     borderRadius: 20,
+    backgroundColor: palette.accent,
     shadowColor: palette.accent,
     shadowOpacity: 0.55,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
+  // Solid accent fill under the gloss gradient layers: on iOS
+  // the gradient alone can leave parts of the circle unpainted,
+  // so the circle's own background guarantees a full fill and
+  // the gradient just adds shading on top.
   cellBubble: {
     width: 40,
     height: 40,
     borderRadius: 20,
     overflow: 'hidden',
+    backgroundColor: palette.accent,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.28)',
     alignItems: 'center',
