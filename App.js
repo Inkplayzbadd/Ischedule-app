@@ -2881,7 +2881,15 @@ function AppShell() {
                   width: pageInnerWidth,
                   // Page order follows the starting-screen choice:
                   // Schedule-first (default) or Tasks-first.
-                  order: scheduleFirst ? 0 : 1,
+                  // Explicit left offsets, NOT flex `order`: iOS/
+                  // Fabric does not reliably re-apply order swaps
+                  // after mount, which stranded the faded-out
+                  // page facing the viewer (blank screen) after
+                  // switching the starting screen to Tasks.
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: scheduleFirst ? 0 : pageInnerWidth,
                   // At rest the inactive page is fully invisible and
                   // untouchable (locked on the active page). During
                   // the swish both pages show so the slide reads as
@@ -3061,7 +3069,10 @@ function AppShell() {
                 styles.carouselPage,
                 {
                   width: pageInnerWidth,
-                  order: scheduleFirst ? 1 : 0,
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: scheduleFirst ? pageInnerWidth : 0,
                   opacity: swishing || activeView === 'todos' ? 1 : 0,
                 },
               ]}

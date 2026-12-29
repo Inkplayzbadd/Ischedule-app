@@ -258,10 +258,10 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
  * back into that spot on close. Dragging the header down also dismisses.
  * Lets the user choose which screen opens first: Schedule or Tasks.
  * The choice also picks the page order: Tasks-first puts the Tasks
- * page on the left of the carousel (Schedule on the right). Picking
- * a different option only stages it - a dark-blue "Apply changes"
- * label appears beside the selector, and pressing it commits the
- * choice (persisted + layout swapped immediately) and closes.
+ * page on the left of the carousel (Schedule on the right). The
+ * Starting screen selector is laid out exactly like the Number of
+ * columns selector below it and commits immediately on selection
+ * (persisted + layout swapped + chosen page shown on close).
  *
  * Above it sits the behaviour card (checked items below, add items
  * to the top, board columns, text size, delete confirmations, Dark
@@ -280,30 +280,10 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [rendered, setRendered] = useState(false);
-  const [startingOpen, setStartingOpen] = useState(false);
-  const [startingAnchor, setStartingAnchor] = useState(null);
-  // Staged starting-screen choice: picking an option in the popover
-  // only moves this; it commits (and persists) on "Apply changes".
-  const [pendingView, setPendingView] = useState(startView);
-  const startingTriggerRef = useRef(null);
-  // Cached trigger rect (kept fresh on layout once the morph lands)
-  // so the Starting screen popover opens on the press itself
-  // instead of waiting for a measureInWindow round-trip, which
-  // reads as input delay on iOS.
-  const startingAnchorRef = useRef(null);
-  const morphDoneRef = useRef(false);
-  const chevronAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    animateExpand(chevronAnim, startingOpen ? 1 : 0).start();
-  }, [startingOpen, chevronAnim]);
 
   useEffect(() => {
     if (!visible) return;
     closingRef.current = false;
-    morphDoneRef.current = false;
-    // Fresh staging each time the sheet opens: any unapplied pick
-    // from last time is discarded.
-    setPendingView(startView);
     setRendered(true);
     progress.setValue(0);
     dragY.setValue(0);
@@ -312,17 +292,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     animateExpand(progress, 1, {
       spring: EXPAND_LAYOUT_SPRING,
       useNativeDriver: false,
-    }).start(({ finished }) => {
-      if (!finished) return;
-      morphDoneRef.current = true;
-      // The trigger has landed in its resting spot — cache its
-      // window rect now so the next tap opens instantly.
-      startingTriggerRef.current?.measureInWindow?.((px, py, w, h) => {
-        if (w > 0 && h > 0) {
-          startingAnchorRef.current = { x: px, y: py, width: w, height: h };
-        }
-      });
-    });
+    }).start();
   }, [visible, progress]);
 
   const handleClose = useCallback(() => {
@@ -342,41 +312,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     });
   }, [progress]);
   const closePress = useInstantPress(handleClose);
-
-  const hasPendingChange = pendingView !== startView;
-  const handleApplyChanges = () => {
-    if (pendingView === startView) return;
-    // Commit now: App persists the choice, swaps the carousel
-    // layout immediately (Tasks left / Schedule right, or back)
-    // and lands on the chosen page as this sheet closes.
-    onSelect(pendingView);
-    handleClose();
-  };
-  const applyPress = useInstantPress(handleApplyChanges);
-
-  const toggleStarting = () => {
-    if (startingOpen) {
-      setStartingOpen(false);
-      return;
-    }
-    // Open on the press itself from the layout-cached rect, then
-    // refine it when measureInWindow answers — waiting only on the
-    // measurement left this container feeling delayed on iOS.
-    if (startingAnchorRef.current) {
-      setStartingAnchor(startingAnchorRef.current);
-    }
-    setStartingOpen(true);
-    startingTriggerRef.current?.measureInWindow?.((px, py, w, h) => {
-      if (w > 0 && h > 0) {
-        const rect = { x: px, y: py, width: w, height: h };
-        startingAnchorRef.current = rect;
-        setStartingAnchor(rect);
-      }
-    });
-  };
-  // The Starting screen container is a dedicated selector button:
-  // fire on press-in like the other icon buttons, no release wait.
-  const startingPress = useInstantPress(toggleStarting);
 
   const dragHandlers = useMemo(
     () =>
@@ -414,7 +349,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     width: 0,
     height: 0,
   };
-  const currentOption = OPTIONS.find((o) => o.key === pendingView) || OPTIONS[0];
   const showCheckedBelow = settings.showCheckedBelow !== false;
   const addItemsToTop = settings.addItemsToTop !== false;
   const confirmDelete = settings.confirmDelete !== false;
@@ -542,128 +476,16 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           </SettingRow>
         </View>
 
-        <Text style={styles.label}>Starting screen</Text>
-        <View style={styles.startingRow}>
-        <View style={styles.optionsCard}>
-          <Pressable
-            ref={startingTriggerRef}
-            {...startingPress}
-            onLayout={() => {
-              if (!morphDoneRef.current) return;
-              startingTriggerRef.current?.measureInWindow?.(
-                (px, py, w, h) => {
-                  if (w > 0 && h > 0) {
-                    startingAnchorRef.current = {
-                      x: px,
-                      y: py,
-                      width: w,
-                      height: h,
-                    };
-                  }
-                },
-              );
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Starting screen: ${currentOption.label}`}
-            accessibilityState={{ expanded: startingOpen }}
-            style={({ pressed }) => [
-              styles.optionRow,
-              pressed && styles.optionRowPressed,
-            ]}
-          >
-            <Ionicons
-              name={currentOption.icon}
-              size={26}
-              color={palette.text}
-            />
-            <Text style={[styles.optionText, styles.optionTextSelected]}>
-              {currentOption.label}
-            </Text>
-            <Animated.View
-              style={{
-                transform: [
-                  {
-                    rotate: chevronAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: ['0deg', '180deg'],
-                    }),
-                  },
-                ],
-              }}
-            >
-              <Ionicons name="chevron-down" size={24} color={palette.textFaint} />
-            </Animated.View>
-          </Pressable>
-        </View>
-        {hasPendingChange ? (
-          <Pressable
-            {...applyPress}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Apply changes"
-          >
-            <Text style={styles.applyChangesText}>Apply changes</Text>
-          </Pressable>
-        ) : null}
+        <View style={styles.settingsCard}>
+          <SelectorRow
+            icon="home-outline"
+            label="Starting screen"
+            options={OPTIONS}
+            value={startView}
+            onSelect={onSelect}
+          />
         </View>
         </ScrollView>
-        <AnchoredPopover
-          open={startingOpen}
-          anchorRect={startingAnchor}
-          onClose={() => setStartingOpen(false)}
-          width={MENU_POPOVER.width}
-          borderRadius={MENU_POPOVER.borderRadius}
-          contentStyle={styles.popContent}
-          solid
-          arrowOffset={16}
-        >
-          {OPTIONS.map((option) => {
-            const selected = pendingView === option.key;
-            return (
-              <Pressable
-                key={option.key}
-                onPress={() => {
-                  // Stage only - "Apply changes" beside the selector
-                  // commits it (and swaps the layout) for real.
-                  setPendingView(option.key);
-                  setStartingOpen(false);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Open on ${option.label}`}
-                accessibilityState={{ selected }}
-                style={({ pressed }) => [
-                  styles.optionRow,
-                  styles.popOptionRow,
-                  pressed && styles.popOptionRowPressed,
-                ]}
-              >
-                <Ionicons
-                  name={option.icon}
-                  size={MENU_POPOVER.iconSize}
-                  color={palette.text}
-                />
-                <Text
-                  style={[
-                    styles.optionText,
-                    styles.optionTextSelected,
-                    styles.popOptionText,
-                  ]}
-                >
-                  {option.label}
-                </Text>
-                <View style={styles.checkSlot}>
-                  {selected ? (
-                    <Ionicons
-                      name="checkmark"
-                      size={MENU_POPOVER.iconSize}
-                      color={palette.accentText}
-                    />
-                  ) : null}
-                </View>
-              </Pressable>
-            );
-          })}
-        </AnchoredPopover>
 
       </Animated.View>
     </Animated.View>
@@ -715,24 +537,6 @@ function createStyles(palette) {
     color: palette.textFaint,
     marginTop: spacing.md,
     marginBottom: spacing.xs,
-  },
-  optionsCard: {
-    alignSelf: 'flex-start',
-    borderRadius: radius.lg,
-    backgroundColor: palette.surface2,
-    overflow: 'hidden',
-  },
-  // Selector container with the (pending only) "Apply changes"
-  // label beside it.
-  startingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  applyChangesText: {
-    color: palette.accent,
-    fontSize: 15,
-    fontWeight: '700',
   },
   optionRow: {
     flexDirection: 'row',
