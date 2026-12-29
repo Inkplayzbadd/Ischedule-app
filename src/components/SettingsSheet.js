@@ -309,7 +309,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           borderRadius={MENU_POPOVER.borderRadius}
           contentStyle={styles.popContent}
           solid
-          arrowOffset={16}
+          arrowOffset={32}
         >
           {OPTIONS.map((option) => {
             const selected = pendingView === option.key;
