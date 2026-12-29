@@ -967,8 +967,12 @@ export default function TimerPage() {
     () =>
       PanResponder.create({
         onStartShouldSetPanResponderCapture: () => {
+          // Claim the touch the moment it lands on the pill so the
+          // page carousel can never steal it, however hard the
+          // swipe: pill drags only ever settle on its own segments.
+          // (Taps still work via the release fallback below.)
           setPageDragLocked(true);
-          return false;
+          return true;
         },
         onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
           Math.abs(gestureState.dx) > 6 &&
@@ -976,6 +980,7 @@ export default function TimerPage() {
         onMoveShouldSetPanResponder: (_event, gestureState) =>
           Math.abs(gestureState.dx) > 6 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
+        onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
           tapStartXRef.current = event?.nativeEvent?.locationX ?? null;
           tapMaxDxRef.current = 0;
