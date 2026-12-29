@@ -251,14 +251,6 @@ export default function WeekCalendar({
               )}
             </View>
           ) : null}
-          {isToday ? (
-            <View
-              style={[
-                styles.todayTriangle,
-                isSelected && styles.todayTriangleSelected,
-              ]}
-            />
-          ) : null}
         </View>
       </Pressable>
     );
@@ -284,15 +276,21 @@ export default function WeekCalendar({
     <View onTouchStartCapture={onTouchStartCapture}>
       <View style={styles.row}>
         {WEEKDAY_SHORT.map((dayName, col) => (
-          <Text
-            key={dayName}
-            style={[
-              styles.weekday,
-              col === todayInMonth && styles.weekdayToday,
-            ]}
-          >
-            {dayName.charAt(0)}
-          </Text>
+          <View key={dayName} style={styles.weekdayCell}>
+            {col === todayInMonth ? (
+              <View style={styles.todayHeaderTriangle} />
+            ) : (
+              <View style={styles.todayHeaderSpacer} />
+            )}
+            <Text
+              style={[
+                styles.weekday,
+                col === todayInMonth && styles.weekdayToday,
+              ]}
+            >
+              {dayName.charAt(0)}
+            </Text>
+          </View>
         ))}
       </View>
 
@@ -374,8 +372,31 @@ function createStyles(palette) {
     minWidth: 0,
     alignItems: 'center',
   },
-  weekday: {
+  weekdayCell: {
     flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+  },
+  // Big upside-down triangle on top of today's weekday letter
+  // (above the T), pointing down at it: a 14x10 filled triangle
+  // (CSS borders). Other columns keep an empty spacer of the
+  // same height so the letters stay aligned.
+  todayHeaderTriangle: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 7,
+    borderRightWidth: 7,
+    borderTopWidth: 10,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: palette.accentText,
+    marginBottom: 3,
+  },
+  todayHeaderSpacer: {
+    height: 10,
+    marginBottom: 3,
+  },
+  weekday: {
     textAlign: 'center',
     fontSize: 14,
     fontWeight: '700',
@@ -483,29 +504,6 @@ function createStyles(palette) {
   // On the selected bubble the line sits on dark blue, so flip it white.
   eventLineSelected: {
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
-  },
-  // Big upside-down triangle on top of today's number, pointing
-  // down at it: a 14x10 filled triangle (CSS borders).
-  todayTriangle: {
-    position: 'absolute',
-    top: 2,
-    left: '50%',
-    marginLeft: -7,
-    width: 0,
-    height: 0,
-    borderLeftWidth: 7,
-    borderRightWidth: 7,
-    borderTopWidth: 10,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-    borderTopColor: palette.accentText,
-    zIndex: 2,
-    elevation: 4,
-  },
-  // On the selected bubble the triangle sits on blue, so it
-  // flips yellow along with the number.
-  todayTriangleSelected: {
-    borderTopColor: '#FFD60A',
   },
   });
 }
