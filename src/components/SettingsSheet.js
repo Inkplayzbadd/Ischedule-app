@@ -9,6 +9,8 @@ import {
   StyleSheet,
   Text,
   View,
+  Image,
+  Platform,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +19,12 @@ import { MENU_POPOVER, palette, radius, spacing, paletteLight, useTheme } from '
 import AnchoredPopover from './AnchoredPopover';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { buildPdfFromItems, base64ToBytes, bytesToBase64, classifyFileAsset } from '../utils/pdfConvert';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -254,6 +262,51 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
  * `onToggleSetting(key, value)` so the board behind the sheet
  * updates live, and App persists every change.
  */
+/* ---------------- Images/files to PDF helpers ---------------- */
+
+async function readUriBytes(uri) {
+  try {
+    const base64 = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    if (base64) return base64ToBytes(base64);
+  } catch (e) {
+    // Fall through to fetch (e.g. web blob URLs).
+  }
+  const response = await fetch(uri);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function preparePdfPayload(item) {
+  if (item.kind === 'text') {
+    let text = '';
+    try {
+      text = await FileSystem.readAsStringAsync(item.uri, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+    } catch (e) {
+      text = await (await fetch(item.uri)).text();
+    }
+    return { kind: 'text', text, title: item.name };
+  }
+  if (item.kind === 'pdf') {
+    return { kind: 'pdf', bytes: await readUriBytes(item.uri), name: item.name };
+  }
+  const mime = String(item.mimeType || '').toLowerCase();
+  if (mime === 'image/png') {
+    return { kind: 'image', bytes: await readUriBytes(item.uri), format: 'png', name: item.name };
+  }
+  if (mime === 'image/jpeg' || mime === 'image/jpg') {
+    return { kind: 'image', bytes: await readUriBytes(item.uri), format: 'jpg', name: item.name };
+  }
+  // HEIC/WebP/GIF/unknown: transcode to JPEG so pdf-lib can embed it.
+  const manipulated = await ImageManipulator.manipulateAsync(item.uri, [], {
+    compress: 0.92,
+    format: ImageManipulator.SaveFormat.JPEG,
+  });
+  return { kind: 'image', bytes: await readUriBytes(manipulated.uri), format: 'jpg', name: item.name };
+}
+
 export default function SettingsSheet({ visible, origin, startView, settings = {}, onToggleSetting = () => {}, onSelect, onClose }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
@@ -266,6 +319,12 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [rendered, setRendered] = useState(false);
+  // Images/files to PDF card (below Starting screen): picked items
+  // waiting to be converted, plus convert progress/status.
+  const [pdfItems, setPdfItems] = useState([]);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfStatus, setPdfStatus] = useState(null);
+  const pdfSeqRef = useRef(0);
 
   useEffect(() => {
     if (!visible) return;
@@ -294,6 +353,152 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     }, 900);
     return () => clearTimeout(safety);
   }, [visible, progress]);
+
+  const appendPdfItems = useCallback((next) => {
+    if (!next.length) return;
+    setPdfItems((prev) => {
+      const have = new Set(prev.map((item) => item.uri));
+      return [...prev, ...next.filter((item) => !have.has(item.uri))];
+    });
+  }, []);
+
+  const handleAddPdfPhotos = useCallback(async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setPdfStatus({ tone: 'error', text: 'Photo access is off. Turn it on in Settings to add photos.' });
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        quality: 1,
+        exif: false,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      appendPdfItems(result.assets.map((asset) => ({
+        id: (pdfSeqRef.current += 1),
+        kind: 'image',
+        uri: asset.uri,
+        name: asset.fileName || asset.name || 'Photo',
+        mimeType: asset.mimeType || 'image/jpeg',
+      })));
+      setPdfStatus(null);
+    } catch (e) {
+      setPdfStatus({ tone: 'error', text: 'Could not open the photo library.' });
+    }
+  }, [appendPdfItems]);
+
+  const handleAddPdfCamera = useCallback(async () => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        setPdfStatus({ tone: 'error', text: 'Camera access is off. Turn it on in Settings to take a photo.' });
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 1,
+        exif: false,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      appendPdfItems([{
+        id: (pdfSeqRef.current += 1),
+        kind: 'image',
+        uri: asset.uri,
+        name: asset.fileName || asset.name || 'Photo',
+        mimeType: asset.mimeType || 'image/jpeg',
+      }]);
+      setPdfStatus(null);
+    } catch (e) {
+      setPdfStatus({ tone: 'error', text: 'Could not open the camera.' });
+    }
+  }, [appendPdfItems]);
+
+  const handleAddPdfFiles = useCallback(async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/pdf', 'image/*', 'text/plain'],
+        multiple: true,
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      const next = [];
+      let skipped = 0;
+      for (const asset of result.assets) {
+        const kind = classifyFileAsset(asset);
+        if (!kind) {
+          skipped += 1;
+          continue;
+        }
+        next.push({
+          id: (pdfSeqRef.current += 1),
+          kind,
+          uri: asset.uri,
+          name: asset.name || asset.fileName || 'File',
+          mimeType: asset.mimeType || '',
+        });
+      }
+      appendPdfItems(next);
+      setPdfStatus(skipped
+        ? { tone: 'info', text: `${skipped} file${skipped === 1 ? '' : 's'} skipped (unsupported type).` }
+        : null);
+    } catch (e) {
+      setPdfStatus({ tone: 'error', text: 'Could not open the file picker.' });
+    }
+  }, [appendPdfItems]);
+
+  const handleRemovePdfItem = useCallback((id) => {
+    setPdfItems((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const handleConvertPdf = useCallback(async () => {
+    if (pdfBusy) return;
+    if (!pdfItems.length) {
+      setPdfStatus({ tone: 'error', text: 'Add at least one photo or file first.' });
+      return;
+    }
+    setPdfBusy(true);
+    setPdfStatus({ tone: 'info', text: 'Converting…' });
+    try {
+      const payloads = [];
+      for (const item of pdfItems) {
+        payloads.push(await preparePdfPayload(item));
+      }
+      const { bytes, failed } = await buildPdfFromItems(payloads);
+      const fileName = `schedule-${Date.now()}.pdf`;
+      if (Platform.OS === 'web') {
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      } else {
+        const uri = `${FileSystem.cacheDirectory}${fileName}`;
+        await FileSystem.writeAsStringAsync(uri, bytesToBase64(bytes), {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Save PDF' });
+        }
+      }
+      setPdfStatus({
+        tone: 'done',
+        text: failed.length
+          ? `PDF ready — ${failed.length} item${failed.length === 1 ? '' : 's'} couldn't be added.`
+          : Platform.OS === 'web' ? 'PDF downloaded.' : 'PDF ready — save it from the share sheet.',
+      });
+    } catch (e) {
+      setPdfStatus({ tone: 'error', text: 'Conversion failed. Try fewer or smaller files.' });
+    } finally {
+      setPdfBusy(false);
+    }
+  }, [pdfBusy, pdfItems]);
 
   const handleClose = useCallback(() => {
     if (closingRef.current) return;
@@ -497,6 +702,107 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
             onSelect={onSelect}
           />
         </View>
+
+        <View style={[styles.settingsCard, styles.pdfCard]}>
+          <View style={styles.settingRow}>
+            <Ionicons
+              name="document-text-outline"
+              size={23}
+              color={palette.text}
+              style={styles.settingRowIcon}
+            />
+            <Text style={styles.settingRowLabel} numberOfLines={1}>
+              Images to PDF
+            </Text>
+          </View>
+          <View style={styles.pdfUploadBox}>
+            <Ionicons name="cloud-upload-outline" size={26} color={palette.textFaint} />
+            <Text style={styles.pdfUploadText}>
+              Turn photos or files into a single PDF
+            </Text>
+            <View style={styles.pdfActionsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add photos"
+                onPress={handleAddPdfPhotos}
+                style={({ pressed }) => [styles.pdfActionBtn, pressed && styles.settingRowPressed]}
+              >
+                <Ionicons name="images-outline" size={17} color={palette.text} />
+                <Text style={styles.pdfActionText}>Photos</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add files"
+                onPress={handleAddPdfFiles}
+                style={({ pressed }) => [styles.pdfActionBtn, pressed && styles.settingRowPressed]}
+              >
+                <Ionicons name="folder-open-outline" size={17} color={palette.text} />
+                <Text style={styles.pdfActionText}>Files</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add photo from camera"
+                onPress={handleAddPdfCamera}
+                style={({ pressed }) => [styles.pdfActionBtn, pressed && styles.settingRowPressed]}
+              >
+                <Ionicons name="camera-outline" size={17} color={palette.text} />
+                <Text style={styles.pdfActionText}>Camera</Text>
+              </Pressable>
+            </View>
+          </View>
+          {pdfItems.map((item) => (
+            <View key={item.id} style={styles.pdfItemRow}>
+              {item.kind === 'image' ? (
+                <Image source={{ uri: item.uri }} style={styles.pdfThumb} resizeMode="cover" />
+              ) : (
+                <View style={[styles.pdfThumb, styles.pdfFileThumb]}>
+                  <Ionicons
+                    name={item.kind === 'pdf' ? 'document-outline' : 'text-outline'}
+                    size={20}
+                    color={palette.textFaint}
+                  />
+                </View>
+              )}
+              <Text style={styles.pdfItemName} numberOfLines={1}>
+                {item.name}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Remove item"
+                hitSlop={8}
+                onPress={() => handleRemovePdfItem(item.id)}
+              >
+                <Ionicons name="close-circle" size={20} color={palette.textFaint} />
+              </Pressable>
+            </View>
+          ))}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Convert to PDF"
+            disabled={pdfBusy}
+            onPress={handleConvertPdf}
+            style={({ pressed }) => [
+              styles.pdfConvertBtn,
+              pressed && styles.settingRowPressed,
+              pdfBusy && styles.pdfBtnDisabled,
+            ]}
+          >
+            <Text style={styles.pdfConvertText}>
+              {pdfBusy ? 'Converting…' : 'Convert to PDF'}
+            </Text>
+          </Pressable>
+          {pdfStatus ? (
+            <Text
+              style={[
+                styles.pdfStatusText,
+                pdfStatus.tone === 'error' && styles.pdfStatusError,
+                pdfStatus.tone === 'done' && styles.pdfStatusDone,
+              ]}
+            >
+              {pdfStatus.text}
+            </Text>
+          ) : null}
+        </View>
         </ScrollView>
 
       </Animated.View>
@@ -618,6 +924,97 @@ function createStyles(palette) {
   // it, with a slight gap so the two don't read as one block.
   startScreenCard: {
     marginTop: spacing.md,
+  },
+  // Images/files to PDF card: same card family as Starting screen,
+  // sitting below it with the same gap.
+  pdfCard: {
+    marginTop: spacing.md,
+  },
+  pdfUploadBox: {
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: palette.borderStrong,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    gap: 8,
+  },
+  pdfUploadText: {
+    fontSize: 14,
+    color: palette.textFaint,
+    textAlign: 'center',
+  },
+  pdfActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  pdfActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: palette.surface3,
+    borderRadius: radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  pdfActionText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: palette.text,
+  },
+  pdfItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+  },
+  pdfThumb: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    backgroundColor: palette.surface3,
+  },
+  pdfFileThumb: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pdfItemName: {
+    flex: 1,
+    fontSize: 14,
+    color: palette.text,
+  },
+  pdfConvertBtn: {
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.md,
+    backgroundColor: palette.accent,
+    borderRadius: radius.lg,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  pdfConvertText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  pdfBtnDisabled: {
+    opacity: 0.5,
+  },
+  pdfStatusText: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+    fontSize: 13,
+    color: palette.textFaint,
+  },
+  pdfStatusDone: {
+    color: palette.accentText,
+  },
+  pdfStatusError: {
+    color: palette.danger,
   },
   settingRow: {
     flexDirection: 'row',
