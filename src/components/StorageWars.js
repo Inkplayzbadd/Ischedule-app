@@ -518,10 +518,6 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
   const cost = upgradeCost(meta.key, level);
   const affordable = !maxed && money >= cost;
   const effect = upgradeEffectText(meta.key, level);
-  // Segmented progression: one segment per level (uncapped Base
-  // Value shows a 10-segment track that stays full once passed).
-  const segmentTotal = meta.maxLevel !== null ? meta.maxLevel : 10;
-  const segmentsFilled = Math.min(level, segmentTotal);
 
   // Purchase confirmation: when the level goes up, the panel pops
   // and the buy button briefly swaps its arrow for a check.
@@ -551,7 +547,6 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
     <Animated.View
       style={[styles.upgradePanel, style, { transform: [{ scale: popAnim }] }]}
     >
-      <View style={[styles.panelAccent, { backgroundColor: meta.tint }]} />
       <View style={styles.panelHead}>
         <View style={styles.upgradeIcon}>
           <Ionicons name={meta.icon} size={19} color={meta.tint} />
@@ -583,17 +578,6 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
             </Text>
           </>
         ) : null}
-      </View>
-      <View style={styles.segments}>
-        {Array.from({ length: segmentTotal }).map((_, i) => (
-          <View
-            key={i}
-            style={[
-              styles.segment,
-              i < segmentsFilled && { backgroundColor: meta.tint },
-            ]}
-          />
-        ))}
       </View>
       <Pressable
         disabled={maxed || !affordable}
@@ -1370,7 +1354,7 @@ export default function StorageWars({ visible, onClose }) {
               <View {...sheetDragHandlers} style={styles.sheetHeader}>
                 <View style={styles.sheetHandle} />
                 <View style={styles.sheetTitleRow}>
-                  <Text style={styles.sheetTitle}>Upgrades</Text>
+                  <Text style={styles.sheetTitle}>{`Upgrades (${totalLevels})`}</Text>
                   <View style={styles.sheetMoney}>
                     <Image
                       source={COIN_ICON}
@@ -1937,13 +1921,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  panelAccent: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 3,
-  },
   panelHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1988,17 +1965,6 @@ const styles = StyleSheet.create({
   statNext: {
     fontSize: 16,
     fontWeight: '700',
-  },
-  segments: {
-    flexDirection: 'row',
-    gap: 2,
-    marginTop: 8,
-  },
-  segment: {
-    flex: 1,
-    height: 6,
-    borderRadius: 2,
-    backgroundColor: '#262A31',
   },
   buyButton: {
     flexDirection: 'row',
