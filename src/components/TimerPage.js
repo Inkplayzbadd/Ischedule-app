@@ -1785,7 +1785,20 @@ export default function TimerPage() {
               accessibilityState={{ selected }}
               style={styles.tabOption}
             >
-              <Ionicons name={option.icon} size={30} color={selected ? palette.accentText : palette.textDim} />
+              <View style={styles.pillIcon3d} pointerEvents="none">
+                <View style={[styles.pillIcon3dLayer, { transform: [{ translateY: 2.5 }] }]}>
+                  <Ionicons name={option.icon} size={30} color="#000000" style={{ opacity: 0.5 }} />
+                </View>
+                <View style={[styles.pillIcon3dLayer, { transform: [{ translateY: -2 }] }]}>
+                  <Ionicons
+                    name={option.icon}
+                    size={30}
+                    color="#FFFFFF"
+                    style={{ opacity: selected ? 0.35 : 0.18 }}
+                  />
+                </View>
+                <Ionicons name={option.icon} size={30} color={selected ? palette.accentText : palette.textDim} />
+              </View>
               <Text style={[styles.tabLabel, selected ? styles.tabLabelSelected : null]} numberOfLines={1}>
                 {option.label}
               </Text>
@@ -2032,6 +2045,24 @@ function createStyles(palette) {
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1,
+  },
+  // Bottom-pill icons get a layered 3D treatment: a dark depth
+  // copy offset down, a white gloss copy offset up, and the main
+  // glyph on top, so the icon reads as an embossed solid object.
+  pillIcon3d: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillIcon3dLayer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tabLabel: {
     fontSize: 10,
