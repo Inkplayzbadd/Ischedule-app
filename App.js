@@ -452,10 +452,9 @@ function AppShell() {
   // Month-swipe zone: any touch starting inside the container is
   // tagged immediately (markMonthGesture in touch-start capture),
   // so a sideways swipe pages the month at once - no dwell -
-  // while the finger stays inside the container. Sliding out of
-  // the container mid-swipe flips to the Tasks page instead, so
-  // the month zone never locks the user in; swipes starting
-  // anywhere outside the container belong to the page swipe.
+  // decided purely by where the swipe STARTED. Swipes starting
+  // anywhere outside the container belong to the page swipe, so
+  // the month zone never locks the user in.
   const monthWheelAccRef = useRef(0);
   const measureMonthNav = useCallback(() => {
     const measure = (ref, store) => {
@@ -470,23 +469,6 @@ function AppShell() {
   }, []);
   const pointInRect = (r, x, y) =>
     !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
-  // Inside/outside test for the slide-out escape. The container
-  // rect comes from measureInWindow, which Fabric can silently
-  // never answer; with no measured rect, trust the touch-start
-  // tag instead (a gesture that began inside pages the month).
-  // With a rect, allow a grace margin so a slightly stale rect
-  // doesn't misread an inside swipe as slid-out.
-  const pointInMonthNav = (x, y) => {
-    const r = weekCardRectRef.current;
-    if (!r) return true;
-    const m = 24;
-    return (
-      x >= r.x - m &&
-      x <= r.x + r.width + m &&
-      y >= r.y - m &&
-      y <= r.y + r.height + m
-    );
-  };
   useEffect(() => {
     measureMonthNav();
   }, [measureMonthNav, pageInnerWidth, calendarOpen, activeView, scheduleFirst]);
@@ -1019,15 +1001,6 @@ function AppShell() {
       const wasMonthGesture = monthGestureRef.current;
       monthGestureRef.current = false;
       monthZoneStampRef.current = null;
-      // The month responder already flipped to Tasks when the
-      // finger slid out of the container mid-swipe; the page
-      // responder never claimed this gesture, so its release
-      // handler won't clear dragSwitchedRef - stand it down here.
-      if (wasMonthGesture && dragSwitchedRef.current) {
-        dragSwitchedRef.current = false;
-        monthPagedRef.current = false;
-        return;
-      }
       if (!start || dragSwitchedRef.current || swishingRef.current) return;
 
       const touch =
@@ -1036,8 +1009,11 @@ function AppShell() {
 
       const dx = (touch.pageX ?? touch.locationX ?? start.x) - start.x;
       const dy = (touch.pageY ?? touch.locationY ?? start.y) - start.y;
-      // Swiping on the month/year label pages the month (the label
-      // swishes to it, locked while sliding); never a page switch.
+      // A swipe that STARTED inside the schedule container pages
+      // the month (left -> next, right -> previous); never a page
+      // switch. (Decided by the start tag, not the finger's
+      // current position - measured rects can be stale after a
+      // page flip and must not override where the swipe began.)
       if (wasMonthGesture) {
         if (
           !monthPagedRef.current &&
@@ -1045,16 +1021,7 @@ function AppShell() {
           Math.abs(dx) > 28 &&
           Math.abs(dx) > Math.abs(dy) * 1.5
         ) {
-          // Released while armed but before the move threshold
-          // paged: finger still inside the container pays out
-          // the month page; already outside it goes to Tasks.
-          const releaseX = touch.pageX ?? touch.locationX ?? start.x;
-          const releaseY = touch.pageY ?? touch.locationY ?? start.y;
-          if (pointInMonthNav(releaseX, releaseY)) {
-            goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
-          } else {
-            switchView('todos');
-          }
+          goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
         }
         monthPagedRef.current = false;
         return;
@@ -1113,9 +1080,10 @@ function AppShell() {
     if (activeViewRef.current !== 'schedule') return;
     // Tagged on the spot: a sideways swipe starting anywhere in
     // the container pages the month immediately (the page swipe
-    // declines gestures with this flag set). Sliding out of the
-    // container mid-swipe still flips to Tasks - see the month
-    // responder - so this never locks the user in.
+    // declines gestures with this flag set). The decision is by
+    // the swipe's START point only - no measured rects - so a
+    // stale rect after a page flip can never send an inside
+    // swipe to Tasks. Swipes starting outside still flip pages.
     monthGestureRef.current = true;
   }, []);
 
@@ -1373,11 +1341,10 @@ function AppShell() {
   // (week card): touches starting inside are tagged immediately
   // (markMonthGesture / the label), so the page swipe declines
   // them and this responder pages the month on the first sideways
-  // move - no dwell. Still inside the container pages the month;
-  // sliding out of it flips to the Tasks page instead (the
+  // move - no dwell (left -> next month, right -> previous; the
   // release handler in handleViewTouchEnd sees monthPagedRef and
-  // does not page a second time), so the month zone never locks
-  // the user in. Native only - web uses mouse/wheel paths.
+  // does not page a second time). Native only - web uses
+  // mouse/wheel paths.
   const monthSwipePanResponder = useMemo(
     () =>
       PanResponder.create({
@@ -1399,19 +1366,13 @@ function AppShell() {
           ) {
             return;
           }
-          // Tagged month gesture: still inside the container
-          // pays out the month page now; slid out of it goes to
-          // the Tasks page instead. (monthPagedRef
-          // suppresses the release handler's month page;
-          // handleViewTouchEnd stands the gesture down and clears
-          // dragSwitchedRef, since the page responder never
-          // claimed this gesture.)
-          if (!pointInMonthNav(gestureState.moveX, gestureState.moveY)) {
-            monthPagedRef.current = true;
-            dragSwitchedRef.current = true;
-            switchViewRef.current?.('todos');
-            return;
-          }
+          // Tagged month gesture (it STARTED inside the
+          // container): page the month now - left -> next month,
+          // right -> previous. Decided by the start tag alone;
+          // measured container rects can be stale right after a
+          // page flip and must not send an inside swipe to Tasks.
+          // (monthPagedRef suppresses the release handler's
+          // month page, so the month turns exactly once.)
           monthPagedRef.current = true;
           goCalendarMonthRef.current?.(gestureState.dx < 0 ? 1 : -1);
         },
@@ -1482,21 +1443,15 @@ function AppShell() {
           return;
         }
         // Month dragging (press started inside the container):
-        // still inside pages the month; slid out of it goes to
-        // the Tasks page (mouseup then stands down via
-        // dragSwitchedRef). Presses starting outside fall through
-        // to the page drag below and flip pages at once.
+        // pages the month by direction (left -> next, right ->
+        // previous), decided by where the press started.
+        // Presses starting outside fall through to the page drag
+        // below and flip pages at once.
         if (monthGestureRef.current) {
           if (monthSwishRef.current) return;
           const mdx = moveEvent.clientX - drag.startX;
           const mdy = moveEvent.clientY - drag.startY;
           if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
-            if (!pointInMonthNav(moveEvent.clientX, moveEvent.clientY)) {
-              switchViaDrag('todos');
-              mouseDragRef.current = null;
-              cleanup();
-              return;
-            }
             monthGestureRef.current = false;
             goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
             mouseDragRef.current = null;
@@ -1552,9 +1507,9 @@ function AppShell() {
         monthGestureRef.current = false;
         monthZoneStampRef.current = null;
         monthPagedRef.current = false;
-        // Released while armed but before the move threshold
-        // paged: still inside the container pays out the month
-        // page; already outside it goes to the Tasks page.
+        // Released before the move threshold paged: the press
+        // started inside, so it pays out the month page by
+        // direction (left -> next, right -> previous).
         if (
           wasMonthGesture &&
           !dragSwitchedRef.current &&
@@ -1563,11 +1518,7 @@ function AppShell() {
           const mdx = upEvent.clientX - drag.startX;
           const mdy = upEvent.clientY - drag.startY;
           if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
-            if (pointInMonthNav(upEvent.clientX, upEvent.clientY)) {
-              goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
-            } else {
-              switchViewRef.current?.('todos');
-            }
+            goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
           }
           return;
         }
