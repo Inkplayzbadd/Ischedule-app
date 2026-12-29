@@ -2951,7 +2951,7 @@ function AppShell() {
         borderRadius={MENU_POPOVER.borderRadius}
         contentStyle={styles.menuPopContent}
         solid
-        arrowOffset={32}
+        arrowOffset={16}
       >
         <Pressable
           ref={settingsRowRef}

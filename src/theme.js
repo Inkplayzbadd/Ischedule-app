@@ -110,18 +110,25 @@ export function softHex(hex, alpha = 0.16) {
  * hamburger menu and every popover of the same family (per-category
  * Edit/Delete gear popovers, empty-box gear popover, Starting screen
  * selector). Single source of truth so they all render at exactly
- * the same size: 208 wide with generously rounded (20px) corners so
- * the panel reads as a soft squircle card rather than a rectangle,
- * 36px rows, 20px icons, 15px medium text.
+ * the same size: 208 wide, radius 10, 36px rows, 20px icons, 15px
+ * medium text.
+ *
+ * The Edit/Delete gear popovers deliberately break the width: at
+ * 208x86 they read as a wide rectangle, so they use a shortened
+ * 128px width at the same height — a squarer, snug fit for their
+ * two short labels — with rounder 20px corners.
  */
 export const MENU_POPOVER = {
   width: 208,
-  borderRadius: 20,
+  borderRadius: 10,
   rowMinHeight: 36,
-  rowBorderRadius: 12,
+  rowBorderRadius: 8,
   iconSize: 20,
   textSize: 15,
   textWeight: '500',
+  gearWidth: 128,
+  gearBorderRadius: 20,
+  gearRowBorderRadius: 12,
 };
 
 export const spacing = {

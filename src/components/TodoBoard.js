@@ -331,8 +331,8 @@ export default function TodoBoard({
           open={emptyActionsOpen}
           anchorRect={emptyAnchor}
           onClose={() => setEmptyActionsOpen(false)}
-          width={MENU_POPOVER.width}
-          borderRadius={MENU_POPOVER.borderRadius}
+          width={MENU_POPOVER.gearWidth}
+          borderRadius={MENU_POPOVER.gearBorderRadius}
           contentStyle={styles.popContent}
           solid
         >
@@ -477,7 +477,7 @@ const styles = StyleSheet.create({
     minHeight: MENU_POPOVER.rowMinHeight,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: MENU_POPOVER.rowBorderRadius,
+    borderRadius: MENU_POPOVER.gearRowBorderRadius,
   },
   popRowPressed: {
     backgroundColor: palette.surface3,
