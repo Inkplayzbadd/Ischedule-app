@@ -1,0 +1,205 @@
+// Pure rules for the Storage Wars locker minigame: rarity tiers,
+// weighted rolls, upgrade curves and payout maths. The screen
+// component (StorageWars.js) owns rendering/animation/persistence;
+// everything here is deterministic given an rng so it stays testable.
+
+export const LOCKERS_PER_WAVE = 16; // 2 columns x 8 rows
+export const PITY_LIMIT = 9; // after 9 opens with no Rare+, the next is forced Rare+
+
+export const TIER_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+
+// Base payout ranges per tier (before wave/base/crit multipliers).
+export const TIERS = {
+  common: { label: 'Common', color: '#A7ADB5', min: 10, max: 30 },
+  uncommon: { label: 'Uncommon', color: '#30D158', min: 40, max: 90 },
+  rare: { label: 'Rare', color: '#2D7CCC', min: 120, max: 260 },
+  epic: { label: 'Epic', color: '#B26BF5', min: 350, max: 700 },
+  legendary: { label: 'Legendary', color: '#FFC93C', min: 1000, max: 2500 },
+};
+
+export function isRarePlus(tierKey) {
+  return tierKey === 'rare' || tierKey === 'epic' || tierKey === 'legendary';
+}
+
+/** Relative weights per tier at a Rarity Shift level. Each level
+ *  drains the Common/Uncommon share into the top three tiers. */
+export function tierWeights(rarityLevel = 0) {
+  const level = Math.max(0, rarityLevel || 0);
+  return {
+    common: Math.max(55 - 2.2 * level, 16),
+    uncommon: Math.max(27 - 0.35 * level, 10),
+    rare: 11 + 1.15 * level,
+    epic: 5.5 + 0.75 * level,
+    legendary: 1.5 + 0.28 * level,
+  };
+}
+
+export function rollTier(rarityLevel = 0, rng = Math.random) {
+  const weights = tierWeights(rarityLevel);
+  const total = TIER_ORDER.reduce((sum, key) => sum + weights[key], 0);
+  let ticket = rng() * total;
+  for (const key of TIER_ORDER) {
+    ticket -= weights[key];
+    if (ticket < 0) return key;
+  }
+  return 'common';
+}
+
+/** Share of Rare+ tiers at a Rarity Shift level (0..1). */
+export function rarePlusChance(rarityLevel = 0) {
+  const weights = tierWeights(rarityLevel);
+  const total = TIER_ORDER.reduce((sum, key) => sum + weights[key], 0);
+  return (weights.rare + weights.epic + weights.legendary) / total;
+}
+
+/** New waves pay slightly more: +18% base value per wave. */
+export function waveMultiplier(wave = 1) {
+  return 1 + Math.max(0, wave - 1) * 0.18;
+}
+
+/** Base Value upgrade: +30% payout per level. */
+export function baseMultiplier(level = 0) {
+  return 1 + Math.max(0, level || 0) * 0.3;
+}
+
+/** Crit Chance upgrade: +10 percentage points per level, capped. */
+export function critChance(level = 0) {
+  return Math.min(Math.max(0, level || 0) * 0.1, 0.8);
+}
+
+/** Multi-Open upgrade: lockers popped per tap (1 + level, cap 3). */
+export function multiOpenCount(level = 0) {
+  return 1 + Math.min(Math.max(0, level || 0), 3);
+}
+
+export const UPGRADES = {
+  base: {
+    key: 'base',
+    label: 'Base Value',
+    icon: 'cash-outline',
+    tint: '#FFC93C',
+    blurb: 'Multiplier on all drops',
+    baseCost: 100,
+    growth: 1.9,
+    maxLevel: null, // uncapped
+  },
+  rarity: {
+    key: 'rarity',
+    label: 'Rarity Shift',
+    icon: 'sparkles-outline',
+    tint: '#B26BF5',
+    blurb: 'Better odds of higher tiers',
+    baseCost: 250,
+    growth: 2.15,
+    maxLevel: 20,
+  },
+  multi: {
+    key: 'multi',
+    label: 'Multi-Open',
+    icon: 'copy-outline',
+    tint: '#2D7CCC',
+    blurb: 'Open extra lockers per tap',
+    baseCost: 1500,
+    growth: 3.4,
+    maxLevel: 3,
+  },
+  crit: {
+    key: 'crit',
+    label: 'Crit Chance',
+    icon: 'flash-outline',
+    tint: '#FF6B4A',
+    blurb: 'Drops can pay out 5x',
+    baseCost: 400,
+    growth: 2.0,
+    maxLevel: 8,
+  },
+};
+
+export const UPGRADE_ORDER = ['base', 'rarity', 'multi', 'crit'];
+
+/** Exponential cost curve, rounded to the nearest $10. */
+export function upgradeCost(key, level = 0) {
+  const meta = UPGRADES[key];
+  if (!meta) return 0;
+  const raw = meta.baseCost * Math.pow(meta.growth, Math.max(0, level || 0));
+  return Math.max(10, Math.round(raw / 10) * 10);
+}
+
+export function isUpgradeMaxed(key, level = 0) {
+  const meta = UPGRADES[key];
+  return Boolean(meta && meta.maxLevel !== null && level >= meta.maxLevel);
+}
+
+/** "current -> next" effect strings for the upgrade rows. */
+export function upgradeEffectText(key, level = 0) {
+  const currentLevel = Math.max(0, level || 0);
+  switch (key) {
+    case 'base':
+      return {
+        current: `x${baseMultiplier(currentLevel).toFixed(1)} value`,
+        next: `x${baseMultiplier(currentLevel + 1).toFixed(1)}`,
+      };
+    case 'rarity':
+      return {
+        current: `${Math.round(rarePlusChance(currentLevel) * 100)}% Rare+`,
+        next: `${Math.round(rarePlusChance(currentLevel + 1) * 100)}%`,
+      };
+    case 'multi':
+      return {
+        current: `Open ${multiOpenCount(currentLevel)} at once`,
+        next: `Open ${multiOpenCount(currentLevel + 1)}`,
+      };
+    case 'crit':
+      return {
+        current: `${Math.round(critChance(currentLevel) * 100)}% crit (5x)`,
+        next: `${Math.round(critChance(currentLevel + 1) * 100)}%`,
+      };
+    default:
+      return { current: '', next: '' };
+  }
+}
+
+let lockerCounter = 0;
+function lockerId() {
+  lockerCounter += 1;
+  return `locker-${Date.now()}-${lockerCounter}-${Math.floor(Math.random() * 1e6)}`;
+}
+
+/** A fresh wave of lockers with tiers rolled at the given Rarity
+ *  Shift level. Values roll at open time (see rollValue) so upgrades
+ *  bought mid-wave still pay off on the remaining lockers. */
+export function generateLockers(count = LOCKERS_PER_WAVE, rarityLevel = 0) {
+  const lockers = [];
+  for (let i = 0; i < count; i += 1) {
+    lockers.push({
+      id: lockerId(),
+      tier: rollTier(rarityLevel),
+      opened: false,
+      amount: 0,
+      crit: false,
+      openDelay: 0,
+    });
+  }
+  return lockers;
+}
+
+/** Payout for opening one locker of `tierKey` under the current
+ *  wave/upgrades. Returns the rounded amount and whether it crit. */
+export function rollValue(
+  tierKey,
+  { wave = 1, baseLevel = 0, critLevel = 0 } = {},
+  rng = Math.random,
+) {
+  const tier = TIERS[tierKey] || TIERS.common;
+  const raw = tier.min + Math.floor(rng() * (tier.max - tier.min + 1));
+  const crit = rng() < critChance(critLevel);
+  const amount = Math.round(
+    raw * waveMultiplier(wave) * baseMultiplier(baseLevel) * (crit ? 5 : 1),
+  );
+  return { amount: Math.max(1, amount), crit };
+}
+
+export function formatMoney(amount) {
+  const n = Math.round(amount || 0);
+  return `$${n.toLocaleString('en-US')}`;
+}

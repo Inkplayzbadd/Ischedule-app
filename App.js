@@ -78,6 +78,7 @@ import ConfirmDialog from './src/components/ConfirmDialog';
 import AnchoredPopover from './src/components/AnchoredPopover';
 import RestoreSourcePopover from './src/components/RestoreSourcePopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
+import StorageWars from './src/components/StorageWars';
 import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
@@ -168,6 +169,7 @@ function AppShell() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
+  const [storageWarsOpen, setStorageWarsOpen] = useState(false);
   const [startView, setStartView] = useState('schedule');
   // Main Settings behaviour (checked-below ordering, add-to-top,
   // board columns, text size, delete confirmations, Dark Mode).
@@ -692,6 +694,16 @@ function AppShell() {
     });
   }, [closeMenu]);
   const restoreRowPress = useInstantPress(handlePressRestoreMenuRow);
+
+  // Storage Wars row (hamburger popover, right below Restore Data):
+  // close the popover, then open the locker minigame screen once
+  // the popover has finished dismissing so the two modals never
+  // present at the same moment.
+  const handlePressStorageWarsRow = useCallback(() => {
+    closeMenu();
+    setTimeout(() => setStorageWarsOpen(true), 200);
+  }, [closeMenu]);
+  const storageWarsRowPress = useInstantPress(handlePressStorageWarsRow);
 
   const handlePressSettingsMenuRow = useCallback(() => {
     // Open on the press itself from the layout-cached row rect,
@@ -3182,6 +3194,18 @@ function AppShell() {
           <Ionicons name="images-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
           <Text style={styles.menuRowText}>Restore Data</Text>
         </Pressable>
+        <Pressable
+          {...storageWarsRowPress}
+          accessibilityRole="button"
+          accessibilityLabel="Storage Wars"
+          style={({ pressed }) => [
+            styles.menuRow,
+            pressed && styles.menuRowPressed,
+          ]}
+        >
+          <Ionicons name="lock-closed-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
+          <Text style={styles.menuRowText}>Storage Wars</Text>
+        </Pressable>
       </AnchoredPopover>
 
       <RestoreSourcePopover
@@ -3288,6 +3312,11 @@ function AppShell() {
         onClose={() => setRestoreOpen(false)}
         onSave={handleSaveRestoreData}
         onRetrySource={handleRetryRestoreSource}
+      />
+
+      <StorageWars
+        visible={storageWarsOpen}
+        onClose={() => setStorageWarsOpen(false)}
       />
 
       <AssignmentsOverview
