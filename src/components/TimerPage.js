@@ -7,12 +7,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
+import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
 
@@ -27,7 +29,8 @@ import { setPageDragLocked } from '../utils/pageDragLock';
  * Schedule/Tasks/Timer toggle's blue pill. The blue + FAB from
  * the other pages is hidden while this page is active (App).
  *
- * The Timers option is intentionally blank (its UI was removed);
+ * The Timers option carries the iOS drum wheel picker (see
+ * WheelColumn below) with Label/Sound and Recents;
  * Alarms is fully intact - and rings: switching an alarm on
  * schedules a real iOS local notification (weekly when the label
  * says "Every <weekday>", otherwise the next occurrence) with the
@@ -145,6 +148,66 @@ async function cancelAlarm(alarm) {
   }
 }
 
+
+function formatTimerDuration(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(sec).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${m}:${ss}`;
+}
+
+function timerSublabel(totalSeconds, label) {
+  if (label && label !== 'Timer') return label;
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  if (h > 0) return m > 0 ? `${h} hr ${m} min` : `${h} hr`;
+  if (m > 0) return s > 0 ? `${m} min ${s} sec` : `${m} min`;
+  return `${s} sec`;
+}
+
+async function scheduleTimerEnd(endsAt, label, totalSeconds) {
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    const status = existing.granted ? existing : await Notifications.requestPermissionsAsync();
+    if (!status.granted) return null;
+    try {
+      await Notifications.setNotificationChannelAsync('alarms', {
+        name: 'Alarms',
+        importance: Notifications.AndroidImportance.MAX,
+        sound: 'default',
+        vibrationPattern: [0, 250, 250, 250],
+        enableVibrate: true,
+      });
+    } catch (e) {
+      // Android-only; harmless on iOS.
+    }
+    return await Notifications.scheduleNotificationAsync({
+      content: {
+        title: label || 'Timer',
+        body: `${formatTimerDuration(totalSeconds)} timer finished`,
+        sound: true,
+        data: { kind: 'timer' },
+      },
+      trigger: { type: 'date', date: new Date(endsAt), channelId: 'alarms' },
+    });
+  } catch (e) {
+    return null;
+  }
+}
+
+async function cancelTimerNotif(notifId) {
+  if (!notifId) return;
+  try {
+    await Notifications.cancelScheduledNotificationAsync(notifId);
+  } catch (e) {
+    // Already fired or gone; nothing to cancel.
+  }
+}
+
 function formatStopwatch(ms) {
   const totalCs = Math.floor(ms / 10);
   const cs = totalCs % 100;
@@ -223,6 +286,228 @@ function SwitchToggle({ on, onPress, accessibilityLabel, styles }) {
   );
 }
 
+
+const TIMERS_STORAGE_KEY = '@ischedule/timers/v1';
+const SOUND_NAMES = ['iPhone Round N Round', 'Radar', 'Alerts', 'Timeless'];
+const WHEEL_ITEM_H = 46;
+const WHEEL_H = WHEEL_ITEM_H * 5;
+
+const wheelStyles = StyleSheet.create({
+  item: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: WHEEL_ITEM_H,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  text: {
+    fontSize: 24,
+    fontWeight: '600',
+  },
+  unitWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: WHEEL_ITEM_H,
+    justifyContent: 'center',
+  },
+  unit: {
+    position: 'absolute',
+    fontSize: 20,
+    fontWeight: '600',
+  },
+});
+
+// One drum-wheel column of the Timers picker. The offset (in items,
+// float) lives in an Animated.Value; each rendered item tilts back
+// (rotateX), scales down, greys out and fades with its distance
+// from the centre, like a cylinder wrapped around the pill row.
+// The rendered window follows the offset so the column loops
+// forever. Dragging throws with momentum and springs to the
+// nearest whole item; tapping an off-centre item scrolls it to
+// the centre. The unit label stays fixed next to the number.
+function WheelColumn({ count, value, unit, unitReserve, centerColor, sideColor, onChange }) {
+  const offset = useRef(new Animated.Value(value)).current;
+  const offsetValueRef = useRef(value);
+  const lastReportedRef = useRef(value);
+  const propValueRef = useRef(value);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const [winStart, setWinStart] = useState(value - 8);
+  const [unitW, setUnitW] = useState(48);
+  const dragRef = useRef({ startY: 0, startOffset: value, lastY: 0, lastT: 0, velocity: 0, moved: 0, grantY: null, active: false });
+  const busyRef = useRef(false);
+
+  const mod = (n) => ((n % count) + count) % count;
+
+  useEffect(() => {
+    const id = offset.addListener(({ value: v }) => {
+      offsetValueRef.current = v;
+      const center = Math.round(v);
+      setWinStart((ws) => (center < ws + 5 || center > ws + 11 ? center - 8 : ws));
+      const m = mod(center);
+      if (m !== lastReportedRef.current) {
+        lastReportedRef.current = m;
+        onChangeRef.current?.(m);
+      }
+    });
+    return () => offset.removeListener(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offset, count]);
+
+  // External changes (recent replay, X reset): spring to the
+  // nearest position congruent to the new value.
+  useEffect(() => {
+    if (propValueRef.current === value) return;
+    propValueRef.current = value;
+    if (dragRef.current.active || busyRef.current) return;
+    const currentAbs = Math.round(offsetValueRef.current);
+    const currentMod = mod(currentAbs);
+    if (currentMod === value) return;
+    let delta = value - currentMod;
+    if (delta > count / 2) delta -= count;
+    if (delta < -count / 2) delta += count;
+    offset.stopAnimation();
+    busyRef.current = true;
+    Animated.spring(offset, {
+      toValue: currentAbs + delta,
+      stiffness: 170,
+      damping: 22,
+      mass: 0.7,
+      useNativeDriver: false,
+    }).start(() => {
+      busyRef.current = false;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, count, offset]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gestureState) =>
+          Math.abs(gestureState.dy) > 5 && Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
+        onPanResponderGrant: (event, gestureState) => {
+          busyRef.current = false;
+          offset.stopAnimation();
+          dragRef.current = {
+            startY: gestureState.moveY,
+            startOffset: offsetValueRef.current,
+            lastY: gestureState.moveY,
+            lastT: Date.now(),
+            velocity: 0,
+            moved: 0,
+            active: true,
+            grantY: event?.nativeEvent?.locationY ?? null,
+          };
+        },
+        onPanResponderMove: (_event, gestureState) => {
+          const d = dragRef.current;
+          const now = Date.now();
+          const dyTotal = gestureState.moveY - d.startY;
+          d.moved = Math.max(d.moved, Math.abs(dyTotal));
+          const dt = (now - d.lastT) / 1000;
+          if (dt > 0.016) {
+            const instVel = -((gestureState.moveY - d.lastY) / dt) / WHEEL_ITEM_H;
+            d.velocity = d.velocity * 0.7 + instVel * 0.3;
+            d.lastY = gestureState.moveY;
+            d.lastT = now;
+          }
+          offset.setValue(d.startOffset - dyTotal / WHEEL_ITEM_H);
+        },
+        onPanResponderRelease: () => {
+          const d = dragRef.current;
+          const current = offsetValueRef.current;
+          let target;
+          if (d.moved < 8 && d.grantY != null) {
+            target = Math.round(current + (d.grantY - WHEEL_H / 2) / WHEEL_ITEM_H);
+          } else {
+            target = Math.round(current + d.velocity * 0.16);
+          }
+          d.active = false;
+          busyRef.current = true;
+          Animated.spring(offset, {
+            toValue: target,
+            stiffness: 160,
+            damping: 21,
+            mass: 0.55,
+            useNativeDriver: false,
+          }).start(() => {
+            busyRef.current = false;
+          });
+        },
+        onPanResponderTerminate: () => {
+          dragRef.current.active = false;
+          busyRef.current = true;
+          Animated.spring(offset, {
+            toValue: Math.round(offsetValueRef.current),
+            stiffness: 160,
+            damping: 21,
+            mass: 0.55,
+            useNativeDriver: false,
+          }).start(() => {
+            busyRef.current = false;
+          });
+        },
+      }),
+    [offset],
+  );
+
+  const items = [];
+  for (let k = winStart; k < winStart + 17; k++) items.push(k);
+
+  return (
+    <View style={{ flex: 1, height: WHEEL_H }} {...panResponder.panHandlers}>
+      {items.map((k) => {
+        const translateY = offset.interpolate({
+          inputRange: [k - 1, k, k + 1],
+          outputRange: [-WHEEL_ITEM_H, 0, WHEEL_ITEM_H],
+        });
+        const rotateX = offset.interpolate({
+          inputRange: [k - 2.5, k - 1, k, k + 1, k + 2.5],
+          outputRange: ['30deg', '12deg', '0deg', '-12deg', '-30deg'],
+        });
+        const scale = offset.interpolate({
+          inputRange: [k - 2, k, k + 2],
+          outputRange: [0.74, 1, 0.74],
+        });
+        const opacity = offset.interpolate({
+          inputRange: [k - 2.6, k - 1.4, k, k + 1.4, k + 2.6],
+          outputRange: [0, 0.55, 1, 0.55, 0],
+        });
+        const color = offset.interpolate({
+          inputRange: [k - 1, k, k + 1],
+          outputRange: [sideColor, centerColor, sideColor],
+        });
+        return (
+          <Animated.View
+            key={k}
+            pointerEvents="none"
+            style={[
+              wheelStyles.item,
+              {
+                top: WHEEL_H / 2 - WHEEL_ITEM_H / 2,
+                paddingRight: unitReserve,
+                transform: [{ perspective: 700 }, { translateY }, { rotateX }, { scale }],
+              },
+            ]}
+          >
+            <Animated.Text style={[wheelStyles.text, { color, opacity }]}>{mod(k)}</Animated.Text>
+          </Animated.View>
+        );
+      })}
+      <View pointerEvents="none" style={[wheelStyles.unitWrap, { top: WHEEL_H / 2 - WHEEL_ITEM_H / 2 }]}>
+        <Text
+          onLayout={(e) => setUnitW(e.nativeEvent.layout.width)}
+          style={[wheelStyles.unit, { color: centerColor, right: Math.max(0, unitReserve - unitW - 6) }]}
+        >
+          {unit}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 export default function TimerPage() {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
@@ -245,6 +530,15 @@ export default function TimerPage() {
   const swStartRef = useRef(0);
   const swAccumRef = useRef(0);
   const swLastLapRef = useRef(0);
+
+  // Timers tab: wheel selection, label/sound, recents, active timer.
+  const [timerHms, setTimerHms] = useState({ h: 0, m: 36, s: 0 });
+  const [timerLabel, setTimerLabel] = useState('Timer');
+  const [timerSoundIdx, setTimerSoundIdx] = useState(0);
+  const [recents, setRecents] = useState([]);
+  const [activeTimer, setActiveTimer] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const timersLoadedRef = useRef(false);
 
   // Bottom pill slide + squash (same motion as the top toggle).
   const [barWidth, setBarWidth] = useState(0);
@@ -496,6 +790,240 @@ export default function TimerPage() {
     </Pressable>
   );
 
+  // ---- Timers tab logic ----
+  const activeTimerRef = useRef(null);
+  useEffect(() => {
+    activeTimerRef.current = activeTimer;
+  }, [activeTimer]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(TIMERS_STORAGE_KEY);
+        if (!cancelled && raw) {
+          const data = JSON.parse(raw);
+          if (Array.isArray(data.recents)) setRecents(data.recents);
+          if (data.hms) setTimerHms(data.hms);
+          if (typeof data.label === 'string') setTimerLabel(data.label);
+          if (typeof data.soundIdx === 'number') setTimerSoundIdx(data.soundIdx);
+          if (data.activeTimer) {
+            const at = data.activeTimer;
+            if (at.endsAt && at.endsAt <= Date.now()) {
+              setActiveTimer(null);
+            } else {
+              setActiveTimer(at);
+              if (at.endsAt && !at.notifId) {
+                scheduleTimerEnd(at.endsAt, at.label, at.totalSeconds).then((id) => {
+                  if (id) {
+                    setActiveTimer((prev) =>
+                      prev && prev.endsAt === at.endsAt ? { ...prev, notifId: id } : prev,
+                    );
+                  }
+                });
+              }
+            }
+          }
+        }
+      } catch (e) {
+        // Corrupt save: fall back to defaults.
+      }
+      if (!cancelled) timersLoadedRef.current = true;
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!timersLoadedRef.current) return;
+    AsyncStorage.setItem(
+      TIMERS_STORAGE_KEY,
+      JSON.stringify({
+        recents,
+        hms: timerHms,
+        label: timerLabel,
+        soundIdx: timerSoundIdx,
+        activeTimer,
+      }),
+    ).catch(() => {});
+  }, [recents, timerHms, timerLabel, timerSoundIdx, activeTimer]);
+
+  const activeEndsAt = activeTimer?.endsAt || null;
+  useEffect(() => {
+    if (!activeEndsAt) return undefined;
+    const iv = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (activeEndsAt <= now) setActiveTimer(null);
+    }, 200);
+    return () => clearInterval(iv);
+  }, [activeEndsAt]);
+
+  const startTimerFromPicker = async () => {
+    const totalSeconds = timerHms.h * 3600 + timerHms.m * 60 + timerHms.s;
+    if (totalSeconds <= 0) return;
+    const labelText = timerLabel.trim() || 'Timer';
+    const recentId = `${totalSeconds}|${labelText}`;
+    setRecents((prev) => {
+      const existing = prev.find((r) => r.totalSeconds === totalSeconds && r.label === labelText);
+      const entry = existing || { id: recentId, totalSeconds, label: labelText };
+      return [entry, ...prev.filter((r) => r.id !== entry.id)].slice(0, 20);
+    });
+    const previous = activeTimerRef.current;
+    if (previous?.notifId) cancelTimerNotif(previous.notifId);
+    const endsAt = Date.now() + totalSeconds * 1000;
+    const notifId = await scheduleTimerEnd(endsAt, labelText, totalSeconds);
+    setActiveTimer({ recentId, label: labelText, totalSeconds, endsAt, remainingMs: null, notifId });
+    setNowMs(Date.now());
+  };
+
+  const pauseTimer = () => {
+    const at = activeTimerRef.current;
+    if (!at?.endsAt) return;
+    const remainingMs = Math.max(0, at.endsAt - Date.now());
+    cancelTimerNotif(at.notifId);
+    setActiveTimer({ ...at, endsAt: null, remainingMs, notifId: null });
+  };
+
+  const resumeTimer = async () => {
+    const at = activeTimerRef.current;
+    if (!at || at.endsAt || at.remainingMs == null) return;
+    const endsAt = Date.now() + at.remainingMs;
+    const notifId = await scheduleTimerEnd(endsAt, at.label, at.totalSeconds);
+    setActiveTimer({ ...at, endsAt, remainingMs: null, notifId });
+    setNowMs(Date.now());
+  };
+
+  const cancelActiveTimer = () => {
+    const at = activeTimerRef.current;
+    if (at?.notifId) cancelTimerNotif(at.notifId);
+    setActiveTimer(null);
+    setTimerHms({ h: 0, m: 0, s: 0 });
+  };
+
+  const mainTimerPress = () => {
+    const at = activeTimerRef.current;
+    if (at?.endsAt) pauseTimer();
+    else if (at) resumeTimer();
+    else startTimerFromPicker();
+  };
+
+  const playRecent = async (recent) => {
+    setTimerHms({
+      h: Math.floor(recent.totalSeconds / 3600),
+      m: Math.floor((recent.totalSeconds % 3600) / 60),
+      s: recent.totalSeconds % 60,
+    });
+    setTimerLabel(recent.label || 'Timer');
+    const at = activeTimerRef.current;
+    if (at?.notifId) cancelTimerNotif(at.notifId);
+    const endsAt = Date.now() + recent.totalSeconds * 1000;
+    const notifId = await scheduleTimerEnd(endsAt, recent.label, recent.totalSeconds);
+    setActiveTimer({
+      recentId: recent.id,
+      label: recent.label,
+      totalSeconds: recent.totalSeconds,
+      endsAt,
+      remainingMs: null,
+      notifId,
+    });
+    setNowMs(Date.now());
+  };
+
+  const deleteRecent = (recent) => {
+    setRecents((prev) => prev.filter((r) => r.id !== recent.id));
+    const at = activeTimerRef.current;
+    if (at && at.recentId === recent.id) {
+      if (at.notifId) cancelTimerNotif(at.notifId);
+      setActiveTimer(null);
+    }
+  };
+
+  const renderTimers = () => {
+    const isLight = palette === paletteLight;
+    const centerPillBg = isLight ? '#E7E7EC' : '#1C1C1E';
+    const centerText = isLight ? '#1C1C1E' : '#FFFFFF';
+    const fadeColor = palette.bg;
+    const running = Boolean(activeTimer?.endsAt);
+    const activeRemainingMs = activeTimer
+      ? activeTimer.endsAt
+        ? Math.max(0, activeTimer.endsAt - nowMs)
+        : activeTimer.remainingMs || 0
+      : 0;
+    return (
+      <View>
+        <View style={styles.wheelWrap}>
+          <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
+          <View style={styles.wheelRow}>
+            <WheelColumn count={24} value={timerHms.h} unit="hours" unitReserve={66} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, h: v }))} />
+            <WheelColumn count={60} value={timerHms.m} unit="min" unitReserve={46} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, m: v }))} />
+            <WheelColumn count={60} value={timerHms.s} unit="sec" unitReserve={44} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, s: v }))} />
+          </View>
+          <LinearGradient colors={[fadeColor, 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
+          <LinearGradient colors={['transparent', fadeColor]} style={styles.wheelFadeBottom} pointerEvents="none" />
+        </View>
+        {activeTimer ? (
+          <Text style={styles.timerStatus}>
+            {formatTimerDuration(Math.ceil(activeRemainingMs / 1000))} remaining
+          </Text>
+        ) : null}
+        <View style={styles.timerButtonsRow}>
+          <Pressable onPress={cancelActiveTimer} accessibilityRole="button" accessibilityLabel="Cancel timer" style={styles.timerCircleBtn}>
+            <Ionicons name="close" size={30} color="#8E8E93" />
+          </Pressable>
+          <Pressable onPress={mainTimerPress} accessibilityRole="button" accessibilityLabel={running ? 'Pause timer' : 'Start timer'} style={[styles.timerCircleBtn, styles.timerPlayBtn]}>
+            <Ionicons name={running ? 'pause' : 'play'} size={32} color={GREEN} />
+          </Pressable>
+        </View>
+        <View style={styles.timerCard}>
+          <View style={styles.timerCardRow}>
+            <Text style={styles.timerCardLabel}>Label</Text>
+            <TextInput value={timerLabel} onChangeText={setTimerLabel} style={styles.timerCardInput} placeholder="Timer" placeholderTextColor={palette.textFaint} returnKeyType="done" maxLength={30} />
+          </View>
+          <View style={styles.timerCardDivider} />
+          <Pressable onPress={() => setTimerSoundIdx((i) => (i + 1) % SOUND_NAMES.length)} accessibilityRole="button" accessibilityLabel="Timer sound" style={styles.timerCardRow}>
+            <Text style={styles.timerCardLabel}>Sound</Text>
+            <View style={styles.timerSoundValue}>
+              <Text style={styles.timerCardValue} numberOfLines={1}>{SOUND_NAMES[timerSoundIdx]}</Text>
+              <Ionicons name="chevron-forward" size={18} color={palette.textFaint} />
+            </View>
+          </Pressable>
+        </View>
+        <Text style={styles.recentsTitle}>Recents</Text>
+        {recents.length === 0 ? <Text style={styles.noRecents}>No recent timers</Text> : null}
+        {recents.map((recent) => {
+          const isActiveRecent = Boolean(activeTimer) && activeTimer.recentId === recent.id;
+          const recentRemainingMs = isActiveRecent
+            ? activeTimer.endsAt
+              ? Math.max(0, activeTimer.endsAt - nowMs)
+              : activeTimer.remainingMs || 0
+            : 0;
+          const bigText = isActiveRecent
+            ? formatTimerDuration(Math.ceil(recentRemainingMs / 1000))
+            : formatTimerDuration(recent.totalSeconds);
+          const recentRunning = isActiveRecent && Boolean(activeTimer.endsAt);
+          return (
+            <View key={recent.id} style={styles.recentRow}>
+              {editing ? (
+                <Pressable onPress={() => deleteRecent(recent)} accessibilityRole="button" accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`} style={styles.recentDeleteBtn}>
+                  <Ionicons name="remove" size={16} color="#FFFFFF" />
+                </Pressable>
+              ) : null}
+              <View style={styles.recentTexts}>
+                <Text style={[styles.recentTime, isActiveRecent ? styles.recentTimeActive : null]}>{bigText}</Text>
+                <Text style={styles.recentSub}>{timerSublabel(recent.totalSeconds, recent.label)}</Text>
+              </View>
+              <Pressable onPress={() => (isActiveRecent ? mainTimerPress() : playRecent(recent))} accessibilityRole="button" accessibilityLabel={recentRunning ? 'Pause recent timer' : 'Play recent timer'} style={styles.recentPlayBtn}>
+                <Ionicons name={recentRunning ? 'pause' : 'play'} size={24} color={GREEN} />
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+    );
+  };
+
   const renderAlarms = () => (
     <View>
       {alarms.map((alarm, index) => (
@@ -572,7 +1100,7 @@ export default function TimerPage() {
     </View>
   );
 
-  const showEdit = tab.id === 'alarms';
+  const showEdit = tab.id === 'alarms' || tab.id === 'timers';
 
   return (
     <View style={styles.root}>
@@ -601,7 +1129,7 @@ export default function TimerPage() {
       >
         {tab.id === 'alarms' ? renderAlarms() : null}
         {tab.id === 'stopwatch' ? renderStopwatch() : null}
-        {/* Timers: UI intentionally removed (blank tab). */}
+        {tab.id === 'timers' ? renderTimers() : null}
       </ScrollView>
 
       <View
@@ -877,6 +1405,152 @@ function createStyles(palette) {
   },
   tabLabelSelected: {
     color: palette.accentText,
+  },
+  // Timers drum wheel + controls (iOS Clock Timers tab).
+  wheelWrap: {
+    position: 'relative',
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  wheelPill: {
+    position: 'absolute',
+    left: 6,
+    right: 6,
+    top: 92,
+    height: 46,
+    borderRadius: 23,
+  },
+  wheelRow: {
+    flexDirection: 'row',
+  },
+  wheelFadeTop: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 72,
+  },
+  wheelFadeBottom: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 72,
+  },
+  timerStatus: {
+    textAlign: 'center',
+    fontSize: 15,
+    color: palette.textDim,
+    marginTop: 2,
+  },
+  timerButtonsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    marginTop: 14,
+  },
+  timerCircleBtn: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: palette.surface2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timerPlayBtn: {
+    backgroundColor: palette === paletteLight ? '#DDF3E7' : '#0C3B21',
+  },
+  timerCard: {
+    marginTop: 22,
+    borderRadius: 16,
+    backgroundColor: palette.surface2,
+    paddingHorizontal: 16,
+  },
+  timerCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 52,
+  },
+  timerCardLabel: {
+    fontSize: 17,
+    color: palette.text,
+  },
+  timerCardInput: {
+    fontSize: 17,
+    color: palette.textDim,
+    textAlign: 'right',
+    flex: 1,
+    marginLeft: 16,
+    paddingVertical: 10,
+  },
+  timerCardValue: {
+    fontSize: 17,
+    color: palette.textDim,
+  },
+  timerSoundValue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    marginLeft: 16,
+  },
+  timerCardDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: palette.separator,
+  },
+  recentsTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: palette.text,
+    marginTop: 26,
+    marginBottom: 4,
+  },
+  noRecents: {
+    fontSize: 15,
+    color: palette.textDim,
+    paddingVertical: 12,
+  },
+  recentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: palette.separator,
+  },
+  recentTexts: {
+    flex: 1,
+  },
+  recentTime: {
+    fontSize: 44,
+    fontWeight: '300',
+    color: palette.textDim,
+    lineHeight: 50,
+  },
+  recentTimeActive: {
+    color: palette.text,
+  },
+  recentSub: {
+    fontSize: 15,
+    color: palette.textDim,
+    marginTop: 2,
+  },
+  recentPlayBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: palette === paletteLight ? '#DDF3E7' : '#0C3B21',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 12,
+  },
+  recentDeleteBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: RED,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
   },
   });
 }
