@@ -20,6 +20,8 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useFonts, Oswald_500, Oswald_600, Oswald_700 } from '@expo-google-fonts/oswald';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, softHex, spacing } from '../theme';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
@@ -43,8 +45,16 @@ import {
   waveMultiplier,
 } from '../game/lockerGame';
 
+// Oswald (condensed industrial) for headings/numbers/plates; the
+// system font stays for small supporting text. If the font pack
+// fails to load the names simply fall back to the default face.
+const FONT_MED = 'Oswald_500';
+const FONT_SEMI = 'Oswald_600';
+const FONT_BOLD = 'Oswald_700';
+
 const STORAGE_KEY = '@ischedule/storagewars/v1';
 const COLUMNS = 2;
+const DOOR_OPEN_DEG = 78;
 
 function hapticTick() {
   try {
@@ -179,6 +189,12 @@ function FloatingAmount({ amount, crit, color }) {
                 outputRange: [0, -52],
               }),
             },
+            {
+              scale: anim.interpolate({
+                inputRange: [0, 0.18, 1],
+                outputRange: [0.75, 1.08, 1],
+              }),
+            },
           ],
         },
       ]}
@@ -197,10 +213,35 @@ function FloatingAmount({ amount, crit, color }) {
   );
 }
 
-/* ---------------- one locker door ---------------- */
+/* ---------------- one locker door ----------------
+ * A charcoal steel door over a dark cavity. Rarity lives in the
+ * accents only: the top edge light, the identification plate and
+ * a restrained glow. Opening swings the door on its left hinges
+ * (rotateY + hinge compensation) with an unlatch shake and a
+ * metallic glow flash; the payout plate sits inside the cavity. */
 
-function LockerCell({ locker, onOpen }) {
-  const scaleAnim = useRef(new Animated.Value(1)).current;
+function VentSlots({ count, color, width = 30 }) {
+  return (
+    <View>
+      {Array.from({ length: count }).map((_, i) => (
+        <View key={i} style={styles.ventSlot}>
+          <View
+            style={[
+              styles.ventDark,
+              { width, backgroundColor: color },
+            ]}
+          />
+          <View style={styles.ventHighlight} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function LockerCell({ locker, serial, stencil, width, height, onOpen }) {
+  const doorAnim = useRef(new Animated.Value(locker.opened ? 1 : 0)).current;
+  const glowAnim = useRef(new Animated.Value(0)).current;
+  const shakeAnim = useRef(new Animated.Value(0)).current;
   const [burstKey, setBurstKey] = useState(0);
   const wasOpenedRef = useRef(locker.opened);
 
@@ -209,24 +250,61 @@ function LockerCell({ locker, onOpen }) {
     wasOpenedRef.current = locker.opened;
     if (!justOpened) return undefined;
     const delay = locker.openDelay || 0;
-    const timer = setTimeout(() => {
-      // Pop open: start compressed, spring overshoots to ~1.05 and
-      // settles at 1.0.
-      scaleAnim.setValue(0.9);
-      Animated.spring(scaleAnim, {
+
+    const swingTimer = setTimeout(() => {
+      // Unlatch rattle first, then the door swings on its hinges
+      // with a slight overshoot (the metallic clang settle).
+      shakeAnim.setValue(0);
+      Animated.timing(shakeAnim, {
         toValue: 1,
-        stiffness: 380,
-        damping: 11,
-        mass: 0.7,
+        duration: 170,
         useNativeDriver: true,
       }).start();
-      setBurstKey((k) => k + 1);
+      Animated.spring(doorAnim, {
+        toValue: 1,
+        stiffness: 190,
+        damping: 17,
+        mass: 0.85,
+        useNativeDriver: true,
+      }).start();
+      glowAnim.setValue(0);
+      Animated.sequence([
+        Animated.timing(glowAnim, {
+          toValue: 1,
+          duration: 130,
+          useNativeDriver: true,
+        }),
+        Animated.timing(glowAnim, {
+          toValue: 0,
+          duration: 650,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start();
     }, delay);
-    return () => clearTimeout(timer);
-  }, [locker.opened, locker.openDelay, scaleAnim]);
+    const burstTimer = setTimeout(() => setBurstKey((k) => k + 1), delay + 150);
+    return () => {
+      clearTimeout(swingTimer);
+      clearTimeout(burstTimer);
+    };
+  }, [locker.opened, locker.openDelay, doorAnim, glowAnim, shakeAnim]);
 
   const tier = TIERS[locker.tier] || TIERS.common;
   const opened = locker.opened;
+  const idleGlow =
+    locker.tier === 'legendary'
+      ? 0.38
+      : locker.tier === 'epic'
+        ? 0.2
+        : locker.tier === 'rare'
+          ? 0.12
+          : 0.05;
+  const idleEdge = locker.tier === 'common' ? 0.4 : 0.62;
+
+  // Hinge compensation: keep the door's left edge planted on the
+  // hinge line while rotateY (around the centre) swings it open.
+  const hingeShift =
+    -(width / 2) * (1 - Math.cos((DOOR_OPEN_DEG * Math.PI) / 180));
 
   return (
     <Pressable
@@ -235,77 +313,146 @@ function LockerCell({ locker, onOpen }) {
       accessibilityRole="button"
       accessibilityLabel={
         opened
-          ? `${tier.label} locker, opened for ${formatMoney(locker.amount)}`
-          : `${tier.label} locker. Tap to open`
+          ? `${tier.label} locker ${serial}, opened for ${formatMoney(locker.amount)}`
+          : `${tier.label} locker ${serial}. Tap to open`
       }
       style={({ pressed }) => [
         styles.lockerPress,
         pressed && !opened && styles.lockerPressed,
       ]}
     >
-      <Animated.View
-        style={[
-          styles.locker,
-          {
-            borderColor: opened ? palette.border : tier.color,
-            backgroundColor: opened
-              ? palette.surface
-              : softHex(tier.color, 0.14),
-            shadowColor: tier.color,
-            shadowOpacity: opened ? 0 : 0.55,
-          },
-          { transform: [{ scale: scaleAnim }] },
-        ]}
-      >
-        <View>
-          {[0, 1, 2].map((bar) => (
+      <View style={[styles.lockerCell, { width, height }]}>
+        {/* dark empty cavity behind the door */}
+        <View style={styles.cavity} pointerEvents="none">
+          <LinearGradient
+            colors={['#050607', '#0E1013', '#070809']}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.cavityTopShade} />
+          <View style={styles.cavitySideLeft} />
+          <View style={styles.cavitySideRight} />
+          <View style={styles.cavityFloor} />
+          {opened ? (
             <View
-              key={bar}
               style={[
-                styles.ventBar,
+                styles.payoutPlate,
+                { borderColor: locker.crit ? '#FFC93C' : tier.color },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.payoutText,
+                  { color: locker.crit ? '#FFC93C' : tier.color },
+                ]}
+                numberOfLines={1}
+              >
+                {locker.crit ? 'CRIT ' : ''}+{formatMoney(locker.amount)}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* the swinging steel door */}
+        <Animated.View
+          style={[
+            styles.door,
+            {
+              shadowColor: tier.color,
+              shadowOpacity: glowAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [idleGlow, 0.85],
+              }),
+              transform: [
+                { perspective: 680 },
                 {
-                  backgroundColor: softHex(
-                    tier.color,
-                    opened ? 0.16 : 0.45,
+                  rotateY: doorAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ['0deg', `-${DOOR_OPEN_DEG}deg`],
+                  }),
+                },
+                {
+                  translateX: Animated.add(
+                    doorAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, hingeShift],
+                    }),
+                    shakeAnim.interpolate({
+                      inputRange: [0, 0.3, 0.6, 1],
+                      outputRange: [0, -2, 1.5, 0],
+                    }),
                   ),
                 },
-              ]}
-            />
-          ))}
-        </View>
-        <View
-          style={[
-            styles.handle,
-            {
-              backgroundColor: opened
-                ? palette.borderStrong
-                : softHex(tier.color, 0.6),
+              ],
             },
           ]}
-        />
-        <View
-          style={[
-            styles.lockBadge,
-            opened ? styles.lockBadgeOpened : { borderColor: tier.color },
-          ]}
         >
-          <Ionicons
-            name={opened ? 'lock-open-outline' : 'lock-closed'}
-            size={opened ? 21 : 22}
-            color={opened ? palette.textFaint : tier.color}
+          <LinearGradient
+            colors={['#3B4047', '#2C3037', '#23262D', '#1D2026']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0.18, y: 1 }}
+            style={StyleSheet.absoluteFill}
           />
+          <View style={styles.sheen} />
+          <View style={styles.doorShadeLeft} />
+          <View style={styles.doorShadeRight} />
+          <Animated.View
+            style={[
+              styles.edgeLight,
+              {
+                backgroundColor: tier.color,
+                opacity: glowAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [idleEdge, 1],
+                }),
+              },
+            ]}
+          />
+          <View style={styles.doorTopLeft}>
+            <VentSlots count={3} color="rgba(0,0,0,0.55)" />
+          </View>
+          <View style={styles.idPlate}>
+            <View
+              style={[styles.idPlateBar, { backgroundColor: tier.color }]}
+            />
+            <View style={styles.idPlateTexts}>
+              <Text style={styles.idPlateSerial} numberOfLines={1}>
+                {serial}
+              </Text>
+              <Text
+                style={[styles.idPlateTier, { color: tier.color }]}
+                numberOfLines={1}
+              >
+                {tier.label.toUpperCase()}
+              </Text>
+            </View>
+            <View style={[styles.rivet, styles.rivetTop]} />
+            <View style={[styles.rivet, styles.rivetBottom]} />
+          </View>
+          <Text style={styles.stencil} pointerEvents="none">
+            {stencil}
+          </Text>
+          <View style={styles.handleWrap}>
+            <View style={styles.handleRecess}>
+              <LinearGradient
+                colors={['#4B515A', '#2E333B']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.handleGrip}
+              />
+            </View>
+            <View style={styles.latch} />
+          </View>
+          <View style={styles.doorBottomVents}>
+            <VentSlots count={2} color="rgba(0,0,0,0.45)" width={26} />
+          </View>
+        </Animated.View>
+
+        {/* fixed frame + hinges above the door seam */}
+        <View style={styles.frame} pointerEvents="none">
+          <View style={[styles.hinge, styles.hingeTop]} />
+          <View style={[styles.hinge, styles.hingeBottom]} />
         </View>
-        <Text
-          style={[
-            styles.lockerLabel,
-            { color: opened ? palette.textFaint : tier.color },
-          ]}
-          numberOfLines={1}
-        >
-          {opened
-            ? `+${formatMoney(locker.amount)}`
-            : tier.label.toUpperCase()}
-        </Text>
+
         <CoinBurst burstKey={burstKey} />
         {opened && burstKey > 0 ? (
           <FloatingAmount
@@ -315,7 +462,7 @@ function LockerCell({ locker, onOpen }) {
             color={tier.color}
           />
         ) : null}
-      </Animated.View>
+      </View>
     </Pressable>
   );
 }
@@ -356,13 +503,8 @@ function UpgradeRow({ meta, level, money, onBuy }) {
 
   return (
     <View style={styles.upgradeRow}>
-      <View
-        style={[
-          styles.upgradeIcon,
-          { backgroundColor: softHex(meta.tint, 0.16) },
-        ]}
-      >
-        <Ionicons name={meta.icon} size={21} color={meta.tint} />
+      <View style={styles.upgradeIcon}>
+        <Ionicons name={meta.icon} size={20} color={meta.tint} />
       </View>
       <View style={styles.upgradeTexts}>
         <Text style={styles.upgradeName} numberOfLines={1}>
@@ -389,7 +531,7 @@ function UpgradeRow({ meta, level, money, onBuy }) {
             ))}
           </View>
         ) : (
-          <Text style={styles.upgradeLevel}>Level {level}</Text>
+          <Text style={styles.upgradeLevel}>LEVEL {level}</Text>
         )}
       </View>
       <Pressable
@@ -402,15 +544,19 @@ function UpgradeRow({ meta, level, money, onBuy }) {
         accessibilityState={{ disabled: maxed || !affordable }}
         style={({ pressed }) => [
           styles.buyButton,
-          maxed && styles.buyButtonMaxed,
-          !maxed && affordable && styles.buyButtonAffordable,
-          pressed && affordable && styles.buyButtonPressed,
+          pressed && affordable && !maxed && styles.buyButtonPressed,
         ]}
       >
+        {affordable && !maxed ? (
+          <LinearGradient
+            colors={['#FFD34D', '#F2A93B']}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         {maxed ? (
-          <Ionicons name="checkmark" size={16} color={palette.textFaint} />
+          <Ionicons name="checkmark" size={15} color={palette.textFaint} />
         ) : (
-          <View style={styles.coinDot} />
+          <View style={[styles.coinDot, affordable && styles.coinDotLit]} />
         )}
         <Text
           style={[
@@ -428,6 +574,7 @@ function UpgradeRow({ meta, level, money, onBuy }) {
 /* ---------------- the game screen ---------------- */
 
 export default function StorageWars({ visible, onClose }) {
+  useFonts({ Oswald_500, Oswald_600, Oswald_700 });
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
@@ -456,6 +603,10 @@ export default function StorageWars({ visible, onClose }) {
   const upgradesOpenRef = useRef(false);
 
   const newWaveAnim = useRef(new Animated.Value(0)).current;
+
+  /* compact locker sizing from the actual screen width */
+  const cellWidth = Math.floor((windowWidth - 24 - 8) / 2);
+  const cellHeight = Math.round(cellWidth * 1.12);
 
   /* load saved game once, the first time the screen opens */
   useEffect(() => {
@@ -716,6 +867,10 @@ export default function StorageWars({ visible, onClose }) {
 
   if (!rendered) return null;
 
+  const multiplierLine = pitySoon
+    ? `Rare+ guaranteed within ${PITY_LIMIT + 1 - opensSinceRare} opens`
+    : `Payout x${waveMultiplier(wave).toFixed(2)} · Base x${baseMultiplier(upgrades.base).toFixed(1)}`;
+
   return (
     <Modal
       transparent
@@ -738,6 +893,12 @@ export default function StorageWars({ visible, onClose }) {
           },
         ]}
       >
+        <LinearGradient
+          colors={['rgba(255,255,255,0.05)', 'rgba(255,255,255,0)']}
+          style={styles.topLight}
+          pointerEvents="none"
+        />
+
         <View
           style={[
             styles.header,
@@ -745,10 +906,8 @@ export default function StorageWars({ visible, onClose }) {
           ]}
         >
           <View style={styles.headerTexts}>
-            <Text style={styles.title}>Storage Wars</Text>
-            <Text style={styles.subtitle}>
-              Tap a locker to pop it open
-            </Text>
+            <Text style={styles.title}>STORAGE WARS</Text>
+            <Text style={styles.subtitle}>PUBLIC UNIT AUCTION</Text>
           </View>
           <Pressable
             {...closePress}
@@ -760,23 +919,31 @@ export default function StorageWars({ visible, onClose }) {
               pressed && styles.closeButtonPressed,
             ]}
           >
-            <Ionicons name="close" size={25} color={palette.textDim} />
+            <Ionicons name="close" size={19} color="#C9CED6" />
           </Pressable>
         </View>
 
         <View style={styles.moneyBar}>
           <View style={styles.coinBadge}>
+            <LinearGradient
+              colors={['#FFD34D', '#E8930C']}
+              style={StyleSheet.absoluteFill}
+            />
             <Text style={styles.coinBadgeText}>$</Text>
           </View>
           <AnimatedMoney value={money} style={styles.moneyText} />
           <View style={styles.waveInfo}>
             <Text style={styles.waveText}>
-              WAVE {wave} · {openedCount}/{lockers.length} opened
+              WAVE {wave} · {openedCount}/{lockers.length} OPEN
             </Text>
-            <Text style={styles.pityText}>
-              {pitySoon
-                ? `Rare+ guaranteed within ${PITY_LIMIT + 1 - opensSinceRare} opens`
-                : `Wave value x${waveMultiplier(wave).toFixed(2)} · base x${baseMultiplier(upgrades.base).toFixed(1)}`}
+            <Text
+              style={[
+                styles.pityText,
+                pitySoon && styles.pityTextUrgent,
+              ]}
+              numberOfLines={1}
+            >
+              {multiplierLine}
             </Text>
           </View>
         </View>
@@ -788,14 +955,23 @@ export default function StorageWars({ visible, onClose }) {
         >
           {rows.map((row, rowIndex) => (
             <View key={rowIndex} style={styles.gridRow}>
-              {row.map((locker) => (
-                <LockerCell
-                  key={locker.id}
-                  locker={locker}
-                  onOpen={handleOpenLocker}
-                />
-              ))}
-              {row.length === 1 ? <View style={styles.lockerPress} /> : null}
+              {row.map((locker, colIndex) => {
+                const serial = `${colIndex === 0 ? 'A' : 'B'}-${String(rowIndex + 1).padStart(2, '0')}`;
+                return (
+                  <LockerCell
+                    key={locker.id}
+                    locker={locker}
+                    serial={serial}
+                    stencil={String(rowIndex + 1).padStart(2, '0')}
+                    width={cellWidth}
+                    height={cellHeight}
+                    onOpen={handleOpenLocker}
+                  />
+                );
+              })}
+              {row.length === 1 ? (
+                <View style={{ width: cellWidth, height: cellHeight }} />
+              ) : null}
             </View>
           ))}
         </ScrollView>
@@ -822,8 +998,12 @@ export default function StorageWars({ visible, onClose }) {
                 pressed && styles.newWaveButtonPressed,
               ]}
             >
-              <Ionicons name="refresh-outline" size={20} color="#1C1C1E" />
-              <Text style={styles.newWaveText}>New Lockers · Wave {wave + 1}</Text>
+              <LinearGradient
+                colors={['#FFD34D', '#F2A93B']}
+                style={StyleSheet.absoluteFill}
+              />
+              <Ionicons name="refresh-outline" size={19} color="#1A1206" />
+              <Text style={styles.newWaveText}>NEW LOCKERS · WAVE {wave + 1}</Text>
             </Pressable>
           </Animated.View>
         ) : null}
@@ -843,8 +1023,15 @@ export default function StorageWars({ visible, onClose }) {
               pressed && styles.upgradesButtonPressed,
             ]}
           >
-            <Ionicons name="construct-outline" size={20} color="#FFFFFF" />
-            <Text style={styles.upgradesButtonText}>Upgrades</Text>
+            <LinearGradient
+              colors={['#31363F', '#1F2229']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.upgradesButtonTick} />
+            <Ionicons name="construct-outline" size={19} color="#E8ECF1" />
+            <Text style={styles.upgradesButtonText}>UPGRADES</Text>
             {totalLevels > 0 ? (
               <View style={styles.levelBadge}>
                 <Text style={styles.levelBadgeText}>{totalLevels}</Text>
@@ -883,10 +1070,15 @@ export default function StorageWars({ visible, onClose }) {
                 },
               ]}
             >
+              <LinearGradient
+                colors={['rgba(255,255,255,0.06)', 'rgba(255,255,255,0)']}
+                style={styles.sheetTopLight}
+                pointerEvents="none"
+              />
               <View {...sheetDragHandlers} style={styles.sheetHeader}>
                 <View style={styles.sheetHandle} />
                 <View style={styles.sheetTitleRow}>
-                  <Text style={styles.sheetTitle}>Upgrades</Text>
+                  <Text style={styles.sheetTitle}>UPGRADES</Text>
                   <View style={styles.sheetMoney}>
                     <View style={styles.coinDot} />
                     <AnimatedMoney value={money} style={styles.sheetMoneyText} />
@@ -927,67 +1119,82 @@ export default function StorageWars({ visible, onClose }) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: palette.bg,
+    backgroundColor: '#0A0B0D',
+  },
+  topLight: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 150,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    paddingHorizontal: spacing.xl,
+    paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
   },
   headerTexts: {
     flex: 1,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-    color: palette.text,
+    fontFamily: FONT_BOLD,
+    fontSize: 21,
+    letterSpacing: 2.2,
+    color: '#F2F4F7',
   },
   subtitle: {
-    fontSize: 13,
-    color: palette.textFaint,
-    marginTop: 2,
+    fontSize: 9.5,
+    fontWeight: '600',
+    letterSpacing: 2.4,
+    color: '#6E747E',
+    marginTop: 3,
   },
   closeButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 38,
+    height: 38,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.glass,
-    overflow: 'hidden',
+    backgroundColor: '#14161A',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
   },
   closeButtonPressed: {
-    backgroundColor: palette.glassStrong,
+    backgroundColor: '#1E2127',
   },
   moneyBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.md,
-    marginHorizontal: spacing.xl,
+    height: 48,
+    paddingHorizontal: spacing.md,
+    marginHorizontal: spacing.md,
     marginTop: spacing.xs,
-    borderRadius: 16,
-    backgroundColor: palette.surface,
+    borderRadius: 10,
+    backgroundColor: '#14161A',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   coinBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#FFC93C',
+    width: 27,
+    height: 27,
+    borderRadius: 13.5,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.4)',
   },
   coinBadgeText: {
-    fontSize: 19,
-    fontWeight: '900',
-    color: '#8A5A00',
+    fontFamily: FONT_BOLD,
+    fontSize: 15,
+    color: '#7A4A00',
   },
   moneyText: {
-    fontSize: 25,
-    fontWeight: '800',
+    fontFamily: FONT_BOLD,
+    fontSize: 21,
+    letterSpacing: 0.3,
     color: '#FFC93C',
   },
   waveInfo: {
@@ -995,78 +1202,283 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   waveText: {
+    fontFamily: FONT_SEMI,
     fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    color: palette.textDim,
+    letterSpacing: 1.4,
+    color: '#C9CED6',
   },
   pityText: {
-    fontSize: 11,
-    color: palette.textFaint,
+    fontSize: 10.5,
+    color: '#7A8089',
     marginTop: 2,
+  },
+  pityTextUrgent: {
+    color: '#FFC93C',
+    fontWeight: '600',
   },
   gridScroll: {
     flex: 1,
   },
   gridContent: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
     paddingBottom: spacing.md,
   },
   gridRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginBottom: 10,
+    gap: 8,
+    marginBottom: 8,
   },
   lockerPress: {
-    flex: 1,
+    flexShrink: 0,
   },
   lockerPressed: {
-    opacity: 0.82,
+    transform: [{ scale: 0.985 }],
+    opacity: 0.94,
   },
-  locker: {
-    flex: 1,
-    aspectRatio: 0.8,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    padding: 12,
-    justifyContent: 'space-between',
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 2 },
+  lockerCell: {
+    borderRadius: 10,
+  },
+  cavity: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#0A0B0D',
+  },
+  cavityTopShade: {
+    height: 14,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+  },
+  cavitySideLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 6,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  cavitySideRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 6,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  cavityFloor: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 12,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.07)',
+  },
+  payoutPlate: {
+    position: 'absolute',
+    bottom: 16,
+    alignSelf: 'center',
+    backgroundColor: '#0C0E11',
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  payoutText: {
+    fontFamily: FONT_SEMI,
+    fontSize: 13,
+    letterSpacing: 0.4,
+  },
+  door: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+    borderBottomColor: 'rgba(0,0,0,0.55)',
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 3 },
     elevation: 6,
   },
-  ventBar: {
-    width: 36,
+  sheen: {
+    position: 'absolute',
+    left: '16%',
+    top: '-20%',
+    width: 44,
+    height: '150%',
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    transform: [{ rotate: '16deg' }],
+  },
+  doorShadeLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 7,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  doorShadeRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 7,
+    backgroundColor: 'rgba(0,0,0,0.22)',
+  },
+  edgeLight: {
+    position: 'absolute',
+    top: 0,
+    left: 8,
+    right: 8,
+    height: 2,
+    borderRadius: 1,
+  },
+  doorTopLeft: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+  },
+  ventSlot: {
+    marginBottom: 6,
+  },
+  ventDark: {
     height: 4,
     borderRadius: 2,
-    marginBottom: 5,
   },
-  handle: {
+  ventHighlight: {
+    height: 1,
+    marginTop: 1,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  idPlate: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: '#14161A',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 4,
+    paddingLeft: 6,
+    paddingRight: 8,
+    paddingVertical: 4,
+    overflow: 'hidden',
+  },
+  idPlateBar: {
+    width: 3,
+    borderRadius: 1.5,
+    marginRight: 6,
+  },
+  idPlateTexts: {
+    justifyContent: 'center',
+  },
+  idPlateSerial: {
+    fontFamily: FONT_BOLD,
+    fontSize: 13,
+    letterSpacing: 1,
+    color: '#E8ECF1',
+    lineHeight: 15,
+  },
+  idPlateTier: {
+    fontSize: 7.5,
+    fontWeight: '700',
+    letterSpacing: 1.6,
+    lineHeight: 9,
+  },
+  rivet: {
+    position: 'absolute',
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: 'rgba(255,255,255,0.28)',
+  },
+  rivetTop: {
+    top: 3,
+    right: 3,
+  },
+  rivetBottom: {
+    bottom: 3,
+    right: 3,
+  },
+  stencil: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '36%',
+    fontFamily: FONT_BOLD,
+    fontSize: 34,
+    letterSpacing: 2,
+    color: 'rgba(255,255,255,0.055)',
+  },
+  handleWrap: {
     position: 'absolute',
     right: 11,
-    top: '40%',
-    width: 6,
-    height: 28,
-    borderRadius: 3,
+    top: '38%',
+    alignItems: 'center',
   },
-  lockBadge: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    borderWidth: 1.5,
-    backgroundColor: 'rgba(0, 0, 0, 0.38)',
+  handleRecess: {
+    width: 16,
+    height: 52,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-    alignSelf: 'center',
   },
-  lockBadgeOpened: {
-    borderColor: palette.border,
+  handleGrip: {
+    width: 6,
+    height: 34,
+    borderRadius: 3,
   },
-  lockerLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    textAlign: 'center',
+  latch: {
+    width: 10,
+    height: 10,
+    borderRadius: 2,
+    marginTop: 6,
+    backgroundColor: '#3A3E45',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.4)',
+  },
+  doorBottomVents: {
+    position: 'absolute',
+    left: 12,
+    bottom: 10,
+  },
+  frame: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+  },
+  hinge: {
+    position: 'absolute',
+    left: -3,
+    width: 7,
+    height: 20,
+    borderRadius: 2,
+    backgroundColor: '#464B54',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.45)',
+  },
+  hingeTop: {
+    top: '15%',
+  },
+  hingeBottom: {
+    top: '68%',
   },
   particleLayer: {
     position: 'absolute',
@@ -1087,27 +1499,26 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    top: '26%',
+    top: '30%',
     alignItems: 'center',
   },
   floatText: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#FFC93C',
-    textShadowColor: 'rgba(0, 0, 0, 0.55)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
-  },
-  floatTextCrit: {
+    fontFamily: FONT_BOLD,
     fontSize: 20,
-    fontWeight: '900',
-    color: '#FFC93C',
-    textShadowColor: 'rgba(0, 0, 0, 0.6)',
+    letterSpacing: 0.4,
+    textShadowColor: 'rgba(0,0,0,0.7)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 5,
   },
+  floatTextCrit: {
+    fontSize: 22,
+    color: '#FFC93C',
+    textShadowColor: 'rgba(0,0,0,0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
+  },
   newWaveWrap: {
-    paddingHorizontal: spacing.xl,
+    paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
   },
   newWaveButton: {
@@ -1115,20 +1526,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    minHeight: 54,
-    borderRadius: 14,
-    backgroundColor: '#FFC93C',
+    height: 50,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.35)',
   },
   newWaveButtonPressed: {
-    opacity: 0.85,
+    opacity: 0.88,
   },
   newWaveText: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#1C1C1E',
+    fontFamily: FONT_BOLD,
+    fontSize: 16,
+    letterSpacing: 1.2,
+    color: '#1A1206',
   },
   bottomBar: {
-    paddingHorizontal: spacing.xl,
+    paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
   },
   upgradesButton: {
@@ -1136,31 +1550,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    minHeight: 52,
-    borderRadius: 14,
-    backgroundColor: palette.accent,
+    height: 48,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  upgradesButtonTick: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
+    backgroundColor: '#FFC93C',
   },
   upgradesButtonPressed: {
-    opacity: 0.85,
+    opacity: 0.88,
   },
   upgradesButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
+    fontFamily: FONT_SEMI,
+    fontSize: 15,
+    letterSpacing: 1.6,
+    color: '#EDEFF2',
   },
   levelBadge: {
-    minWidth: 24,
-    height: 24,
-    borderRadius: 12,
-    paddingHorizontal: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    backgroundColor: '#FFC93C',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
   },
   levelBadgeText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#FFFFFF',
+    fontFamily: FONT_BOLD,
+    fontSize: 11.5,
+    color: '#1A1206',
   },
   sheetLayer: {
     position: 'absolute',
@@ -1174,28 +1596,36 @@ const styles = StyleSheet.create({
   },
   sheetBackdropFill: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
   sheet: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: palette.bgElevated,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.border,
-    paddingHorizontal: spacing.xl,
+    backgroundColor: '#121317',
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: spacing.md,
+    overflow: 'hidden',
+  },
+  sheetTopLight: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 90,
   },
   sheetHeader: {
     paddingTop: spacing.sm,
   },
   sheetHandle: {
-    width: 40,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: palette.borderStrong,
+    width: 44,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#3A3E45',
     alignSelf: 'center',
     marginVertical: spacing.sm,
   },
@@ -1205,9 +1635,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sheetTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: palette.text,
+    fontFamily: FONT_SEMI,
+    fontSize: 17,
+    letterSpacing: 1.8,
+    color: '#F2F4F7',
   },
   sheetMoney: {
     flexDirection: 'row',
@@ -1215,13 +1646,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   sheetMoneyText: {
-    fontSize: 16,
-    fontWeight: '800',
+    fontFamily: FONT_SEMI,
+    fontSize: 15,
+    letterSpacing: 0.3,
     color: '#FFC93C',
   },
   sheetHint: {
-    fontSize: 12,
-    color: palette.textFaint,
+    fontSize: 11.5,
+    color: '#7A8089',
     marginTop: 3,
     marginBottom: spacing.xs,
   },
@@ -1232,88 +1664,95 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 14,
+    paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255, 255, 255, 0.07)',
+    borderBottomColor: 'rgba(255,255,255,0.06)',
   },
   upgradeIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#1D2026',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
   },
   upgradeTexts: {
     flex: 1,
   },
   upgradeName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: palette.text,
+    fontFamily: FONT_SEMI,
+    fontSize: 15,
+    letterSpacing: 0.4,
+    color: '#EDEFF2',
   },
   upgradeEffect: {
-    fontSize: 13,
-    color: palette.textFaint,
+    fontSize: 12.5,
+    color: '#9BA1A9',
     marginTop: 1,
   },
   upgradeEffectNext: {
+    fontFamily: FONT_SEMI,
     color: '#FFC93C',
-    fontWeight: '700',
   },
   upgradeLevel: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
-    letterSpacing: 0.6,
-    color: palette.textFaint,
-    marginTop: 3,
+    letterSpacing: 1.2,
+    color: '#7A8089',
+    marginTop: 4,
   },
   pips: {
     flexDirection: 'row',
     gap: 4,
-    marginTop: 5,
+    marginTop: 6,
   },
   pip: {
-    width: 14,
-    height: 5,
-    borderRadius: 2.5,
+    width: 13,
+    height: 4,
+    borderRadius: 2,
   },
   pipEmpty: {
-    backgroundColor: palette.surface3,
+    backgroundColor: '#26292F',
   },
   buyButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minWidth: 92,
+    minWidth: 94,
     minHeight: 42,
     paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: palette.surface3,
-  },
-  buyButtonAffordable: {
-    backgroundColor: '#FFC93C',
-  },
-  buyButtonMaxed: {
-    backgroundColor: palette.surface3,
+    borderRadius: 8,
+    overflow: 'hidden',
+    backgroundColor: '#1E2127',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
   },
   buyButtonPressed: {
-    transform: [{ scale: 0.94 }],
+    transform: [{ scale: 0.95 }],
   },
   buyButtonText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: palette.textFaint,
+    fontFamily: FONT_SEMI,
+    fontSize: 14.5,
+    letterSpacing: 0.3,
+    color: '#6E747E',
   },
   buyButtonTextAffordable: {
-    color: '#1C1C1E',
+    fontFamily: FONT_BOLD,
+    color: '#1A1206',
   },
   coinDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: '#FFC93C',
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    backgroundColor: '#3A3E45',
     borderWidth: 1,
-    borderColor: '#A97B0F',
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  coinDotLit: {
+    backgroundColor: 'rgba(138,90,0,0.35)',
+    borderColor: '#8A5A00',
   },
 });
