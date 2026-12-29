@@ -33,6 +33,7 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
   const progress = useRef(new Animated.Value(0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
+  const closeSafetyRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [rendered, setRendered] = useState(false);
@@ -40,30 +41,52 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
   useEffect(() => {
     if (!visible) return;
     closingRef.current = false;
+    if (closeSafetyRef.current) {
+      clearTimeout(closeSafetyRef.current);
+      closeSafetyRef.current = null;
+    }
     setRendered(true);
     progress.setValue(0);
     dragY.setValue(0);
+    let settled = false;
     animateExpand(progress, 1, {
       spring: EXPAND_LAYOUT_SPRING,
       useNativeDriver: false,
-    }).start();
+    }).start(() => {
+      settled = true;
+    });
+    // Safety: if the spring's completion is ever lost on iOS, the
+    // morph would strand invisible at progress 0. Force the
+    // resting frame instead of staying dead.
+    const safety = setTimeout(() => {
+      if (!settled) progress.setValue(1);
+    }, 900);
+    return () => clearTimeout(safety);
   }, [visible, progress]);
 
   const handleClose = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
     dragY.setValue(0);
+    let settled = false;
+    const finishClose = () => {
+      if (settled) return;
+      settled = true;
+      setRendered(false);
+      onCloseRef.current();
+    };
     Animated.timing(progress, {
       toValue: 0,
       duration: 260,
       easing: Easing.inOut(Easing.cubic),
       useNativeDriver: false,
     }).start(({ finished }) => {
-      if (finished) {
-        setRendered(false);
-        onCloseRef.current();
-      }
+      if (finished) finishClose();
     });
+    // Safety: never leave an invisible-but-mounted Modal
+    // swallowing touches if the completion callback is lost.
+    // Cleared on the next open.
+    closeSafetyRef.current = setTimeout(finishClose, 450);
   }, [progress]);
   const closePress = useInstantPress(handleClose);
 
@@ -118,6 +141,7 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
     <Modal
       transparent
       animationType="none"
+      presentationStyle="overFullScreen"
       visible={rendered}
       onRequestClose={handleClose}
     >

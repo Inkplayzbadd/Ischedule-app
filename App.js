@@ -796,17 +796,39 @@ function AppShell() {
     setMenuOpen(false);
   }, []);
 
-  // Presenting a Modal in the same tick the menu popover's Modal
-  // dismisses silently drops the presentation on iOS (Settings
-  // looked dead). Defer sheet opens until the dismissal has
-  // landed — the same handoff Storage Wars uses below.
+  // Presenting a Modal while the menu popover's Modal is still
+  // dismissing silently drops the presentation on iOS (Settings
+  // and Minigames looked dead). Row taps therefore queue their
+  // presentation instead of presenting directly: the popover's
+  // onClosed — fired once its exit animation has unmounted its
+  // Modal — flushes the queue. A fallback timer covers the signal
+  // ever being lost (iOS 26 teardown quirks), so a sheet always
+  // lands instead of staying dead.
+  const pendingSheetRef = useRef(null);
   const pendingSheetTimerRef = useRef(null);
-  const presentAfterMenuClose = useCallback((present) => {
+  const flushPendingSheet = useCallback(() => {
     if (pendingSheetTimerRef.current) {
       clearTimeout(pendingSheetTimerRef.current);
+      pendingSheetTimerRef.current = null;
     }
-    pendingSheetTimerRef.current = setTimeout(present, 420);
+    const present = pendingSheetRef.current;
+    pendingSheetRef.current = null;
+    if (!present) return;
+    // A beat of grace after the popover unmounts so iOS finishes
+    // tearing its view controller down before the next Modal
+    // presents (same-turn present-after-dismiss still collides).
+    setTimeout(present, 60);
   }, []);
+  const presentAfterMenuClose = useCallback(
+    (present) => {
+      pendingSheetRef.current = present;
+      if (pendingSheetTimerRef.current) {
+        clearTimeout(pendingSheetTimerRef.current);
+      }
+      pendingSheetTimerRef.current = setTimeout(flushPendingSheet, 700);
+    },
+    [flushPendingSheet],
+  );
 
   // Restore Data row in the hamburger popover: opens the Restore
   // Data sheet (paste-text box) once the popover has dismissed.
@@ -818,21 +840,14 @@ function AppShell() {
 
   // Minigames row (hamburger popover, right below Restore Data):
   // morphs into the Minigames hub from this row's rect, exactly
-  // like the Settings row morphs into Main Settings. Open on the
-  // press itself from the layout-cached row rect, then refine.
+  // like the Settings row morphs into Main Settings. Opens from
+  // the layout-cached row rect once the popover has closed.
   const handlePressMinigamesMenuRow = useCallback(() => {
     setMinigamesOrigin(
       minigamesOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
     );
     closeMenu();
     presentAfterMenuClose(() => setMinigamesOpen(true));
-    minigamesRowRef.current?.measureInWindow?.((x, y, width, height) => {
-      if (width > 0 && height > 0) {
-        const rect = { x, y, width, height };
-        minigamesOriginRef.current = rect;
-        setMinigamesOrigin(rect);
-      }
-    });
   }, [closeMenu, presentAfterMenuClose]);
   const minigamesRowPress = useInstantPress(handlePressMinigamesMenuRow);
 
@@ -845,21 +860,15 @@ function AppShell() {
   }, []);
 
   const handlePressSettingsMenuRow = useCallback(() => {
-    // Open on the press itself from the layout-cached row rect,
-    // then refine it when measureInWindow answers — waiting only
-    // on the measurement added input delay on iOS.
+    // Open from the layout-cached row rect (refreshed by the row's
+    // onLayout while the popover is up). Measuring again here raced
+    // the popover's dismissal and could overwrite the origin with
+    // the exiting panel's frame.
     setSettingsOrigin(
       settingsOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
     );
     closeMenu();
     presentAfterMenuClose(() => setSettingsOpen(true));
-    settingsRowRef.current?.measureInWindow?.((x, y, width, height) => {
-      if (width > 0 && height > 0) {
-        const rect = { x, y, width, height };
-        settingsOriginRef.current = rect;
-        setSettingsOrigin(rect);
-      }
-    });
   }, [closeMenu, presentAfterMenuClose]);
   const settingsRowPress = useInstantPress(handlePressSettingsMenuRow);
 
@@ -3316,6 +3325,7 @@ function AppShell() {
         open={menuOpen}
         anchorRect={menuAnchor}
         onClose={closeMenu}
+        onClosed={flushPendingSheet}
         width={MENU_POPOVER.width}
         borderRadius={MENU_POPOVER.borderRadius}
         contentStyle={styles.menuPopContent}
