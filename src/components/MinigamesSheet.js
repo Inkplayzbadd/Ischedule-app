@@ -22,9 +22,9 @@ import useInstantPress from '../utils/useInstantPress';
  * and collapses back on close. Dragging the header down also
  * dismisses. Lists the available minigames the same way Main
  * Settings lists its Starting screen selector: a self-sized card
- * row, with the Restart action beside it.
+ * row.
  */
-export default function MinigamesSheet({ visible, origin, onClose, onOpenStorageWars, onRestartStorageWars }) {
+export default function MinigamesSheet({ visible, origin, onClose, onOpenStorageWars }) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const progress = useRef(new Animated.Value(0)).current;
@@ -71,42 +71,6 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
     handleClose();
   }, [handleClose, onOpenStorageWars]);
   const storageWarsPress = useInstantPress(handleOpenStorageWars);
-
-  // Two-tap confirm: the first tap arms Restart (label flips to
-  // "Confirm?" on a red-tinted pill); a second tap within the
-  // window actually resets. Letting the window lapse, or closing
-  // the sheet, disarms it back to plain "Restart".
-  const [restartArmed, setRestartArmed] = useState(false);
-  const restartTimerRef = useRef(null);
-  const clearRestartTimer = useCallback(() => {
-    if (restartTimerRef.current) {
-      clearTimeout(restartTimerRef.current);
-      restartTimerRef.current = null;
-    }
-  }, []);
-  useEffect(() => {
-    if (!visible) {
-      setRestartArmed(false);
-      clearRestartTimer();
-    }
-  }, [visible, clearRestartTimer]);
-  useEffect(() => clearRestartTimer, [clearRestartTimer]);
-
-  const handleRestart = useCallback(() => {
-    if (!restartArmed) {
-      setRestartArmed(true);
-      clearRestartTimer();
-      restartTimerRef.current = setTimeout(() => {
-        restartTimerRef.current = null;
-        setRestartArmed(false);
-      }, 2800);
-      return;
-    }
-    clearRestartTimer();
-    setRestartArmed(false);
-    if (onRestartStorageWars) onRestartStorageWars();
-  }, [onRestartStorageWars, restartArmed, clearRestartTimer]);
-  const restartPress = useInstantPress(handleRestart);
 
   const dragHandlers = useMemo(
     () =>
@@ -203,59 +167,30 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
         </View>
 
         <Text style={styles.label}>Games</Text>
-        <View style={styles.gamesRow}>
-          <View style={styles.optionsCard}>
-            <Pressable
-              {...storageWarsPress}
-              accessibilityRole="button"
-              accessibilityLabel="Storage Wars"
-              style={({ pressed }) => [
-                styles.optionRow,
-                pressed && styles.optionRowPressed,
-              ]}
-            >
-              <Ionicons
-                name="lock-closed-outline"
-                size={26}
-                color={palette.text}
-              />
-              <Text style={styles.optionText}>Storage Wars</Text>
-              <Ionicons
-                name="chevron-forward"
-                size={20}
-                color={palette.textFaint}
-              />
-            </Pressable>
-          </View>
+        <View style={styles.optionsCard}>
           <Pressable
-            {...restartPress}
-            hitSlop={10}
+            {...storageWarsPress}
             accessibilityRole="button"
-            accessibilityLabel={
-              restartArmed ? 'Confirm restart Storage Wars' : 'Restart Storage Wars'
-            }
+            accessibilityLabel="Storage Wars"
+            style={({ pressed }) => [
+              styles.optionRow,
+              pressed && styles.optionRowPressed,
+            ]}
           >
-            <View
-              style={[
-                styles.restartWrap,
-                restartArmed && styles.restartWrapArmed,
-              ]}
-            >
-              <Ionicons
-                name={restartArmed ? 'alert-circle-outline' : 'refresh-outline'}
-                size={16}
-                color={palette.danger}
-              />
-              <Text style={styles.restartText}>
-                {restartArmed ? 'Confirm?' : 'Restart'}
-              </Text>
-            </View>
+            <Ionicons
+              name="lock-closed-outline"
+              size={26}
+              color={palette.text}
+            />
+            <Text style={styles.optionText}>Storage Wars</Text>
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={palette.textFaint}
+            />
           </Pressable>
         </View>
-        <Text style={styles.hint}>
-          Restart clears Storage Wars cash, upgrades and the current wave. Tap
-          it twice to confirm.
-        </Text>
+
       </Animated.View>
     </Animated.View>
   );
@@ -305,13 +240,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     marginBottom: spacing.xs,
   },
-  // Game selector container with the Restart action beside it
-  // (same arrangement as Starting screen + Apply changes).
-  gamesRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
   optionsCard: {
     alignSelf: 'flex-start',
     borderRadius: radius.lg,
@@ -333,28 +261,5 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '600',
     color: palette.text,
-  },
-  restartWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  restartWrapArmed: {
-    backgroundColor: palette.dangerSoft,
-  },
-  restartText: {
-    color: palette.danger,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  hint: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: palette.textFaint,
-    marginTop: 10,
-    maxWidth: 300,
   },
 });

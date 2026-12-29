@@ -173,7 +173,6 @@ function AppShell() {
   const [storageWarsOpen, setStorageWarsOpen] = useState(false);
   const [minigamesOpen, setMinigamesOpen] = useState(false);
   const [minigamesOrigin, setMinigamesOrigin] = useState(null);
-  const [storageWarsResetNonce, setStorageWarsResetNonce] = useState(0);
   const [startView, setStartView] = useState('schedule');
   // Main Settings behaviour (checked-below ordering, add-to-top,
   // board columns, text size, delete confirmations, Dark Mode).
@@ -726,20 +725,6 @@ function AppShell() {
   // never animate over each other.
   const handleOpenStorageWars = useCallback(() => {
     setTimeout(() => setStorageWarsOpen(true), 200);
-  }, []);
-
-  // Restart beside Storage Wars in the hub: Storage Wars watches
-  // the nonce and resets cash/upgrades/wave/lockers to defaults.
-  const handleRestartStorageWars = useCallback(() => {
-    setStorageWarsResetNonce((n) => n + 1);
-    try {
-      const haptic = Haptics.notificationAsync(
-        Haptics.NotificationFeedbackType.Success,
-      );
-      if (haptic && typeof haptic.catch === 'function') haptic.catch(() => {});
-    } catch (e) {
-      // Haptics are best-effort.
-    }
   }, []);
 
   const handlePressSettingsMenuRow = useCallback(() => {
@@ -3362,7 +3347,6 @@ function AppShell() {
       <StorageWars
         visible={storageWarsOpen}
         onClose={() => setStorageWarsOpen(false)}
-        resetNonce={storageWarsResetNonce}
       />
 
       <MinigamesSheet
@@ -3370,7 +3354,6 @@ function AppShell() {
         origin={minigamesOrigin}
         onClose={() => setMinigamesOpen(false)}
         onOpenStorageWars={handleOpenStorageWars}
-        onRestartStorageWars={handleRestartStorageWars}
       />
 
       <AssignmentsOverview

@@ -550,7 +550,7 @@ function UpgradeRow({ meta, level, money, onBuy }) {
 
 /* ---------------- the game screen ---------------- */
 
-export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
+export default function StorageWars({ visible, onClose }) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
@@ -572,6 +572,26 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
   });
   const [lockers, setLockers] = useState([]);
   const [opensSinceRare, setOpensSinceRare] = useState(0);
+
+  // Restart (button beside the title): two-tap confirm. The first
+  // tap arms it (label flips to "Confirm?" on a red-tinted pill);
+  // a second tap within the window resets the whole game. Letting
+  // the window lapse, or closing the screen, disarms it.
+  const [restartArmed, setRestartArmed] = useState(false);
+  const restartTimerRef = useRef(null);
+  const clearRestartTimer = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => {
+    if (!visible) {
+      setRestartArmed(false);
+      clearRestartTimer();
+    }
+  }, [visible, clearRestartTimer]);
+  useEffect(() => clearRestartTimer, [clearRestartTimer]);
 
   const [sheetRendered, setSheetRendered] = useState(false);
   const sheetAnim = useRef(new Animated.Value(0)).current;
@@ -634,21 +654,7 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
     ).catch(() => {});
   }, [loaded, money, wave, upgrades, lockers, opensSinceRare]);
 
-  /* Restart (Minigames sheet): back to defaults - no cash, no
-   * upgrades, wave 1, every locker closed. The persist effect
-   * above writes the fresh state over the saved game. */
-  const lastResetNonceRef = useRef(0);
-  useEffect(() => {
-    if (!resetNonce || resetNonce <= lastResetNonceRef.current) return;
-    lastResetNonceRef.current = resetNonce;
-    const fresh = freshGame();
-    setMoney(fresh.money);
-    setWave(fresh.wave);
-    setUpgrades(fresh.upgrades);
-    setLockers(fresh.lockers);
-    setOpensSinceRare(fresh.opensSinceRare);
-    setLoaded(true);
-  }, [resetNonce]);
+
 
   /* screen enter/exit */
   useEffect(() => {
@@ -721,6 +727,32 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
       }
     });
   }, [sheetAnim, sheetDragY]);
+
+  const handleRestart = useCallback(() => {
+    if (!restartArmed) {
+      setRestartArmed(true);
+      clearRestartTimer();
+      restartTimerRef.current = setTimeout(() => {
+        restartTimerRef.current = null;
+        setRestartArmed(false);
+      }, 2800);
+      return;
+    }
+    clearRestartTimer();
+    setRestartArmed(false);
+    if (upgradesOpenRef.current) closeUpgrades();
+    // Back to defaults: no cash, no upgrades, wave 1, every
+    // locker closed. The persist effect writes the fresh state
+    // over the saved game.
+    const fresh = freshGame();
+    setMoney(fresh.money);
+    setWave(fresh.wave);
+    setUpgrades(fresh.upgrades);
+    setLockers(fresh.lockers);
+    setOpensSinceRare(fresh.opensSinceRare);
+    setLoaded(true);
+  }, [restartArmed, clearRestartTimer, closeUpgrades]);
+  const restartPress = useInstantPress(handleRestart);
 
   const sheetDragHandlers = useMemo(
     () =>
@@ -898,6 +930,35 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
         >
           <View style={styles.headerTexts}>
             <Text style={styles.title}>Storage Wars</Text>
+            <Pressable
+              {...restartPress}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={
+                restartArmed
+                  ? 'Confirm restart Storage Wars'
+                  : 'Restart Storage Wars'
+              }
+              style={({ pressed }) => [
+                styles.restartButton,
+                restartArmed && styles.restartButtonArmed,
+                pressed && styles.restartButtonPressed,
+              ]}
+            >
+              <Ionicons
+                name={restartArmed ? 'alert-circle-outline' : 'refresh-outline'}
+                size={14}
+                color={restartArmed ? '#FF6359' : '#C9CED6'}
+              />
+              <Text
+                style={[
+                  styles.restartButtonText,
+                  restartArmed && styles.restartButtonTextArmed,
+                ]}
+              >
+                {restartArmed ? 'Confirm?' : 'Restart'}
+              </Text>
+            </Pressable>
           </View>
           <Pressable
             {...closePress}
@@ -1116,6 +1177,9 @@ const styles = StyleSheet.create({
   },
   headerTexts: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   title: {
     fontWeight: '700',
@@ -1134,6 +1198,32 @@ const styles = StyleSheet.create({
   },
   closeButtonPressed: {
     backgroundColor: '#1E2127',
+  },
+  restartButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 28,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#14161A',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+  },
+  restartButtonArmed: {
+    backgroundColor: 'rgba(255,81,71,0.14)',
+    borderColor: 'rgba(255,81,71,0.5)',
+  },
+  restartButtonPressed: {
+    backgroundColor: '#1E2127',
+  },
+  restartButtonText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#C9CED6',
+  },
+  restartButtonTextArmed: {
+    color: '#FF6359',
   },
   moneyBar: {
     flexDirection: 'row',
