@@ -166,7 +166,7 @@ export default function TodoEditor({
               showsVerticalScrollIndicator={false}
             >
               <Text style={styles.label}>Assignment</Text>
-              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+              <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={title}
                 onChangeText={(text) => {
                   setTitle(text);
@@ -192,7 +192,7 @@ export default function TodoEditor({
               />
 
               <Text style={styles.label}>Category</Text>
-              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+              <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={category}
                 onChangeText={(text) => {
                   handleCategoryChange(text);

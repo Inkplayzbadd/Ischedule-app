@@ -183,7 +183,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
             </View>
 
             <View style={styles.inputRow}>
-              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+              <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={title}
                 onChangeText={(text) => {
                   setTitle(text);

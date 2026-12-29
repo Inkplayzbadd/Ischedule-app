@@ -2502,7 +2502,7 @@ function AppShell() {
                 ]}
               >
                 <Ionicons name="search-outline" size={18} color={palette.textFaint} />
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={searchQuery}
                   onChangeText={(text) => {
                     setSearchQuery(text);

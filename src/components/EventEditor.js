@@ -360,7 +360,7 @@ export default function EventEditor({
                 ]}
               >
                 <Text style={styles.fieldLabel}>Title</Text>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={title}
                   onChangeText={(text) => {
                     setTitle(text);
@@ -449,7 +449,7 @@ export default function EventEditor({
 
               <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
                 <Text style={styles.fieldLabel}>Description (optional)</Text>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={notes}
                   onChangeText={(text) => {
                     setNotes(text);

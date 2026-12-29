@@ -1038,7 +1038,7 @@ export default function TodoCard({
                     squareHeight={144}
                   />
                 </View>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={renameDraft}
                   onChangeText={(text) => {
@@ -1142,7 +1142,7 @@ export default function TodoCard({
                 <Text style={styles.renameTitle} numberOfLines={1}>
                   {itemRenameTodo ? `Edit mode - ${itemRenameTodo.title}` : 'Edit mode'}
                 </Text>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={itemRenameDraft}
                   onChangeText={(text) => {
@@ -1244,7 +1244,7 @@ export default function TodoCard({
                 <Text style={styles.renameTitle} numberOfLines={1}>
                   {group.category}
                 </Text>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={addDraft}
                   onChangeText={(text) => {

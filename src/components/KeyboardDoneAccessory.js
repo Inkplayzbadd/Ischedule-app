@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { BlurView } from 'expo-blur';
 import { palette } from '../theme';
 import {
   applyAccessoryText,
@@ -82,7 +83,13 @@ export default function KeyboardDoneAccessory() {
   return (
     <InputAccessoryView nativeID={KEYBOARD_DONE_ACCESSORY_ID}>
       <View style={styles.bar}>
-        <TextInput
+        <BlurView
+          intensity={70}
+          tint="dark"
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+        <TextInput keyboardAppearance="dark"
           inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
           value={text}
           onChangeText={applyAccessoryText}
@@ -139,35 +146,39 @@ export default function KeyboardDoneAccessory() {
   );
 }
 
+// Styled to match iOS's native dark accessory toolbar exactly:
+// blurred dark material, hairline top separator, the secondary
+// grey fill for the field, system-blue text buttons with a
+// semibold Done at the right end.
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: '#1C1C1E',
+    paddingVertical: 4,
+    backgroundColor: 'rgba(28, 28, 30, 0.55)',
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: palette.separator,
+    borderTopColor: 'rgba(255, 255, 255, 0.15)',
   },
   mirrorInput: {
     flex: 1,
     minWidth: 0,
     height: 36,
-    borderRadius: 8,
-    backgroundColor: '#000000',
+    borderRadius: 10,
+    backgroundColor: 'rgba(120, 120, 128, 0.24)',
     paddingHorizontal: 10,
     fontSize: 15,
     color: palette.text,
   },
   action: {
-    color: palette.text,
-    fontSize: 14,
-    fontWeight: '600',
+    color: '#0A84FF',
+    fontSize: 16,
+    fontWeight: '500',
     paddingHorizontal: 6,
   },
   done: {
-    color: palette.accent,
+    color: '#0A84FF',
     fontSize: 17,
     fontWeight: '600',
     paddingHorizontal: 4,

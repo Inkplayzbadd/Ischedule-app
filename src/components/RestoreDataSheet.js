@@ -586,7 +586,7 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
                               ]}
                             />
                             {isEditing ? (
-                              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                              <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                                 style={styles.renameInput}
                                 value={renameDraft}
                                 onChangeText={(text) => {

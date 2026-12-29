@@ -203,7 +203,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
             </View>
 
             <View style={styles.inputRow}>
-              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+              <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={name}
                 onChangeText={(text) => {
                   setName(text);
