@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 
 /**
@@ -16,6 +16,8 @@ import AccentGlossFill from './AccentGlossFill';
  * onSelect(option).
  */
 export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const count = options.length;
   const [trackWidth, setTrackWidth] = useState(0);
   const progress = useRef(new Animated.Value(activeIndex >= 0 ? activeIndex : 0)).current;
@@ -214,7 +216,8 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
 }
 
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   wrap: {
     height: 46,
     flexDirection: 'row',
@@ -254,4 +257,8 @@ const styles = StyleSheet.create({
   labelSelected: {
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

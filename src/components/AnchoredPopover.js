@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { palette, radius, shadow, spacing } from '../theme';
+import { MENU_POPOVER, palette, radius, shadow, spacing, paletteLight, useTheme } from '../theme';
 import { animateExpand } from '../utils/motion';
 
 /**
@@ -33,17 +33,33 @@ export default function AnchoredPopover({
   open,
   anchorRect,
   onClose,
-  width = 208,
-  borderRadius = radius.md,
+  width = MENU_POPOVER.width,
+  borderRadius = MENU_POPOVER.borderRadius,
   contentStyle,
   solid = false,
   arrowOffset,
   children,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const { width: windowWidth } = useWindowDimensions();
   const anim = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(false);
   const mountedRef = useRef(false);
+  // Mount in the same commit that `open` flips (adjusting state
+  // during render) instead of waiting for the effect below, so the
+  // popover — and its Modal — is up on the tap frame itself with no
+  // extra render/effect round-trip adding perceived input delay
+  // on iOS. The effect still runs the entrance spring right after.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      mountedRef.current = true;
+      setMounted(true);
+      anim.setValue(0);
+    }
+  }
 
   useEffect(() => {
     if (open) {
@@ -167,7 +183,8 @@ export default function AnchoredPopover({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   root: {
     flex: 1,
   },
@@ -221,4 +238,8 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     transform: [{ rotate: '45deg' }],
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

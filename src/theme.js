@@ -1,7 +1,8 @@
 /**
  * Central design tokens for the app. Everything visual flows from here so the
- * dark theme stays consistent across screens.
+ * theme stays consistent across screens.
  */
+import { createContext, useContext } from 'react';
 
 export const palette = {
   // Semantic colors (iOS-style names; dark-mode values — app is dark-only).
@@ -46,6 +47,78 @@ export const palette = {
   dangerSoft: 'rgba(255, 69, 58, 0.16)',
   success: '#30D158',
   warning: '#FF9F0A',
+};
+
+/**
+ * Light-mode counterpart of `palette` (Main Settings "Dark Mode"
+ * off): same keys, iOS light values. The app's glassy surfaces keep
+ * working in light mode mainly through `surface`/`text` swaps.
+ */
+export const paletteLight = {
+  systemBackground: '#F2F2F7',
+  secondarySystemBackground: '#FFFFFF',
+  tertiarySystemBackground: '#F2F2F7',
+  quaternarySystemBackground: '#E5E5EA',
+  label: '#1C1C1E',
+  secondaryLabel: '#3A3A3C',
+  tertiaryLabel: '#6E6E73',
+  separator: 'rgba(60, 60, 67, 0.15)',
+
+  bg: '#F2F2F7',
+  bgElevated: '#FFFFFF',
+  surface: '#FFFFFF',
+  surface2: '#F2F2F7',
+  surface3: '#E5E5EA',
+  border: '#C6C6C8',
+  borderStrong: '#AEAEB2',
+  text: '#1C1C1E',
+  textDim: '#3A3A3C',
+  textFaint: '#8E8E93',
+
+  accent: '#2563EB',
+  accentDeep: '#1E40AF',
+  accentText: '#2563EB',
+  onAccent: '#FFFFFF',
+
+  glass: 'rgba(60, 60, 67, 0.10)',
+  glassStrong: 'rgba(60, 60, 67, 0.18)',
+  glassBorder: '#C6C6C8',
+  sheetGlass: '#F2F2F7',
+  sheetGlassSoft: '#FFFFFF',
+
+  material: 'rgba(242, 242, 247, 0.82)',
+  materialStrong: 'rgba(255, 255, 255, 0.88)',
+
+  danger: '#FF3B30',
+  dangerSoft: 'rgba(255, 59, 48, 0.14)',
+  success: '#34C759',
+  warning: '#FF9500',
+};
+
+/**
+ * The active palette for the current render tree (dark `palette`
+ * by default, `paletteLight` when Main Settings Dark Mode is off).
+ * App provides it at the root; components read it via `useTheme()`
+ * into a local `palette` shadow so every `palette.*` reference -
+ * inline styles and StyleSheet factories alike - follows the
+ * toggle without call-site changes.
+ */
+export const ThemeContext = createContext(palette);
+
+export function useTheme() {
+  return useContext(ThemeContext);
+}
+
+/**
+ * Font-size multipliers for the Main Settings "Text size" choice.
+ * Applied to the Tasks board's category names and assignment titles
+ * (the app's main reading text).
+ */
+export const TEXT_SCALES = {
+  small: 0.88,
+  default: 1,
+  large: 1.16,
+  xlarge: 1.32,
 };
 
 /**
@@ -104,6 +177,32 @@ export function softHex(hex, alpha = 0.16) {
     .padStart(2, '0');
   return `${hex}${a}`;
 }
+
+/**
+ * Shared metrics for the small anchored dropdown menus — the top-left
+ * hamburger menu and every popover of the same family (per-category
+ * Edit/Delete gear popovers, empty-box gear popover, Starting screen
+ * selector). Single source of truth so they all render at exactly
+ * the same size: 208 wide, radius 10, 36px rows, 20px icons, 15px
+ * medium text.
+ *
+ * The Edit/Delete gear popovers deliberately break the width: at
+ * 208x86 they read as a wide rectangle, so they use a shortened
+ * 128px width at the same height — a squarer, snug fit for their
+ * two short labels — with rounder 20px corners.
+ */
+export const MENU_POPOVER = {
+  width: 208,
+  borderRadius: 10,
+  rowMinHeight: 36,
+  rowBorderRadius: 8,
+  iconSize: 20,
+  textSize: 15,
+  textWeight: '500',
+  gearWidth: 128,
+  gearBorderRadius: 20,
+  gearRowBorderRadius: 12,
+};
 
 export const spacing = {
   xs: 4,

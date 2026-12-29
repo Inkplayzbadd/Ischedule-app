@@ -18,13 +18,14 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import { extractStructuredList } from '../services/visionExtraction';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
@@ -57,6 +58,8 @@ function safeHaptic(fn) {
 }
 
 function RestoreItemRow({ item, sectionId, isDragSource, registerNode, onDelete, dragHandlersRef }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -103,6 +106,8 @@ function RestoreItemRow({ item, sectionId, isDragSource, registerNode, onDelete,
 }
 
 export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onClose, onSave, onRetrySource }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const windowHeightRef = useRef(windowHeight);
@@ -487,7 +492,13 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
       >
         <View style={styles.root}>
           <Animated.View style={[styles.backdrop, { opacity: backdropAnim }]}>
-            <Pressable style={styles.flex} onPress={animateClose} accessibilityLabel="Dismiss" />
+            <Pressable
+              style={styles.flex}
+              onPress={() => {
+                if (!dismissKeyboardIfOpen()) animateClose();
+              }}
+              accessibilityLabel="Dismiss"
+            />
           </Animated.View>
 
           <Animated.View
@@ -565,7 +576,8 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
                   <ScrollView
                     style={styles.flex}
                     contentContainerStyle={styles.editorContent}
-                    showsVerticalScrollIndicator={false}
+                    showsVerticalScrollIndicator
+                    indicatorStyle="white"
                     scrollEnabled={!drag}
                     onLayout={() => setTimeout(measureDragTargets, 80)}
                   >
@@ -586,7 +598,7 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
                               ]}
                             />
                             {isEditing ? (
-                              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                              <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                                 style={styles.renameInput}
                                 value={renameDraft}
                                 onChangeText={(text) => {
@@ -695,7 +707,8 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   flex: { flex: 1 },
   root: {
     flex: 1,
@@ -958,4 +971,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

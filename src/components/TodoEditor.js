@@ -15,14 +15,18 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
+  syncAccessoryColor,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
+import useRecentColors from '../hooks/useRecentColors';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
+import { DEFAULT_TODO_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import ColorPicker from './ColorPicker';
+import RingCheckmark from './RingCheckmark';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 
 /**
@@ -38,6 +42,8 @@ export default function TodoEditor({
   onClose,
   onSave,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const closePress = useInstantPress(onClose);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
@@ -45,6 +51,15 @@ export default function TodoEditor({
   const [error, setError] = useState('');
   const isEditing = Boolean(initialTodo);
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
+  const { record: recordColor } = useRecentColors();
+
+  // Colour picks from the keyboard bar's dots: same recent-colour
+  // memory as the picker's preset taps, plus the bar highlight sync.
+  const handleColorPick = (key) => {
+    recordColor(key, { immediate: true });
+    setColor(key);
+    syncAccessoryColor(key);
+  };
 
   // Seed synchronously on open (during render) — an effect seed
   // flashed the previous values for a frame on open.
@@ -67,7 +82,10 @@ export default function TodoEditor({
 
   const selectCategory = (item) => {
     setCategory(item.category);
-    if (item.colorKey) setColor(item.colorKey);
+    if (item.colorKey) {
+      setColor(item.colorKey);
+      syncAccessoryColor(item.colorKey);
+    }
     if (error) setError('');
   };
 
@@ -77,7 +95,10 @@ export default function TodoEditor({
     const match = categories.find(
       (item) => categoryKey(item.category) === categoryKey(text),
     );
-    if (match?.colorKey) setColor(match.colorKey);
+    if (match?.colorKey) {
+      setColor(match.colorKey);
+      syncAccessoryColor(match.colorKey);
+    }
   };
 
   const handleSave = () => {
@@ -102,7 +123,12 @@ export default function TodoEditor({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        style={styles.backdrop}
+        onPress={() => {
+          if (!dismissKeyboardIfOpen()) onClose();
+        }}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
@@ -136,7 +162,10 @@ export default function TodoEditor({
               },
             ]}
           >
-          <Pressable style={styles.sheet} onPress={() => {}}>
+          <Pressable
+            style={styles.sheet}
+            onPress={() => dismissKeyboardIfOpen()}
+          >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
@@ -163,10 +192,11 @@ export default function TodoEditor({
               contentContainerStyle={styles.scrollContent}
               keyboardShouldPersistTaps="handled"
               decelerationRate="normal"
-              showsVerticalScrollIndicator={false}
+              showsVerticalScrollIndicator
+              indicatorStyle="white"
             >
               <Text style={styles.label}>Assignment</Text>
-              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+              <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={title}
                 onChangeText={(text) => {
                   setTitle(text);
@@ -181,6 +211,7 @@ export default function TodoEditor({
                     },
                     title,
                     120,
+                    { color, onColorChange: handleColorPick },
                   )
                 }
                 onBlur={blurAccessoryTarget}
@@ -192,14 +223,17 @@ export default function TodoEditor({
               />
 
               <Text style={styles.label}>Category</Text>
-              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+              <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={category}
                 onChangeText={(text) => {
                   handleCategoryChange(text);
                   syncAccessoryFromField(text);
                 }}
                 onFocus={() =>
-                  focusAccessoryTarget(handleCategoryChange, category, 40)
+                  focusAccessoryTarget(handleCategoryChange, category, 40, {
+                    color,
+                    onColorChange: handleColorPick,
+                  })
                 }
                 onBlur={blurAccessoryTarget}
                 placeholder="To-do LIST"
@@ -278,7 +312,15 @@ export default function TodoEditor({
                   pressed && styles.primaryButtonPressed,
                 ]}
               >
-                <Ionicons name="checkmark" size={20} color={palette.onAccent} />
+                <RingCheckmark
+                  mode="play"
+                  play={visible}
+                  duration={220}
+                  size={26}
+                  checkSize={20}
+                  ringColor={palette.onAccent}
+                  checkColor={palette.onAccent}
+                />
                 <Text style={styles.primaryButtonText}>{isEditing ? 'Save changes' : 'Add assignment'}</Text>
               </Pressable>
             </View>
@@ -290,7 +332,8 @@ export default function TodoEditor({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
@@ -471,4 +514,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

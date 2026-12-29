@@ -1,0 +1,2033 @@
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  Animated,
+  Easing,
+  Image,
+  Modal,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { palette, softHex, spacing } from '../theme';
+import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+import useInstantPress from '../utils/useInstantPress';
+import {
+  LOCKERS_PER_WAVE,
+  PITY_LIMIT,
+  RISK_START,
+  RISK_MAX,
+  TIERS,
+  UPGRADE_ORDER,
+  UPGRADES,
+  baseMultiplier,
+  formatMoney,
+  generateLockers,
+  isRarePlus,
+  isUpgradeMaxed,
+  lockerRisk,
+  lossReduction,
+  nextRisk,
+  rollValue,
+  upgradeCost,
+  upgradeEffectText,
+} from '../game/lockerGame';
+
+const STORAGE_KEY = '@ischedule/storagewars/v1';
+const COIN_ICON = require('../../assets/coin.png');
+const COLUMNS = 2;
+
+function hapticTick() {
+  try {
+    const result = Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (result && typeof result.catch === 'function') result.catch(() => {});
+  } catch (e) {
+    // Haptics are best-effort.
+  }
+}
+
+function hapticSuccess() {
+  try {
+    const result = Haptics.notificationAsync(
+      Haptics.NotificationFeedbackType.Success,
+    );
+    if (result && typeof result.catch === 'function') result.catch(() => {});
+  } catch (e) {
+    // Haptics are best-effort.
+  }
+}
+
+function freshGame() {
+  return {
+    money: 0,
+    wave: 1,
+    upgrades: { base: 0, rarity: 0, shield: 0, crit: 0 },
+    lockers: generateLockers(LOCKERS_PER_WAVE, 0),
+    opensSinceRare: 0,
+    risk: RISK_START,
+  };
+}
+
+/* ---------------- coin burst + floating payout ---------------- */
+
+function CoinParticle({ dx, dy, size, spin, delay }) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 640,
+      delay,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [anim, delay]);
+  return (
+    <Animated.View
+      style={[
+        styles.coin,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          opacity: anim.interpolate({
+            inputRange: [0, 0.25, 1],
+            outputRange: [1, 1, 0],
+          }),
+          transform: [
+            { translateX: anim.interpolate({ inputRange: [0, 1], outputRange: [0, dx] }) },
+            {
+              translateY: anim.interpolate({
+                inputRange: [0, 0.4, 1],
+                outputRange: [0, dy * 0.35 - 16, dy],
+              }),
+            },
+            { rotate: `${spin}deg` },
+          ],
+        },
+      ]}
+    />
+  );
+}
+
+function CoinBurst({ burstKey }) {
+  const particles = useMemo(() => {
+    if (!burstKey) return [];
+    const list = [];
+    for (let i = 0; i < 12; i += 1) {
+      const angle = (i / 12) * Math.PI * 2 + Math.random() * 0.5;
+      const dist = 36 + Math.random() * 42;
+      list.push({
+        id: i,
+        dx: Math.cos(angle) * dist,
+        dy: Math.sin(angle) * dist * 0.8 - 8,
+        size: 6 + Math.random() * 5,
+        spin: Math.round(Math.random() * 260 - 130),
+        delay: Math.random() * 60,
+      });
+    }
+    return list;
+  }, [burstKey]);
+
+  if (!burstKey) return null;
+  return (
+    <View style={styles.particleLayer} pointerEvents="none">
+      {particles.map((p) => (
+        <CoinParticle
+          key={`${burstKey}-${p.id}`}
+          dx={p.dx}
+          dy={p.dy}
+          size={p.size}
+          spin={p.spin}
+          delay={p.delay}
+        />
+      ))}
+    </View>
+  );
+}
+
+function FloatingAmount({ amount, crit, color, fontSize = 20 }) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 1050,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [anim]);
+  return (
+    <Animated.View
+      style={[
+        styles.floatWrap,
+        {
+          opacity: anim.interpolate({
+            inputRange: [0, 0.55, 1],
+            outputRange: [1, 1, 0],
+          }),
+          transform: [
+            {
+              translateY: anim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, -52],
+              }),
+            },
+            {
+              scale: anim.interpolate({
+                inputRange: [0, 0.18, 1],
+                outputRange: [0.75, 1.08, 1],
+              }),
+            },
+          ],
+        },
+      ]}
+      pointerEvents="none"
+    >
+      {/* Glossy bubble: a tinted pill with a white gloss gradient
+          over its top half, built from plain views/gradients so
+          the shine renders the same on iOS as on web (text
+          shadows/gradient text do not). */}
+      <View style={[styles.floatBubble, { borderColor: `${color}59` }]}>
+        <LinearGradient
+          colors={[`${color}36`, `${color}14`]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        <LinearGradient
+          colors={[
+            'rgba(255,255,255,0.42)',
+            'rgba(255,255,255,0.12)',
+            'rgba(255,255,255,0)',
+          ]}
+          locations={[0, 0.42, 0.58]}
+          style={StyleSheet.absoluteFill}
+        />
+        <Text
+          style={[styles.floatText, { color, fontSize }]}
+          numberOfLines={1}
+        >
+          {crit ? 'CRIT ' : ''}
+          {amount < 0 ? '' : '+'}
+          {formatMoney(amount)}
+        </Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+/* ---------------- one locker door ----------------
+ * A charcoal steel door over a dark cavity. Rarity lives in the
+ * identification plate only. Opening swings the door on its left
+ * hinges (see the hinge rig below) while the payout plate inside
+ * the cavity is revealed. */
+
+// One consistent steel shading for every door: subtle top-to-bottom
+// falloff, no per-locker variation gimmicks.
+const DOOR_GRADIENT = ['#35393F', '#2A2D33', '#22242A', '#1E2025'];
+
+// Bright tier colours, kept deep enough to read on the steel plate.
+const TIER_TEXT_DARK = {
+  common: '#5F666E',
+  uncommon: '#1FA84A',
+  rare: '#1E78D8',
+  epic: '#A44BE8',
+  legendary: '#C07E00',
+  mythical: '#E91E63',
+};
+
+// Mythical doors get a slightly purple-tinted steel so the whole
+// locker reads as glowing faintly violet.
+const MYTHICAL_DOOR_GRADIENT = ['#413B54', '#342F47', '#2B263B', '#251F31'];
+
+function LockerCell({ locker, serial, width, height, onOpen }) {
+  const doorAnim = useRef(new Animated.Value(locker.opened ? 1 : 0)).current;
+  const shakeAnim = useRef(new Animated.Value(0)).current;
+  const [burstKey, setBurstKey] = useState(0);
+  const wasOpenedRef = useRef(locker.opened);
+
+  useEffect(() => {
+    const justOpened = locker.opened && !wasOpenedRef.current;
+    wasOpenedRef.current = locker.opened;
+    if (!justOpened) return undefined;
+    const delay = locker.openDelay || 0;
+
+    const swingTimer = setTimeout(() => {
+      // Unlatch rattle first, then the door swings on its hinges
+      // with a slight overshoot (the metallic clang settle).
+      shakeAnim.setValue(0);
+      Animated.timing(shakeAnim, {
+        toValue: 1,
+        duration: 170,
+        useNativeDriver: true,
+      }).start();
+      Animated.spring(doorAnim, {
+        toValue: 1,
+        stiffness: 200,
+        damping: 19,
+        mass: 0.85,
+        useNativeDriver: true,
+      }).start();
+    }, delay);
+    const burstTimer = setTimeout(() => setBurstKey((k) => k + 1), delay + 150);
+    return () => {
+      clearTimeout(swingTimer);
+      clearTimeout(burstTimer);
+    };
+  }, [locker.opened, locker.openDelay, doorAnim, shakeAnim]);
+
+  const tier = TIERS[locker.tier] || TIERS.common;
+  const opened = locker.opened;
+  const isMythical = locker.tier === 'mythical';
+  // Profit framing: how the payout compares with the tier's typical
+  // drop. Good profits float up big and green; poor ones small and
+  // red. Crits always count as the biggest green.
+  const expectedAmount = Math.max(1, locker.expected || locker.amount || 1);
+  const profitRatio = locker.crit ? 2 : locker.amount / expectedAmount;
+  const isProfit = locker.crit || locker.amount >= expectedAmount;
+  const profitColor = isProfit ? '#35D465' : '#FF5147';
+  const floatFontSize = locker.crit
+    ? 33
+    : isProfit
+      ? Math.min(35, 24 + (profitRatio - 1) * 13)
+      : Math.max(18, 23 - (1 - profitRatio) * 10);
+
+
+  return (
+    <Pressable
+      disabled={opened}
+      onPress={() => onOpen(locker)}
+      accessibilityRole="button"
+      accessibilityLabel={
+        opened
+          ? `${tier.label} locker ${serial}, opened for ${isProfit ? '+' : '-'}${formatMoney(locker.amount)}`
+          : `${tier.label} locker ${serial}. Tap to open`
+      }
+      style={({ pressed }) => [
+        styles.lockerPress,
+        pressed && !opened && styles.lockerPressed,
+      ]}
+    >
+      <View style={[styles.lockerCell, { width, height }]}>
+        {/* dark empty cavity behind the door */}
+        <View style={styles.cavity} pointerEvents="none">
+          <LinearGradient
+            colors={['#050607', '#0E1013', '#070809']}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.cavityTopShade} />
+          <View style={styles.cavitySideLeft} />
+          <View style={styles.cavitySideRight} />
+          <View style={styles.cavityFloor} />
+          {opened ? (
+            <View
+              style={[
+                styles.payoutPlate,
+                { borderColor: locker.crit ? '#FFC93C' : tier.color },
+              ]}
+            >
+              <Text
+                style={[styles.payoutText, { color: profitColor }]}
+                numberOfLines={1}
+              >
+                {locker.crit ? 'CRIT ' : ''}
+                {isProfit ? '+' : '-'}
+                {formatMoney(locker.amount)}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/*
+          Hinge rig: the animated pivot is a door-sized box shifted
+          half its width left of the cell, so the pivot's CENTRE
+          sits exactly on the hinge line at the door's left edge;
+          the door face is offset back inside it by the same half
+          width. The swing is a flat scaleX squash of the pivot
+          (1 -> 0.14): a plain 2D transform around that geometric
+          centre, pulling the free edge toward the hinge exactly
+          like a door turning edge-on. No rotateY, no perspective,
+          no transformOrigin - so the hinge edge cannot drift,
+          detach or overshoot into neighbouring cells on any
+          platform, iOS included. A shade overlay deepens as the
+          door turns away to sell the depth.
+        */}
+        <Animated.View
+          style={[
+            styles.doorPivot,
+            {
+              width,
+              height,
+              left: -width / 2,
+              transform: [
+                {
+                  scaleX: doorAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [1, 0.14],
+                  }),
+                },
+                {
+                  translateX: shakeAnim.interpolate({
+                    inputRange: [0, 0.3, 0.6, 1],
+                    outputRange: [0, -1.5, 1, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+          pointerEvents="none"
+        >
+          <View
+            style={[
+              styles.doorFace,
+              isMythical && styles.doorFaceMythical,
+              {
+                width,
+                height,
+                left: width / 2,
+              },
+            ]}
+          >
+            <LinearGradient
+              colors={isMythical ? MYTHICAL_DOOR_GRADIENT : DOOR_GRADIENT}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            {isMythical ? (
+              <View style={styles.mythicalTint} pointerEvents="none" />
+            ) : null}
+            <Animated.View
+              style={[
+                styles.doorTurnShade,
+                {
+                  opacity: doorAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0, 0.38],
+                  }),
+                },
+              ]}
+            />
+            <View style={styles.doorShadeLeft} />
+            <View style={styles.doorShadeRight} />
+            <View style={styles.topHighlight} />
+            <View style={styles.idPlateWrap}>
+              <View style={styles.idPlate}>
+                <View style={styles.idPlateTexts}>
+                <Text style={styles.idPlateSerial} numberOfLines={1}>
+                  {serial}
+                </Text>
+                <Text
+                  style={[
+                    styles.idPlateTier,
+                    { color: TIER_TEXT_DARK[locker.tier] || tier.color },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {tier.label}
+                  </Text>
+                </View>
+              </View>
+            </View>
+            <View style={styles.handleCup}>
+              <LinearGradient
+                colors={['#14161A', '#1F2126', '#101216']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <LinearGradient
+                colors={['#5D646E', '#33373E']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.handleGrip}
+              />
+            </View>
+          </View>
+        </Animated.View>
+
+        {/* fixed frame + hinges above the door seam */}
+        <View
+          style={[styles.frame, isMythical && styles.frameMythical]}
+          pointerEvents="none"
+        >
+          <View style={[styles.hinge, styles.hingeTop]} />
+          <View style={[styles.hinge, styles.hingeBottom]} />
+        </View>
+
+        <CoinBurst burstKey={burstKey} />
+        {opened && burstKey > 0 ? (
+          <FloatingAmount
+            key={`float-${burstKey}`}
+            amount={isProfit ? locker.amount : -locker.amount}
+            crit={locker.crit}
+            color={profitColor}
+            fontSize={floatFontSize}
+          />
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+/* ---------------- animated money counter ---------------- */
+
+function AnimatedMoney({ value, style }) {
+  const anim = useRef(new Animated.Value(value || 0)).current;
+  const [display, setDisplay] = useState(Math.round(value || 0));
+
+  useEffect(() => {
+    const id = anim.addListener(({ value: v }) => {
+      setDisplay(Math.round(v));
+    });
+    return () => anim.removeListener(id);
+  }, [anim]);
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: value || 0,
+      duration: 450,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [value, anim]);
+
+  return <Text style={style}>{formatMoney(display)}</Text>;
+}
+
+/* ---------------- upgrade rows ---------------- */
+
+function UpgradeRow({ meta, level, money, onBuy, style }) {
+  const maxed = isUpgradeMaxed(meta.key, level);
+  const cost = upgradeCost(meta.key, level);
+  const affordable = !maxed && money >= cost;
+  const effect = upgradeEffectText(meta.key, level);
+  // Segmented progression: one segment per level (uncapped Base
+  // Value shows a 10-segment track that stays full once passed).
+  const segmentTotal = meta.maxLevel !== null ? meta.maxLevel : 10;
+  const segmentsFilled = Math.min(level, segmentTotal);
+
+  // Purchase confirmation: when the level goes up, the panel pops
+  // and the buy button briefly swaps its arrow for a check.
+  const popAnim = useRef(new Animated.Value(1)).current;
+  const prevLevelRef = useRef(level);
+  const [justBought, setJustBought] = useState(false);
+  useEffect(() => {
+    const prev = prevLevelRef.current;
+    prevLevelRef.current = level;
+    if (level <= prev) return undefined;
+    setJustBought(true);
+    popAnim.setValue(0.95);
+    Animated.spring(popAnim, {
+      toValue: 1,
+      stiffness: 320,
+      damping: 17,
+      mass: 0.7,
+      useNativeDriver: true,
+    }).start();
+    const timer = setTimeout(() => setJustBought(false), 750);
+    return () => clearTimeout(timer);
+  }, [level, popAnim]);
+
+  const buttonIconColor = affordable && !maxed ? '#1A1206' : '#9BA1A9';
+
+  return (
+    <Animated.View
+      style={[styles.upgradePanel, style, { transform: [{ scale: popAnim }] }]}
+    >
+      <View style={[styles.panelAccent, { backgroundColor: meta.tint }]} />
+      <View style={styles.panelHead}>
+        <View style={styles.upgradeIcon}>
+          <Ionicons name={meta.icon} size={19} color={meta.tint} />
+        </View>
+        <View style={styles.panelHeadTexts}>
+          <Text style={styles.upgradeName} numberOfLines={1}>
+            {meta.label}
+          </Text>
+          <Text style={styles.upgradeLevel} numberOfLines={1}>
+            Level {level}
+            {!maxed ? (
+              <Text style={{ color: meta.tint }}> → {level + 1}</Text>
+            ) : null}
+          </Text>
+        </View>
+      </View>
+      <View style={styles.statLine}>
+        <Text style={styles.statCurrent} numberOfLines={1}>
+          {effect.current}
+        </Text>
+        {!maxed ? (
+          <>
+            <Ionicons name="arrow-forward" size={13} color="#7A8089" />
+            <Text
+              style={[styles.statNext, { color: meta.tint }]}
+              numberOfLines={1}
+            >
+              {effect.next}
+            </Text>
+          </>
+        ) : null}
+      </View>
+      <View style={styles.segments}>
+        {Array.from({ length: segmentTotal }).map((_, i) => (
+          <View
+            key={i}
+            style={[
+              styles.segment,
+              i < segmentsFilled && { backgroundColor: meta.tint },
+            ]}
+          />
+        ))}
+      </View>
+      <Pressable
+        disabled={maxed || !affordable}
+        onPress={() => onBuy(meta.key)}
+        accessibilityRole="button"
+        accessibilityLabel={
+          maxed ? `${meta.label} maxed` : `Buy ${meta.label} for ${formatMoney(cost)}`
+        }
+        accessibilityState={{ disabled: maxed || !affordable }}
+        style={({ pressed }) => [
+          styles.buyButton,
+          pressed && affordable && !maxed && styles.buyButtonPressed,
+        ]}
+      >
+        {affordable && !maxed ? (
+          <LinearGradient
+            colors={['#F5B83D', '#E09A1F']}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {maxed || justBought ? (
+          <Ionicons
+            name="checkmark"
+            size={16}
+            color={maxed ? '#767C86' : buttonIconColor}
+          />
+        ) : (
+          <Ionicons name="arrow-up-outline" size={15} color={buttonIconColor} />
+        )}
+        <Text
+          style={[
+            styles.buyButtonText,
+            affordable && !maxed && styles.buyButtonTextAffordable,
+          ]}
+        >
+          {maxed ? 'MAX' : formatMoney(cost)}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+/* ---------------- the game screen ---------------- */
+
+export default function StorageWars({ visible, onClose }) {
+  const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+
+  const [rendered, setRendered] = useState(false);
+  const renderedRef = useRef(false);
+  const enterAnim = useRef(new Animated.Value(0)).current;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const [loaded, setLoaded] = useState(false);
+  const loadStartedRef = useRef(false);
+  const [money, setMoney] = useState(0);
+  const [wave, setWave] = useState(1);
+  const [upgrades, setUpgrades] = useState({
+    base: 0,
+    rarity: 0,
+    shield: 0,
+    crit: 0,
+  });
+  const [lockers, setLockers] = useState([]);
+  const [opensSinceRare, setOpensSinceRare] = useState(0);
+  const [risk, setRisk] = useState(RISK_START);
+
+  // Restart (button beside the title): two-tap confirm. The first
+  // tap arms it (label flips to "Confirm?" on a red-tinted pill);
+  // a second tap within the window resets the whole game. Letting
+  // the window lapse, or closing the screen, disarms it.
+  const [restartArmed, setRestartArmed] = useState(false);
+  const restartTimerRef = useRef(null);
+  const clearRestartTimer = useCallback(() => {
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => {
+    if (!visible) {
+      setRestartArmed(false);
+      clearRestartTimer();
+    }
+  }, [visible, clearRestartTimer]);
+  useEffect(() => clearRestartTimer, [clearRestartTimer]);
+
+  const [sheetRendered, setSheetRendered] = useState(false);
+  const sheetAnim = useRef(new Animated.Value(0)).current;
+  const sheetDragY = useRef(new Animated.Value(0)).current;
+  const upgradesOpenRef = useRef(false);
+
+  const newWaveAnim = useRef(new Animated.Value(0)).current;
+
+  /* compact locker sizing from the actual screen width */
+  const cellWidth = Math.floor((windowWidth - 24 - 8) / 2);
+  const cellHeight = Math.round(cellWidth * 1.12);
+  // Upgrade shop: two compact panels per row on wider screens,
+  // one stacked panel per row on narrow phones.
+  const shopColumns = windowWidth >= 380 ? 2 : 1;
+
+  /* load saved game once, the first time the screen opens */
+  useEffect(() => {
+    if (!visible || loadStartedRef.current) return;
+    loadStartedRef.current = true;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          if (saved && Array.isArray(saved.lockers) && saved.lockers.length > 0) {
+            setMoney(Number(saved.money) || 0);
+            setWave(Number(saved.wave) || 1);
+            const mergedUpgrades = {
+              base: 0,
+              rarity: 0,
+              shield: 0,
+              crit: 0,
+              ...(saved.upgrades || {}),
+            };
+            // Saves from before Loss Shield replaced Multi-Open
+            // carry their levels over to the shield.
+            if (
+              saved.upgrades &&
+              saved.upgrades.shield === undefined &&
+              typeof saved.upgrades.multi === 'number'
+            ) {
+              mergedUpgrades.shield = saved.upgrades.multi;
+            }
+            setUpgrades(mergedUpgrades);
+            setLockers(saved.lockers);
+            setOpensSinceRare(Number(saved.opensSinceRare) || 0);
+            setRisk(
+              Number(saved.risk) > 0
+                ? Number(saved.risk)
+                : lockerRisk(Number(saved.wave) || 1),
+            );
+          } else {
+            const fresh = freshGame();
+            setMoney(fresh.money);
+            setWave(fresh.wave);
+            setUpgrades(fresh.upgrades);
+            setLockers(fresh.lockers);
+            setOpensSinceRare(fresh.opensSinceRare);
+            setRisk(fresh.risk);
+          }
+        } else {
+          const fresh = freshGame();
+          setLockers(fresh.lockers);
+        }
+      } catch (e) {
+        setLockers((prev) => (prev.length ? prev : freshGame().lockers));
+      } finally {
+        setLoaded(true);
+      }
+    })();
+  }, [visible]);
+
+  /* persist after load */
+  useEffect(() => {
+    if (!loaded) return;
+    AsyncStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ money, wave, upgrades, lockers, opensSinceRare, risk }),
+    ).catch(() => {});
+  }, [loaded, money, wave, upgrades, lockers, opensSinceRare, risk]);
+
+
+
+  /* screen enter/exit */
+  useEffect(() => {
+    if (visible) {
+      renderedRef.current = true;
+      setRendered(true);
+      enterAnim.setValue(0);
+      Animated.spring(enterAnim, {
+        toValue: 1,
+        ...EXPAND_LAYOUT_SPRING,
+        useNativeDriver: true,
+      }).start();
+    } else if (renderedRef.current) {
+      Animated.timing(enterAnim, {
+        toValue: 0,
+        duration: 220,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) {
+          renderedRef.current = false;
+          setRendered(false);
+        }
+      });
+    }
+  }, [visible, enterAnim]);
+
+  const handleClose = useCallback(() => {
+    if (upgradesOpenRef.current) return;
+    Animated.timing(enterAnim, {
+      toValue: 0,
+      duration: 220,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        renderedRef.current = false;
+        setRendered(false);
+        onCloseRef.current();
+      }
+    });
+  }, [enterAnim]);
+
+  /* upgrades sheet open/close */
+  const openUpgrades = useCallback(() => {
+    upgradesOpenRef.current = true;
+    setSheetRendered(true);
+    sheetDragY.setValue(0);
+    sheetAnim.setValue(0);
+    Animated.spring(sheetAnim, {
+      toValue: 1,
+      stiffness: 320,
+      damping: 30,
+      mass: 0.9,
+      useNativeDriver: true,
+    }).start();
+  }, [sheetAnim, sheetDragY]);
+
+  const closeUpgrades = useCallback(() => {
+    sheetDragY.setValue(0);
+    Animated.timing(sheetAnim, {
+      toValue: 0,
+      duration: 190,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        upgradesOpenRef.current = false;
+        setSheetRendered(false);
+      }
+    });
+  }, [sheetAnim, sheetDragY]);
+
+  const handleRestart = useCallback(() => {
+    if (!restartArmed) {
+      setRestartArmed(true);
+      clearRestartTimer();
+      restartTimerRef.current = setTimeout(() => {
+        restartTimerRef.current = null;
+        setRestartArmed(false);
+      }, 2800);
+      return;
+    }
+    clearRestartTimer();
+    setRestartArmed(false);
+    if (upgradesOpenRef.current) closeUpgrades();
+    // Back to defaults: no cash, no upgrades, wave 1, every
+    // locker closed. The persist effect writes the fresh state
+    // over the saved game.
+    const fresh = freshGame();
+    setMoney(fresh.money);
+    setWave(fresh.wave);
+    setUpgrades(fresh.upgrades);
+    setLockers(fresh.lockers);
+    setOpensSinceRare(fresh.opensSinceRare);
+    setRisk(fresh.risk);
+    setLoaded(true);
+  }, [restartArmed, clearRestartTimer, closeUpgrades]);
+  const restartPress = useInstantPress(handleRestart);
+
+  /* Save / import the whole game as a JSON file: written to the
+     cache and sent through the iOS share sheet on save (so it can
+     land in Files), picked from the document picker on import.
+     Invalid files are ignored, leaving the game untouched. */
+  const handleSaveData = useCallback(async () => {
+    try {
+      const payload = {
+        app: 'ischedule-storagewars',
+        version: 1,
+        savedAt: new Date().toISOString(),
+        money,
+        wave,
+        upgrades,
+        lockers,
+        opensSinceRare,
+        risk,
+      };
+      const uri = `${FileSystem.cacheDirectory}storagewars-save.json`;
+      await FileSystem.writeAsStringAsync(
+        uri,
+        JSON.stringify(payload, null, 2),
+      );
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/json',
+          dialogTitle: 'Save Storage Wars data',
+        });
+      }
+    } catch (e) {
+      // Best-effort: no file system / share sheet (e.g. web).
+    }
+  }, [money, wave, upgrades, lockers, opensSinceRare, risk]);
+
+  const handleImportData = useCallback(async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/json',
+        copyToCacheDirectory: true,
+      });
+      const asset =
+        result && !result.canceled ? result.assets && result.assets[0] : null;
+      if (!asset || !asset.uri) return;
+      const raw = await FileSystem.readAsStringAsync(asset.uri);
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.lockers) || data.lockers.length === 0) {
+        return;
+      }
+      const cleanLockers = data.lockers.map((l, i) => ({
+        id: l && typeof l.id === 'string' && l.id ? l.id : `imported-${i}`,
+        tier: l && TIERS[l.tier] ? l.tier : 'common',
+        opened: !!(l && l.opened),
+        amount: Math.max(0, Math.round(Number(l && l.amount) || 0)),
+        crit: !!(l && l.crit),
+        expected: Math.max(0, Math.round(Number(l && l.expected) || 0)),
+        openDelay: 0,
+      }));
+      const mergedUpgrades = {
+        base: 0,
+        rarity: 0,
+        shield: 0,
+        crit: 0,
+        ...(data.upgrades || {}),
+      };
+      if (
+        data.upgrades &&
+        data.upgrades.shield === undefined &&
+        typeof data.upgrades.multi === 'number'
+      ) {
+        mergedUpgrades.shield = data.upgrades.multi;
+      }
+      const cleanUpgrades = {
+        base: Math.max(0, Math.floor(Number(mergedUpgrades.base) || 0)),
+        rarity: Math.max(0, Math.floor(Number(mergedUpgrades.rarity) || 0)),
+        shield: Math.max(0, Math.floor(Number(mergedUpgrades.shield) || 0)),
+        crit: Math.max(0, Math.floor(Number(mergedUpgrades.crit) || 0)),
+      };
+      const importedWave = Math.max(1, Math.floor(Number(data.wave) || 1));
+      if (upgradesOpenRef.current) closeUpgrades();
+      clearRestartTimer();
+      setRestartArmed(false);
+      setMoney(Math.round(Number(data.money) || 0));
+      setWave(importedWave);
+      setUpgrades(cleanUpgrades);
+      setLockers(cleanLockers);
+      setOpensSinceRare(
+        Math.max(0, Math.floor(Number(data.opensSinceRare) || 0)),
+      );
+      setRisk(
+        Number(data.risk) > 0
+          ? Math.min(RISK_MAX, Number(data.risk))
+          : lockerRisk(importedWave),
+      );
+      setLoaded(true);
+      hapticSuccess();
+    } catch (e) {
+      // Not a valid save file - current game stays as it is.
+    }
+  }, [closeUpgrades, clearRestartTimer]);
+
+  const sheetDragHandlers = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dy) > 3,
+        onPanResponderMove: (_event, gesture) => {
+          sheetDragY.setValue(Math.max(0, gesture.dy));
+        },
+        onPanResponderRelease: (_event, gesture) => {
+          if (gesture.dy > 90 || gesture.vy > 0.5) {
+            Animated.timing(sheetDragY, {
+              toValue: windowHeight * 0.62,
+              duration: 160,
+              easing: (t) => t * t,
+              useNativeDriver: true,
+            }).start(() => closeUpgrades());
+          } else {
+            animateExpand(sheetDragY, 0, {
+              spring: EXPAND_LAYOUT_SPRING,
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          animateExpand(sheetDragY, 0, {
+            spring: EXPAND_LAYOUT_SPRING,
+          }).start();
+        },
+      }),
+    [sheetDragY, closeUpgrades, windowHeight],
+  );
+
+  /* opening lockers */
+  const handleOpenLocker = useCallback(
+    (locker) => {
+      if (!locker || locker.opened) return;
+      const startIndex = lockers.findIndex((l) => l.id === locker.id);
+      if (startIndex < 0) return;
+
+      // Only the tapped locker opens - nothing else is touched.
+      const targets = [lockers[startIndex]];
+
+      let counter = opensSinceRare;
+      let total = 0;
+      const updates = new Map();
+      targets.forEach((target, index) => {
+        let tier = target.tier;
+        // Pity: too many opens without a Rare+ forces this one up.
+        if (counter >= PITY_LIMIT && !isRarePlus(tier)) tier = 'rare';
+        // Locker risk scales the stakes (see riskMultiplier):
+        // low risk pays little and loses little; the risk climbs
+        // every new set, so later lockers earn and cost more.
+        const { amount, crit, expected } = rollValue(tier, {
+          wave,
+          baseLevel: upgrades.base,
+          critLevel: upgrades.crit,
+          riskLevel: risk,
+        });
+        counter = isRarePlus(tier) ? 0 : counter + 1;
+        // Same rule that colours the payout: at/above the tier's
+        // typical drop (or a crit) you gain the amount; a poor
+        // roll costs you the amount instead. Balances may go
+        // negative - there is no floor. Loss Shield cushions
+        // poor rolls: the stored (and displayed) amount is what
+        // actually leaves your balance.
+        const isLoss = !crit && amount < expected;
+        const paidAmount = isLoss
+          ? Math.max(
+              1,
+              Math.round(amount * (1 - lossReduction(upgrades.shield))),
+            )
+          : amount;
+        total += isLoss ? -paidAmount : paidAmount;
+        updates.set(target.id, {
+          tier,
+          opened: true,
+          amount: paidAmount,
+          crit,
+          expected,
+          openDelay: index * 90,
+        });
+        if (index === 0) hapticTick();
+        else setTimeout(hapticTick, index * 90);
+      });
+
+      setLockers((prev) =>
+        prev.map((l) => (updates.has(l.id) ? { ...l, ...updates.get(l.id) } : l)),
+      );
+      setOpensSinceRare(counter);
+      setMoney((prev) => prev + total);
+    },
+    [lockers, upgrades, wave, opensSinceRare, risk],
+  );
+
+  const handleBuyUpgrade = useCallback(
+    (key) => {
+      const level = upgrades[key] || 0;
+      if (isUpgradeMaxed(key, level)) return;
+      const cost = upgradeCost(key, level);
+      if (money < cost) return;
+      setMoney((prev) => prev - cost);
+      setUpgrades((prev) => ({ ...prev, [key]: (prev[key] || 0) + 1 }));
+      hapticSuccess();
+    },
+    [upgrades, money],
+  );
+
+  const handleNewWave = useCallback(() => {
+    setWave((prev) => prev + 1);
+    setRisk((prev) => nextRisk(prev));
+    setLockers(generateLockers(LOCKERS_PER_WAVE, upgrades.rarity));
+    hapticSuccess();
+  }, [upgrades.rarity]);
+
+  const rows = useMemo(() => {
+    const chunks = [];
+    for (let i = 0; i < lockers.length; i += COLUMNS) {
+      chunks.push(lockers.slice(i, i + COLUMNS));
+    }
+    return chunks;
+  }, [lockers]);
+
+  const openedCount = useMemo(
+    () => lockers.filter((l) => l.opened).length,
+    [lockers],
+  );
+  // A wave clears once half its lockers are open - the rest are
+  // simply left behind when you move on to the next set.
+  const waveCleared = lockers.length > 0 && openedCount >= lockers.length / 2;
+  const totalLevels =
+    (upgrades.base || 0) +
+    (upgrades.rarity || 0) +
+    (upgrades.shield || 0) +
+    (upgrades.crit || 0);
+  useEffect(() => {
+    if (waveCleared) {
+      newWaveAnim.setValue(0.85);
+      Animated.spring(newWaveAnim, {
+        toValue: 1,
+        stiffness: 320,
+        damping: 14,
+        mass: 0.8,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [waveCleared, newWaveAnim]);
+
+  const closePress = useInstantPress(handleClose);
+  const sheetHeight = windowHeight * 0.62;
+
+  if (!rendered) return null;
+
+  return (
+    <Modal
+      transparent
+      animationType="none"
+      visible={rendered}
+      onRequestClose={handleClose}
+    >
+      <Animated.View
+        style={[
+          styles.root,
+          {
+            transform: [
+              {
+                translateY: enterAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [windowHeight, 0],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <LinearGradient
+          colors={['rgba(255,255,255,0.05)', 'rgba(255,255,255,0)']}
+          style={styles.topLight}
+          pointerEvents="none"
+        />
+
+        <View
+          style={[
+            styles.header,
+            { paddingTop: insets.top + spacing.md },
+          ]}
+        >
+          <View style={styles.headerTexts}>
+            <View style={styles.titleRow}>
+              <Text style={styles.title}>Storage Wars</Text>
+            </View>
+            <View style={styles.headerActions}>
+              <Pressable
+                onPress={handleImportData}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Import data"
+                style={({ pressed }) => [
+                  styles.restartButton,
+                  pressed && styles.restartButtonPressed,
+                ]}
+              >
+                <Ionicons name="download-outline" size={14} color="#C9CED6" />
+                <Text style={styles.restartButtonText}>Import</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleSaveData}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Save data"
+                style={({ pressed }) => [
+                  styles.restartButton,
+                  pressed && styles.restartButtonPressed,
+                ]}
+              >
+                <Ionicons name="save-outline" size={14} color="#C9CED6" />
+                <Text style={styles.restartButtonText}>Save</Text>
+              </Pressable>
+              <Pressable
+                {...restartPress}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  restartArmed
+                    ? 'Confirm restart Storage Wars'
+                    : 'Restart Storage Wars'
+                }
+                style={({ pressed }) => [
+                  styles.restartButton,
+                  restartArmed && styles.restartButtonArmed,
+                  pressed && styles.restartButtonPressed,
+                ]}
+              >
+                <Ionicons
+                  name={restartArmed ? 'alert-circle-outline' : 'refresh-outline'}
+                  size={14}
+                  color={restartArmed ? '#FF6359' : '#C9CED6'}
+                />
+                <Text
+                  style={[
+                    styles.restartButtonText,
+                    restartArmed && styles.restartButtonTextArmed,
+                  ]}
+                >
+                  {restartArmed ? 'Confirm?' : 'Restart'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+          <Pressable
+            {...closePress}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Close Storage Wars"
+            style={({ pressed }) => [
+              styles.closeButton,
+              pressed && styles.closeButtonPressed,
+            ]}
+          >
+            <Ionicons name="close" size={19} color="#C9CED6" />
+          </Pressable>
+        </View>
+
+        <View style={styles.moneyBar}>
+          <Image
+            source={COIN_ICON}
+            style={styles.coinIcon}
+            resizeMode="contain"
+          />
+          <AnimatedMoney value={money} style={styles.moneyText} />
+          <View style={styles.waveInfo}>
+            <Text style={styles.waveText} numberOfLines={1}>
+              Locker risk {risk}%
+            </Text>
+            <Text style={styles.waveText} numberOfLines={1}>
+              Opened {openedCount}/{lockers.length}
+            </Text>
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.gridScroll}
+          contentContainerStyle={styles.gridContent}
+          showsVerticalScrollIndicator
+        >
+          {rows.map((row, rowIndex) => (
+            <View key={rowIndex} style={styles.gridRow}>
+              {row.map((locker, colIndex) => {
+                const serial = `${colIndex === 0 ? 'A' : 'B'}-${String(rowIndex + 1).padStart(2, '0')}`;
+                return (
+                  <LockerCell
+                    key={locker.id}
+                    locker={locker}
+                    serial={serial}
+                    width={cellWidth}
+                    height={cellHeight}
+                    onOpen={handleOpenLocker}
+                  />
+                );
+              })}
+              {row.length === 1 ? (
+                <View style={{ width: cellWidth, height: cellHeight }} />
+              ) : null}
+            </View>
+          ))}
+        </ScrollView>
+
+        {waveCleared ? (
+          <Animated.View
+            style={[
+              styles.newWaveWrap,
+              {
+                opacity: newWaveAnim.interpolate({
+                  inputRange: [0.85, 1],
+                  outputRange: [0, 1],
+                }),
+                transform: [{ scale: newWaveAnim }],
+              },
+            ]}
+          >
+            <Pressable
+              onPress={handleNewWave}
+              accessibilityRole="button"
+              accessibilityLabel="Next lockers"
+              style={({ pressed }) => [
+                styles.newWaveButton,
+                pressed && styles.newWaveButtonPressed,
+              ]}
+            >
+              <LinearGradient
+                colors={['#FFD34D', '#F2A93B']}
+                style={StyleSheet.absoluteFill}
+              />
+              <Text style={styles.newWaveText}>Next lockers</Text>
+              <Ionicons name="arrow-forward" size={17} color="#1A1206" />
+            </Pressable>
+          </Animated.View>
+        ) : null}
+
+        <View
+          style={[
+            styles.bottomBar,
+            { paddingBottom: insets.bottom + spacing.md },
+          ]}
+        >
+          <Pressable
+            onPress={openUpgrades}
+            accessibilityRole="button"
+            accessibilityLabel="Upgrades"
+            style={({ pressed }) => [
+              styles.upgradesButton,
+              pressed && styles.upgradesButtonPressed,
+            ]}
+          >
+            <LinearGradient
+              colors={['#31363F', '#1F2229']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.upgradesButtonTick} />
+            <Ionicons name="construct-outline" size={19} color="#E8ECF1" />
+            <Text style={styles.upgradesButtonText}>Upgrades</Text>
+            {totalLevels > 0 ? (
+              <View style={styles.levelBadge}>
+                <Text style={styles.levelBadgeText}>{totalLevels}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        </View>
+
+        {sheetRendered ? (
+          <View style={styles.sheetLayer} pointerEvents="box-none">
+            <Pressable
+              style={styles.sheetBackdrop}
+              accessibilityLabel="Close upgrades"
+              onPress={closeUpgrades}
+            >
+              <Animated.View
+                style={[styles.sheetBackdropFill, { opacity: sheetAnim }]}
+              />
+            </Pressable>
+            <Animated.View
+              style={[
+                styles.sheet,
+                {
+                  height: sheetHeight,
+                  transform: [
+                    {
+                      translateY: Animated.add(
+                        sheetAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [sheetHeight, 0],
+                        }),
+                        sheetDragY,
+                      ),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <LinearGradient
+                colors={['rgba(255,255,255,0.06)', 'rgba(255,255,255,0)']}
+                style={styles.sheetTopLight}
+                pointerEvents="none"
+              />
+              <View {...sheetDragHandlers} style={styles.sheetHeader}>
+                <View style={styles.sheetHandle} />
+                <View style={styles.sheetTitleRow}>
+                  <Text style={styles.sheetTitle}>Upgrades</Text>
+                  <View style={styles.sheetMoney}>
+                    <Image
+                      source={COIN_ICON}
+                      style={styles.sheetCoinIcon}
+                      resizeMode="contain"
+                    />
+                    <AnimatedMoney value={money} style={styles.sheetMoneyText} />
+                  </View>
+                </View>
+              </View>
+              <ScrollView
+                style={styles.sheetScroll}
+                showsVerticalScrollIndicator
+                contentContainerStyle={{
+                  paddingBottom: insets.bottom + spacing.md,
+                }}
+              >
+                <View style={styles.shopGrid}>
+                  {UPGRADE_ORDER.map((key) => (
+                    <UpgradeRow
+                      key={key}
+                      meta={UPGRADES[key]}
+                      level={upgrades[key] || 0}
+                      money={money}
+                      onBuy={handleBuyUpgrade}
+                      style={
+                        shopColumns === 2 ? styles.panelHalf : styles.panelFull
+                      }
+                    />
+                  ))}
+                </View>
+              </ScrollView>
+            </Animated.View>
+          </View>
+        ) : null}
+      </Animated.View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#0A0B0D',
+  },
+  topLight: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 150,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  headerTexts: {
+    flex: 1,
+  },
+  // Same height as the close button, so the title sits in line
+  // with the x; the Import / Restart / Save row drops below it.
+  titleRow: {
+    height: 38,
+    justifyContent: 'center',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  title: {
+    fontWeight: '700',
+    fontSize: 21,
+    color: '#F2F4F7',
+  },
+  closeButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#14161A',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+  },
+  closeButtonPressed: {
+    backgroundColor: '#1E2127',
+  },
+  // Plain icon+text header actions (Import / Save / Restart) -
+  // no pill background or border; pressed just dims, and the
+  // armed Restart state reads from its red icon/text alone.
+  restartButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 28,
+    paddingHorizontal: 2,
+  },
+  restartButtonArmed: {},
+  restartButtonPressed: {
+    opacity: 0.6,
+  },
+  restartButtonText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#C9CED6',
+  },
+  restartButtonTextArmed: {
+    color: '#FF6359',
+  },
+  moneyBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.xs,
+  },
+  coinIcon: {
+    width: 30,
+    height: 30,
+  },
+  moneyText: {
+    fontWeight: '700',
+    fontSize: 21,
+    letterSpacing: 0.3,
+    // Matched to the coin icon's body gold.
+    color: '#F7B500',
+  },
+  waveInfo: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 12,
+  },
+  waveText: {
+    fontWeight: '600',
+    fontSize: 12,
+    color: '#FFFFFF',
+  },
+  gridScroll: {
+    flex: 1,
+  },
+  gridContent: {
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    paddingBottom: spacing.md,
+  },
+  gridRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 8,
+  },
+  lockerPress: {
+    flexShrink: 0,
+  },
+  lockerPressed: {
+    transform: [{ scale: 0.985 }],
+    opacity: 0.94,
+  },
+  lockerCell: {
+    borderRadius: 10,
+  },
+  cavity: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#0A0B0D',
+  },
+  cavityTopShade: {
+    height: 14,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+  },
+  cavitySideLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 6,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  cavitySideRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 6,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  cavityFloor: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 12,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.07)',
+  },
+  payoutPlate: {
+    position: 'absolute',
+    bottom: 16,
+    alignSelf: 'center',
+    backgroundColor: '#0C0E11',
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  payoutText: {
+    fontWeight: '600',
+    fontSize: 13,
+    letterSpacing: 0.4,
+  },
+  doorPivot: {
+    position: 'absolute',
+    top: 0,
+  },
+  doorFace: {
+    position: 'absolute',
+    top: 0,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+    borderBottomColor: 'rgba(0,0,0,0.55)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  doorFaceMythical: {
+    borderColor: 'rgba(196,132,252,0.55)',
+    shadowColor: '#A855F7',
+    shadowOpacity: 0.55,
+    shadowRadius: 14,
+    elevation: 6,
+  },
+  mythicalTint: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(168,85,247,0.10)',
+  },
+  frameMythical: {
+    borderColor: 'rgba(196,132,252,0.35)',
+  },
+  doorTurnShade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: '#000000',
+  },
+  doorShadeLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 7,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  doorShadeRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 7,
+    backgroundColor: 'rgba(0,0,0,0.22)',
+  },
+  topHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 1,
+    right: 1,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  idPlateWrap: {
+    position: 'absolute',
+    top: '15%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  idPlate: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: '#8A9099',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    overflow: 'hidden',
+  },
+  idPlateTexts: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  idPlateSerial: {
+    fontWeight: '700',
+    fontSize: 16,
+    color: '#14161A',
+    lineHeight: 19,
+  },
+  idPlateTier: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    lineHeight: 13,
+  },
+  handleCup: {
+    position: 'absolute',
+    right: 10,
+    top: '34%',
+    width: 38,
+    height: 64,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.13)',
+    alignItems: 'center',
+  },
+  handleGrip: {
+    width: 7,
+    height: 30,
+    borderRadius: 3.5,
+    marginTop: 12,
+  },
+  frame: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+  },
+  hinge: {
+    position: 'absolute',
+    left: -3,
+    width: 7,
+    height: 20,
+    borderRadius: 2,
+    backgroundColor: '#464B54',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.45)',
+  },
+  hingeTop: {
+    top: '15%',
+  },
+  hingeBottom: {
+    top: '68%',
+  },
+  particleLayer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coin: {
+    position: 'absolute',
+    backgroundColor: '#FFC93C',
+    borderWidth: 1,
+    borderColor: '#A97B0F',
+  },
+  floatWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '30%',
+    alignItems: 'center',
+  },
+  floatBubble: {
+    borderRadius: 999,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(8,10,12,0.8)',
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  floatText: {
+    fontWeight: '700',
+    fontSize: 20,
+    letterSpacing: 0.4,
+    textShadowColor: 'rgba(0,0,0,0.7)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 5,
+  },
+  newWaveWrap: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  newWaveButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    height: 50,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.35)',
+  },
+  newWaveButtonPressed: {
+    opacity: 0.88,
+  },
+  newWaveText: {
+    fontWeight: '700',
+    fontSize: 16,
+    color: '#1A1206',
+  },
+  bottomBar: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  upgradesButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    height: 48,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  upgradesButtonTick: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
+    backgroundColor: '#FFC93C',
+  },
+  upgradesButtonPressed: {
+    opacity: 0.88,
+  },
+  upgradesButtonText: {
+    fontWeight: '600',
+    fontSize: 15,
+    color: '#EDEFF2',
+  },
+  levelBadge: {
+    backgroundColor: '#FFC93C',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  levelBadgeText: {
+    fontWeight: '700',
+    fontSize: 11.5,
+    color: '#1A1206',
+  },
+  sheetLayer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+  },
+  sheetBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  sheetBackdropFill: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#121317',
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: spacing.md,
+    overflow: 'hidden',
+  },
+  sheetTopLight: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 90,
+  },
+  sheetHeader: {
+    paddingTop: spacing.sm,
+  },
+  sheetHandle: {
+    width: 44,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#3A3E45',
+    alignSelf: 'center',
+    marginVertical: spacing.sm,
+  },
+  sheetTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sheetTitle: {
+    fontWeight: '600',
+    fontSize: 17,
+    color: '#F2F4F7',
+  },
+  sheetMoney: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sheetMoneyText: {
+    fontWeight: '600',
+    fontSize: 15,
+    letterSpacing: 0.3,
+    color: '#F7B500',
+  },
+  shopGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  panelHalf: {
+    flexBasis: '47%',
+    flexGrow: 1,
+  },
+  panelFull: {
+    flexBasis: '100%',
+  },
+  sheetScroll: {
+    flex: 1,
+  },
+  upgradePanel: {
+    backgroundColor: '#16181D',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 12,
+    overflow: 'hidden',
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 12,
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  panelAccent: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+  },
+  panelHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    marginTop: 2,
+  },
+  upgradeIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1F2229',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+  },
+  panelHeadTexts: {
+    flex: 1,
+  },
+  upgradeName: {
+    fontWeight: '700',
+    fontSize: 14.5,
+    color: '#F2F4F7',
+  },
+  upgradeLevel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#8A9099',
+    marginTop: 1,
+  },
+  statLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+  },
+  statCurrent: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#F2F4F7',
+  },
+  statNext: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  segments: {
+    flexDirection: 'row',
+    gap: 2,
+    marginTop: 8,
+  },
+  segment: {
+    flex: 1,
+    height: 6,
+    borderRadius: 2,
+    backgroundColor: '#262A31',
+  },
+  buyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    marginTop: 12,
+    borderRadius: 9,
+    overflow: 'hidden',
+    backgroundColor: '#1E2127',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+  },
+  buyButtonPressed: {
+    transform: [{ scale: 0.97 }],
+    opacity: 0.94,
+  },
+  buyButtonText: {
+    fontWeight: '600',
+    fontSize: 14.5,
+    color: '#767C86',
+  },
+  buyButtonTextAffordable: {
+    fontWeight: '700',
+    color: '#1A1206',
+  },
+  sheetCoinIcon: {
+    width: 17,
+    height: 17,
+  },
+});

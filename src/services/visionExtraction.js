@@ -110,31 +110,61 @@ export async function extractStructuredList({ uri, mimeType }, { signal } = {}) 
     );
   }
   const base64 = await imageUriToBase64(uri);
-  const response = await fetch(API_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: VISION_SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: 'Extract the structured list from this image.' },
-            {
-              type: 'image_url',
-              image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${base64}` },
-            },
-          ],
-        },
-      ],
-    }),
-    signal,
-  });
+  // 45s ceiling: a hung request used to leave the sheet's skeleton
+  // spinning forever. The caller's abort (sheet closed) still wins;
+  // a timeout surfaces as a readable error instead of AbortError
+  // (which the sheet treats as a deliberate cancel and swallows).
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 45000);
+  const forwardAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener?.('abort', forwardAbort, { once: true });
+  }
+  let response;
+  try {
+    response = await fetch(API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: VISION_SYSTEM_PROMPT },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Extract the structured list from this image.' },
+              {
+                type: 'image_url',
+                image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${base64}` },
+              },
+            ],
+          },
+        ],
+      }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (timedOut) {
+      const timeoutError = new Error(
+        'Reading that photo took too long. Check your connection and try again.',
+      );
+      timeoutError.name = 'TimeoutError';
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener?.('abort', forwardAbort);
+  }
 
   if (!response.ok) {
     let detail = '';

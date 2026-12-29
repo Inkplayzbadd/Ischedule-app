@@ -3,17 +3,20 @@ import { Animated, Easing, Modal, PanResponder, Pressable, ScrollView, StyleShee
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { EVENT_COLORS, colorFor, palette, radius, spacing } from '../theme';
+import { EVENT_COLORS, MENU_POPOVER, colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
 import AccentGlossFill from './AccentGlossFill';
 import { animateExpand, PANEL_EXPAND_SPRING } from '../utils/motion';
 import HsvColorPicker from './HsvColorPicker';
+import RingCheckmark from './RingCheckmark';
 import useRecentColors from '../hooks/useRecentColors';
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
+  syncAccessoryColor,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
 import {
@@ -49,7 +52,14 @@ export default function TodoCard({
   onMoveTodoToCategory,
   highlightedTodoId = null,
   highlighted = false,
+  textScale = 1,
+  // Square-tile minimum height (card at least as tall as wide).
+  // Off in one-column layout, where full-width cards would balloon
+  // into huge rectangles instead of fitting their items.
+  fillSquare = true,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const color = colorFor(group.colorKey);
 
   // Square tile: the card is at least as tall as it is wide (measured from
@@ -94,9 +104,9 @@ export default function TodoCard({
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [renameError, setRenameError] = useState('');
-  // Category colour is edited from this same panel (the category
-  // pencil is the only place colour changes; item pencils offer a
-  // name-only panel). Seeded from the group when the panel opens.
+  // Category colour is edited from this same panel (item pencils
+  // stay name-only) and from the keyboard bar's colour dots while
+  // its name field is focused. Seeded from the group on open.
   const [renameColorDraft, setRenameColorDraft] = useState(group.colorKey);
   // Colour picking mirrors the new-category creator exactly: preset/
   // recent dots record immediately, HSV drags record once settled.
@@ -105,10 +115,14 @@ export default function TodoCard({
   const handleRenameDotPress = (key) => {
     recordRenameColor(key, { immediate: true });
     setRenameColorDraft(key);
+    // Keep the keyboard bar's colour dots in sync when the pick
+    // comes from this panel (bar picks arrive through here too).
+    syncAccessoryColor(key);
   };
   const handleRenameHsvChange = (next) => {
     recordRenameColor(next);
     setRenameColorDraft(next);
+    syncAccessoryColor(next);
   };
   const [pencilAnchor, setPencilAnchor] = useState(null);
   const pencilRef = useRef(null);
@@ -730,7 +744,10 @@ export default function TodoCard({
     <>
     <View
       ref={cardRef}
-      style={[styles.card, cardWidth > 0 && { minHeight: cardWidth }]}
+      style={[
+        styles.card,
+        fillSquare && cardWidth > 0 && { minHeight: cardWidth },
+      ]}
       onLayout={(event) => {
         const w = event.nativeEvent.layout.width;
         if (Math.abs(w - cardWidth) > 0.5) setCardWidth(w);
@@ -743,7 +760,13 @@ export default function TodoCard({
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={[styles.dot, { backgroundColor: color.hex }]} />
-          <Text style={styles.category} numberOfLines={1}>
+          <Text
+            style={[
+              styles.category,
+              { fontSize: Math.round(16 * textScale) },
+            ]}
+            numberOfLines={1}
+          >
             {group.category}
           </Text>
           {editMode ? (
@@ -843,8 +866,8 @@ export default function TodoCard({
         open={actionsOpen}
         anchorRect={gearAnchor}
         onClose={() => setActionsOpen(false)}
-        width={208}
-        borderRadius={10}
+        width={MENU_POPOVER.gearWidth}
+        borderRadius={MENU_POPOVER.gearBorderRadius}
         contentStyle={styles.popContent}
         solid
       >
@@ -857,7 +880,7 @@ export default function TodoCard({
             pressed && styles.popRowPressed,
           ]}
         >
-          <Ionicons name="pencil-outline" size={20} color={palette.text} />
+          <Ionicons name="pencil-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
           <Text style={styles.actionText}>Edit</Text>
         </Pressable>
         <Pressable
@@ -869,7 +892,7 @@ export default function TodoCard({
             pressed && styles.popRowPressed,
           ]}
         >
-          <Ionicons name="trash-outline" size={20} color={palette.danger} />
+          <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color={palette.danger} />
           <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
         </Pressable>
       </AnchoredPopover>
@@ -897,6 +920,7 @@ export default function TodoCard({
             onDragMove={handleDragMove}
             onDragEnd={handleDragEnd}
             highlighted={String(todo.id) === String(highlightedTodoId)}
+            textScale={textScale}
           />
         ))}
       </View>
@@ -946,7 +970,9 @@ export default function TodoCard({
       >
         <Pressable
           style={styles.renameBackdrop}
-          onPress={closeRename}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) closeRename();
+          }}
           accessibilityRole="button"
           accessibilityLabel="Cancel renaming category"
         >
@@ -958,7 +984,7 @@ export default function TodoCard({
           />
           <View style={styles.renameCenter} pointerEvents="box-none">
             <Pressable
-              onPress={() => {}}
+              onPress={() => dismissKeyboardIfOpen()}
               accessibilityRole="button"
               accessibilityLabel={`Rename ${group.category}`}
               style={styles.renamePanelWrap}
@@ -1038,7 +1064,7 @@ export default function TodoCard({
                     squareHeight={144}
                   />
                 </View>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={renameDraft}
                   onChangeText={(text) => {
@@ -1053,6 +1079,11 @@ export default function TodoCard({
                         setRenameError('');
                       },
                       renameDraft,
+                      undefined,
+                      {
+                        color: renameColorDraft,
+                        onColorChange: handleRenameDotPress,
+                      },
                     )
                   }
                   onBlur={blurAccessoryTarget}
@@ -1107,7 +1138,9 @@ export default function TodoCard({
       >
         <Pressable
           style={styles.renameBackdrop}
-          onPress={closeItemRename}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) closeItemRename();
+          }}
           accessibilityRole="button"
           accessibilityLabel="Cancel renaming assignment"
         >
@@ -1119,7 +1152,7 @@ export default function TodoCard({
           />
           <View style={styles.renameCenter} pointerEvents="box-none">
             <Pressable
-              onPress={() => {}}
+              onPress={() => dismissKeyboardIfOpen()}
               accessibilityRole="button"
               accessibilityLabel={
                 itemRenameTodo ? `Rename ${itemRenameTodo.title}` : 'Rename assignment'
@@ -1142,7 +1175,7 @@ export default function TodoCard({
                 <Text style={styles.renameTitle} numberOfLines={1}>
                   {itemRenameTodo ? `Edit mode - ${itemRenameTodo.title}` : 'Edit mode'}
                 </Text>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={itemRenameDraft}
                   onChangeText={(text) => {
@@ -1211,7 +1244,9 @@ export default function TodoCard({
       >
         <Pressable
           style={styles.renameBackdrop}
-          onPress={closeAddItem}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) closeAddItem();
+          }}
           accessibilityRole="button"
           accessibilityLabel="Cancel adding assignment"
         >
@@ -1223,7 +1258,7 @@ export default function TodoCard({
           />
           <View style={styles.renameCenter} pointerEvents="box-none">
             <Pressable
-              onPress={() => {}}
+              onPress={() => dismissKeyboardIfOpen()}
               accessibilityRole="button"
               accessibilityLabel={`Add assignment to ${group.category}`}
               style={styles.renamePanelWrap}
@@ -1244,7 +1279,7 @@ export default function TodoCard({
                 <Text style={styles.renameTitle} numberOfLines={1}>
                   {group.category}
                 </Text>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={addDraft}
                   onChangeText={(text) => {
@@ -1324,7 +1359,10 @@ function TodoRow({
   onDragMove,
   onDragEnd,
   highlighted = false,
+  textScale = 1,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const completed = Boolean(todo.completed);
 
   // A press that started on the drag handle must never toggle/edit/delete
@@ -1505,6 +1543,10 @@ function TodoRow({
         styles.title,
         completed && styles.titleCompleted,
         todo._pending && styles.titlePending,
+        {
+          fontSize: Math.round(19 * textScale),
+          lineHeight: Math.round(25 * textScale),
+        },
       ]}
     >
       {todo.title}
@@ -1544,18 +1586,17 @@ function TodoRow({
             <Ionicons name="pencil-outline" size={12} color={palette.text} />
           </View>
         ) : (
-          <View
-            style={[
-              styles.checkbox,
-              { borderColor: colorHex },
-              completed && { backgroundColor: colorHex },
-              todo._pending && styles.checkboxPending,
-            ]}
-          >
-            {completed ? (
-              <Ionicons name="checkmark" size={13} color="#FFFFFF" />
-            ) : null}
-          </View>
+          <RingCheckmark
+            mode="filled"
+            filled={completed}
+            duration={100}
+            size={20}
+            checkSize={13}
+            ringColor={colorHex}
+            fillColor={colorHex}
+            checkColor="#FFFFFF"
+            style={todo._pending ? styles.checkboxPending : null}
+          />
         )}
       </Pressable>
 
@@ -1597,7 +1638,8 @@ function TodoRow({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   card: {
     borderRadius: 10,
     backgroundColor: palette.surface,
@@ -1656,17 +1698,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 36,
+    minHeight: MENU_POPOVER.rowMinHeight,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 8,
+    borderRadius: MENU_POPOVER.gearRowBorderRadius,
   },
   popRowPressed: {
     backgroundColor: palette.surface3,
   },
   actionText: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: MENU_POPOVER.textSize,
+    fontWeight: MENU_POPOVER.textWeight,
     color: palette.text,
   },
   actionTextDanger: {
@@ -1879,15 +1921,6 @@ const styles = StyleSheet.create({
   rowPressed: {
     opacity: 0.72,
   },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
   checkboxPending: {
     opacity: 0.45,
   },
@@ -1927,4 +1960,8 @@ const styles = StyleSheet.create({
   titlePending: {
     opacity: 0.55,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

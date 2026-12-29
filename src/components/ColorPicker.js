@@ -1,7 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { EVENT_COLORS, colorFor, palette, spacing } from '../theme';
+import { EVENT_COLORS, colorFor, palette, spacing, paletteLight, useTheme } from '../theme';
+import { GlossSheenFill } from './AccentGlossFill';
 import HsvColorPicker from './HsvColorPicker';
 import useRecentColors from '../hooks/useRecentColors';
 
@@ -15,6 +16,8 @@ import useRecentColors from '../hooks/useRecentColors';
  * `value` is a preset key or a custom `#RRGGBB` hex.
  */
 export default function ColorPicker({ value, onChange }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const current = colorFor(value);
   const { recents, record } = useRecentColors();
 
@@ -53,6 +56,7 @@ export default function ColorPicker({ value, onChange }) {
                 pressed && styles.swatchPressed,
               ]}
             >
+              <GlossSheenFill />
               {selected ? <Ionicons name="checkmark" size={17} color="#0B0D12" /> : null}
             </Pressable>
           );
@@ -79,6 +83,7 @@ export default function ColorPicker({ value, onChange }) {
                     pressed && styles.swatchPressed,
                   ]}
                 >
+                  <GlossSheenFill />
                   {selected ? (
                     <Ionicons name="checkmark" size={17} color="#0B0D12" />
                   ) : null}
@@ -98,7 +103,8 @@ export default function ColorPicker({ value, onChange }) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -109,6 +115,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -137,4 +144,8 @@ const styles = StyleSheet.create({
   section: {
     marginTop: spacing.md,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

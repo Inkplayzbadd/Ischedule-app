@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
+import { MENU_POPOVER, colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import TodoCard from './TodoCard';
 import AnchoredPopover from './AnchoredPopover';
@@ -12,9 +12,11 @@ import useInstantPress from '../utils/useInstantPress';
  * Groups todos by category while preserving first-appearance order.
  * Inside each category, unchecked assignments come first and checked
  * ones are pushed to the bottom of the same group - checking an item
- * never moves it into a separate container.
+ * never moves it into a separate container. When `showCheckedBelow`
+ * is off (Main Settings), items keep their order with checked ones
+ * staying in place.
  */
-export function groupTodos(todos, todoOrder = null) {
+export function groupTodos(todos, todoOrder = null, showCheckedBelow = true) {
   const groups = new Map();
 
   for (const todo of todos) {
@@ -55,27 +57,36 @@ export function groupTodos(todos, todoOrder = null) {
     }
     return {
       ...group,
-      items: [
-        ...ordered.filter((todo) => !todo.completed),
-        ...ordered.filter((todo) => todo.completed),
-      ],
+      items: showCheckedBelow
+        ? [
+            ...ordered.filter((todo) => !todo.completed),
+            ...ordered.filter((todo) => todo.completed),
+          ]
+        : ordered,
     };
   });
 }
 
-/** Chunks groups into rows of two in creation order: a newly created
+/** Category boxes per grid row (Main Settings "Number of columns"). */
+export const TODO_COLUMNS_PER_ROW = { one: 1, two: 2, three: 3 };
+
+/** Chunks groups into rows of `perRow` in creation order: a newly created
  *  box always lands beside the previous one, or starts the next row when
  *  the current row is full. */
-function chunkRows(groups) {
+function chunkRows(groups, perRow = 2) {
+  const size = Math.max(1, perRow || 2);
   const rows = [];
-  for (let i = 0; i < groups.length; i += 2) {
-    rows.push(groups.slice(i, i + 2));
+  for (let i = 0; i < groups.length; i += size) {
+    rows.push(groups.slice(i, i + size));
   }
   return rows;
 }
 
-function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onRenameTodo, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAddTodoToCategory, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
-  const rows = useMemo(() => chunkRows(groups), [groups]);
+function GroupGrid({ groups, columns = 'two', textScale = 1, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onRenameTodo, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAddTodoToCategory, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
+  const perRow = TODO_COLUMNS_PER_ROW[columns] || 2;
+  const rows = useMemo(() => chunkRows(groups, perRow), [groups, perRow]);
 
   return (
     <View style={[styles.grid, !noTopMargin && styles.gridTopMargin]}>
@@ -104,10 +115,14 @@ function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCatego
                 onMoveTodoToCategory={onMoveTodoToCategory}
                 highlightedTodoId={highlightedTodoId}
                 highlighted={group.key === highlightedCategoryKey}
+                textScale={textScale}
+                fillSquare={columns !== 'one'}
               />
             </View>
           ))}
-          {row.length === 1 ? <View style={styles.gridCell} /> : null}
+          {Array.from({ length: Math.max(0, perRow - row.length) }).map((_, fillerIndex) => (
+            <View key={`filler-${fillerIndex}`} style={styles.gridCell} />
+          ))}
         </View>
       ))}
     </View>
@@ -144,7 +159,12 @@ export default function TodoBoard({
   onAddTodoToCategory,
   highlightedTodoId = null,
   highlightedCategoryKey = null,
+  showCheckedBelow = true,
+  columns = 'two',
+  textScale = 1,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   // Edit/delete mode bars render above the board (in App); when one
   // is showing, the board sits right under it with no extra top gap.
   const barActive = Boolean(
@@ -152,8 +172,8 @@ export default function TodoBoard({
   );
 
   const allGroups = useMemo(
-    () => groupTodos(todos, todoOrder),
-    [todos, todoOrder],
+    () => groupTodos(todos, todoOrder, showCheckedBelow),
+    [todos, todoOrder, showCheckedBelow],
   );
 
   // Empty-box settings (gear beside the + on top): anchored Edit/Delete
@@ -240,7 +260,14 @@ export default function TodoBoard({
           <View
             style={[
               styles.emptyCard,
-              emptyCardWidth > 0 && { minHeight: emptyCardWidth },
+              emptyCardWidth > 0 && {
+                // One-column: cap the square-tile height so the
+                // blank box stays a small rectangle, not a banner.
+                minHeight:
+                  columns === 'one'
+                    ? Math.min(emptyCardWidth, 200)
+                    : emptyCardWidth,
+              },
             ]}
             onLayout={(event) => {
               const w = event.nativeEvent.layout.width;
@@ -255,7 +282,13 @@ export default function TodoBoard({
                 { backgroundColor: colorFor(DEFAULT_TODO_COLOR).hex },
               ]}
             />
-            <Text style={styles.emptyCategory} numberOfLines={1}>
+            <Text
+              style={[
+                styles.emptyCategory,
+                { fontSize: Math.round(16 * textScale) },
+              ]}
+              numberOfLines={1}
+            >
               Assignments
             </Text>
           </View>
@@ -331,8 +364,8 @@ export default function TodoBoard({
           open={emptyActionsOpen}
           anchorRect={emptyAnchor}
           onClose={() => setEmptyActionsOpen(false)}
-          width={208}
-          borderRadius={10}
+          width={MENU_POPOVER.gearWidth}
+          borderRadius={MENU_POPOVER.gearBorderRadius}
           contentStyle={styles.popContent}
           solid
         >
@@ -345,7 +378,7 @@ export default function TodoBoard({
               pressed && styles.popRowPressed,
             ]}
           >
-            <Ionicons name="pencil-outline" size={20} color={palette.text} />
+            <Ionicons name="pencil-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
             <Text style={styles.actionText}>Edit</Text>
           </Pressable>
           <Pressable
@@ -357,7 +390,7 @@ export default function TodoBoard({
               pressed && styles.popRowPressed,
             ]}
           >
-            <Ionicons name="trash-outline" size={20} color={palette.danger} />
+            <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color={palette.danger} />
             <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
           </Pressable>
         </AnchoredPopover>
@@ -372,6 +405,8 @@ export default function TodoBoard({
   return (
     <GroupGrid
       groups={groupsWithEmpty}
+      columns={columns}
+      textScale={textScale}
       deleteMode={deleteMode}
       editMode={editMode}
       onToggle={onToggle}
@@ -394,7 +429,8 @@ export default function TodoBoard({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   grid: {
     gap: 10,
   },
@@ -474,17 +510,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 36,
+    minHeight: MENU_POPOVER.rowMinHeight,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 8,
+    borderRadius: MENU_POPOVER.gearRowBorderRadius,
   },
   popRowPressed: {
     backgroundColor: palette.surface3,
   },
   actionText: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: MENU_POPOVER.textSize,
+    fontWeight: MENU_POPOVER.textWeight,
     color: palette.text,
   },
   actionTextDanger: {
@@ -493,4 +529,8 @@ const styles = StyleSheet.create({
   emptyBody: {
     height: 44,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

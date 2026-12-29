@@ -7,7 +7,6 @@ import {
   PanResponder,
   Platform,
   Pressable,
-  RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
@@ -27,7 +26,7 @@ import CrossPageDragGhost from './src/components/CrossPageDragGhost';
 import KeyboardDoneAccessory, {
   KEYBOARD_DONE_ACCESSORY_ID,
 } from './src/components/KeyboardDoneAccessory';
-import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
+import { DEFAULT_TODO_COLOR, MENU_POPOVER, TEXT_SCALES, ThemeContext, palette as paletteDark, paletteLight, radius, shadow, spacing, useTheme } from './src/theme';
 import {
   addDays,
   eventsOn,
@@ -56,11 +55,12 @@ import {
   subscribeTodoDragSession,
 } from './src/utils/todoDragSession';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
-import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
+import { DEFAULT_APP_SETTINGS, readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked } from './src/utils/pageDragLock';
 import useInstantPress from './src/utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboard,
   focusAccessoryTarget,
   syncAccessoryFromField,
 } from './src/utils/keyboardAccessoryStore';
@@ -74,13 +74,15 @@ import TodoEditor from './src/components/TodoEditor';
 import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
+import ConfirmDialog from './src/components/ConfirmDialog';
 import AnchoredPopover from './src/components/AnchoredPopover';
 import RestoreSourcePopover from './src/components/RestoreSourcePopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
+import StorageWars from './src/components/StorageWars';
+import MinigamesSheet from './src/components/MinigamesSheet';
 import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
-import EmptyState from './src/components/EmptyState';
 import IconButton from './src/components/IconButton';
 import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
@@ -168,7 +170,39 @@ function AppShell() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
+  const [storageWarsOpen, setStorageWarsOpen] = useState(false);
+  const [minigamesOpen, setMinigamesOpen] = useState(false);
+  const [minigamesOrigin, setMinigamesOrigin] = useState(null);
   const [startView, setStartView] = useState('schedule');
+  // Main Settings behaviour (checked-below ordering, add-to-top,
+  // board columns, text size, delete confirmations, Dark Mode).
+  // Loaded with startView at startup; the ref mirrors it for
+  // callbacks that must read the latest value when they fire.
+  const [appSettings, setAppSettings] = useState(DEFAULT_APP_SETTINGS);
+  // Active palette for AppShell and (via ThemeContext below) the
+  // whole tree: Main Settings Dark Mode off flips every surface.
+  const palette = appSettings.darkMode === false ? paletteLight : paletteDark;
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
+  const appSettingsRef = useRef(DEFAULT_APP_SETTINGS);
+  // Pending delete confirmation (null = no dialog showing).
+  const [confirmState, setConfirmState] = useState(null);
+  // Delete gate for the "Show confirmation message when deleting"
+  // setting: resolves true at once when the setting is off,
+  // otherwise waits for the ConfirmDialog answer.
+  const confirmDelete = useCallback((request) => {
+    if (appSettingsRef.current.confirmDelete === false) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      setConfirmState({ ...request, resolve });
+    });
+  }, []);
+  const settleConfirm = useCallback((answer) => {
+    setConfirmState((prev) => {
+      if (prev) prev.resolve(answer);
+      return null;
+    });
+  }, []);
   // Page order follows the starting-screen choice: Schedule-first
   // (default) puts Schedule on the left and Tasks on the right;
   // choosing Tasks in Main Settings swaps them. The ref mirrors it
@@ -465,7 +499,12 @@ function AppShell() {
   const quickAddOpenRef = useRef(false);
   const newCategoryOpenRef = useRef(false);
   const settingsRowRef = useRef(null);
+  const settingsOriginRef = useRef(null);
+  const minigamesRowRef = useRef(null);
+  const minigamesOriginRef = useRef(null);
   const menuRestoreRowRef = useRef(null);
+  const menuRestoreAnchorRef = useRef(null);
+  const restorePickingRef = useRef(false);
   eventEditorOpenRef.current = eventEditorOpen;
   editModeRef.current = editMode;
   scopedEditKeyRef.current = scopedEditKey;
@@ -506,6 +545,8 @@ function AppShell() {
       if (!cancelled) {
         const pref = saved.startView === 'todos' ? 'todos' : 'schedule';
         setStartView(pref);
+        appSettingsRef.current = saved;
+        setAppSettings(saved);
         if (pref === 'todos') {
           // Tasks-first layout: flip the order ref synchronously so
           // the resting offset computed below is already correct
@@ -610,17 +651,6 @@ function AppShell() {
     }, 3200);
   }, [toastAnim]);
 
-  const refreshAll = useCallback(() => {
-    // Explicit refresh always goes to the backend (bypasses the cache),
-    // but never wakes the lazy Assignments fetch from the Schedule page.
-    return Promise.all([
-      refreshEvents({ force: true }),
-      todoStatus === 'idle'
-        ? Promise.resolve()
-        : refreshTodos({ force: true }),
-    ]);
-  }, [refreshEvents, refreshTodos, todoStatus]);
-
   const switchView = useCallback(
     (view) => {
       // Locked while a swish is running: no queueing page flips.
@@ -655,35 +685,68 @@ function AppShell() {
   // Restore Data row in the hamburger popover: cascade into the same
   // source popover Main Settings uses, anchored to this row.
   const handlePressRestoreMenuRow = useCallback(() => {
-    const openRestore = (rect) => {
-      setMenuRestoreAnchor(rect);
-      closeMenu();
-      setMenuRestoreOpen(true);
-    };
-    const node = menuRestoreRowRef.current;
-    if (node?.measureInWindow) {
-      node.measureInWindow((x, y, width, height) => openRestore({ x, y, width, height }));
-    } else {
-      openRestore({ x: 22, y: 120, width: 208, height: 36 });
-    }
+    // Open on the press itself from known geometry, then refine
+    // the anchor when measureInWindow answers. Waiting only on
+    // the measurement left the row dead on iOS (bridgeless),
+    // where the callback may never fire.
+    setMenuRestoreAnchor(
+      menuRestoreAnchorRef.current || { x: 22, y: 120, width: 208, height: 36 },
+    );
+    closeMenu();
+    setMenuRestoreOpen(true);
+    menuRestoreRowRef.current?.measureInWindow?.((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        const rect = { x, y, width, height };
+        menuRestoreAnchorRef.current = rect;
+        setMenuRestoreAnchor(rect);
+      }
+    });
   }, [closeMenu]);
   const restoreRowPress = useInstantPress(handlePressRestoreMenuRow);
 
+  // Minigames row (hamburger popover, right below Restore Data):
+  // morphs into the Minigames hub from this row's rect, exactly
+  // like the Settings row morphs into Main Settings. Open on the
+  // press itself from the layout-cached row rect, then refine.
+  const handlePressMinigamesMenuRow = useCallback(() => {
+    setMinigamesOrigin(
+      minigamesOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
+    );
+    closeMenu();
+    setMinigamesOpen(true);
+    minigamesRowRef.current?.measureInWindow?.((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        const rect = { x, y, width, height };
+        minigamesOriginRef.current = rect;
+        setMinigamesOrigin(rect);
+      }
+    });
+  }, [closeMenu]);
+  const minigamesRowPress = useInstantPress(handlePressMinigamesMenuRow);
+
+  // Storage Wars opens from inside the Minigames hub; present its
+  // modal just after the hub has mostly collapsed so the two
+  // never animate over each other.
+  const handleOpenStorageWars = useCallback(() => {
+    setTimeout(() => setStorageWarsOpen(true), 200);
+  }, []);
+
   const handlePressSettingsMenuRow = useCallback(() => {
-    const openSettings = () => {
-      closeMenu();
-      setSettingsOpen(true);
-    };
-    if (settingsRowRef.current?.measureInWindow) {
-      settingsRowRef.current.measureInWindow(
-        (x, y, width, height) => {
-          setSettingsOrigin({ x, y, width, height });
-          openSettings();
-        },
-      );
-    } else {
-      openSettings();
-    }
+    // Open on the press itself from the layout-cached row rect,
+    // then refine it when measureInWindow answers — waiting only
+    // on the measurement added input delay on iOS.
+    setSettingsOrigin(
+      settingsOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
+    );
+    closeMenu();
+    setSettingsOpen(true);
+    settingsRowRef.current?.measureInWindow?.((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        const rect = { x, y, width, height };
+        settingsOriginRef.current = rect;
+        setSettingsOrigin(rect);
+      }
+    });
   }, [closeMenu]);
   const settingsRowPress = useInstantPress(handlePressSettingsMenuRow);
 
@@ -718,6 +781,9 @@ function AppShell() {
 
   const toggleSearch = useCallback(() => {
     if (searchOpen) {
+      // Closing search (X, search icon, or a tap on the page behind
+      // it) also closes the keyboard with the field.
+      dismissKeyboard();
       setSearchQuery('');
       setSearchOpen(false);
       Animated.timing(searchAnim, {
@@ -1225,17 +1291,28 @@ function AppShell() {
   }, [pageInnerWidth, dragX, restingXFor]);
 
   /* When the starting-screen choice flips the page order (in Main
-     Settings), snap the row to the active page's new resting
-     offset so the layout swaps with the active page staying put. */
+     Settings), the row MUST snap to the (new) resting offset
+     immediately: this effect is authoritative on a flip - it stops
+     any in-flight swish/smoothing, clears the swish lock, then sets
+     the offset outright. Bailing out while a swish runs (the old
+     guard) raced the view-change settle and could strand the row
+     at an offset displaying neither page (blank pages on iOS after
+     Apply). activeViewRef is already synced by its effect above
+     (declared earlier), so this reads the chosen page. */
   useEffect(() => {
-    if (dragRafRef.current != null || dragSwitchedRef.current) return;
-    if (swishingRef.current) return;
-    const rest = restingXFor(activeViewRef.current);
+    stopDragSmoothing();
     dragX.stopAnimation();
+    if (swishingTimeoutRef.current) {
+      clearTimeout(swishingTimeoutRef.current);
+      swishingTimeoutRef.current = null;
+    }
+    swishingRef.current = false;
+    setSwishing(false);
+    const rest = restingXFor(activeViewRef.current);
     dragX.setValue(rest);
     dragCurrentRef.current = rest;
     dragTargetRef.current = rest;
-  }, [scheduleFirst, dragX, restingXFor]);
+  }, [scheduleFirst, dragX, restingXFor, stopDragSmoothing]);
 
   const swipePanResponder = useMemo(
     () =>
@@ -1684,6 +1761,12 @@ function AppShell() {
 
   const handleDeleteEvent = useCallback(
     async (event) => {
+      const confirmed = await confirmDelete({
+        title: 'Delete event?',
+        message: event?.title || 'This event will be removed.',
+        confirmLabel: 'Delete',
+      });
+      if (!confirmed) return;
       try {
         await removeEventGroup(event);
         closeEventEditor();
@@ -1692,7 +1775,7 @@ function AppShell() {
         showToast(describeError(error));
       }
     },
-    [removeEventGroup, closeEventEditor, showToast],
+    [removeEventGroup, closeEventEditor, showToast, confirmDelete],
   );
 
   /* ---------------- todo actions ---------------- */
@@ -1735,6 +1818,31 @@ function AppShell() {
   // from the blank-state box's + (no category exists yet there),
   // so editingTodo stays null.
 
+  // "Add items to the top" placement: todos are kept sorted by
+  // creation time, so the manual per-category order is what puts a
+  // fresh item first - prepend its id there (the unchecked-first
+  // partition in groupTodos then keeps it at the very top).
+  const prependToTodoOrder = useCallback((categoryKeyValue, todoId) => {
+    const id = String(todoId);
+    setTodoOrder((prev) => ({
+      ...prev,
+      [categoryKeyValue]: [
+        id,
+        ...(prev[categoryKeyValue] || []).filter((savedId) => String(savedId) !== id),
+      ],
+    }));
+  }, []);
+  const addTodoWithPlacement = useCallback(
+    async (input) => {
+      const created = await addTodo(input);
+      if (created && appSettingsRef.current.addItemsToTop !== false) {
+        prependToTodoOrder(categoryKey(created.category), created.id);
+      }
+      return created;
+    },
+    [addTodo, prependToTodoOrder],
+  );
+
   const closeTodoEditor = useCallback(() => {
     setTodoEditorOpen(false);
     setEditingTodo(null);
@@ -1756,7 +1864,7 @@ function AppShell() {
           setEditingTodo(null);
           showToast('Assignment updated');
         } else {
-          await addTodo(payloadWithColor);
+          await addTodoWithPlacement(payloadWithColor);
           setTodoEditorOpen(false);
           setAssignmentAddedNonce((n) => n + 1);
         }
@@ -1766,7 +1874,7 @@ function AppShell() {
         showToast(describeTodoError(error));
       }
     },
-    [addTodo, editTodo, editingTodo, todoCategories, showToast],
+    [addTodoWithPlacement, editTodo, editingTodo, todoCategories, showToast],
   );
 
   // Restore Data save: the reviewed photo extraction becomes real
@@ -1775,7 +1883,15 @@ function AppShell() {
   // (cancelling the picker opens nothing), then present the sheet.
   const handleRestoreSource = useCallback(
     async (kind) => {
+      if (restorePickingRef.current) return;
+      restorePickingRef.current = true;
       try {
+        // Let the source popover's dismissal finish before
+        // presenting the system picker: launching while its modal
+        // is still dismissing hangs the presentation on iOS (the
+        // picker never appears and the await never resolves - the
+        // app looks frozen). The guard stops double-picks.
+        await new Promise((resolve) => setTimeout(resolve, 450));
         const picker =
           kind === 'camera'
             ? pickFromCamera
@@ -1789,6 +1905,8 @@ function AppShell() {
         setRestoreOpen(true);
       } catch (error) {
         showToast(error?.message || 'Could not open that photo source.');
+      } finally {
+        restorePickingRef.current = false;
       }
     },
     [showToast],
@@ -1853,13 +1971,19 @@ function AppShell() {
   );
 
   const handleDeleteEmptyCategory = useCallback(
-    (group) => {
+    async (group) => {
+      const confirmed = await confirmDelete({
+        title: 'Delete category?',
+        message: `"${group.category}" will be removed from Tasks.`,
+        confirmLabel: 'Delete',
+      });
+      if (!confirmed) return;
       setSavedCategories((prev) => prev.filter((item) => item.key !== group.key));
       setScopedDeleteKey(null);
       setDeleteMode(false);
       showToast('Category deleted');
     },
-    [showToast],
+    [confirmDelete, showToast],
   );
 
   // Rename a category from edit mode (pencil beside its name): every
@@ -1968,7 +2092,7 @@ function AppShell() {
       if (!title) return 'Give the assignment a name first.';
       if (!group?.category) return 'Category not found.';
       try {
-        await addTodo({
+        await addTodoWithPlacement({
           title,
           category: group.category,
           color: group.colorKey || DEFAULT_TODO_COLOR,
@@ -1981,8 +2105,104 @@ function AppShell() {
       setAssignmentAddedNonce((n) => n + 1);
       return true;
     },
-    [addTodo, showToast],
+    [addTodoWithPlacement, showToast],
   );
+
+  /* ---------------- shared-in from other apps (iOS share extension) ---------------- */
+
+  // The share extension confirms shared text/URLs in its own sheet,
+  // then opens this app at ischedule://share?text=... (see
+  // src/components/ShareExtension.js). Each non-empty line becomes
+  // an assignment in the To-do category (bullet/number markers from
+  // the source app are stripped), then we land on Tasks. The
+  // extension's native query parsing percent-encodes once more on
+  // the way out, so the text is decoded again here (best-effort).
+  const lastSharedRef = useRef({ url: '', at: 0 });
+  const importSharedText = useCallback(
+    async (rawText) => {
+      let text = String(rawText || '');
+      try {
+        text = decodeURIComponent(text);
+      } catch (e) {
+        // Already-decoded text with a stray "%" — use as-is.
+      }
+      const lines = text
+        .split(/\r\n|\r|\n/)
+        .map((line) =>
+          line
+            .replace(/^\s*(?:[-*•·▪○◦►>]\s+|\d+[.)]\s+)/, '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        )
+        .filter(Boolean)
+        .slice(0, 50)
+        .map((line) => line.slice(0, 120));
+      if (lines.length === 0) return;
+      const target =
+        todoCategories.find(
+          (item) => categoryKey(item.category) === categoryKey('To-do'),
+        ) ||
+        todoCategories[0] || { category: 'To-do', colorKey: DEFAULT_TODO_COLOR };
+      activateTodos();
+      let added = 0;
+      for (const title of lines) {
+        try {
+          await addTodo({
+            title,
+            category: target.category,
+            color: target.colorKey || DEFAULT_TODO_COLOR,
+            completed: false,
+          });
+          added += 1;
+        } catch (error) {
+          // Keep importing the remaining lines.
+        }
+      }
+      if (added > 0) {
+        switchView('todos');
+        setAssignmentAddedNonce((n) => n + 1);
+        showToast(
+          added === 1 ? 'Assignment added' : `Added ${added} assignments`,
+        );
+      }
+    },
+    [addTodo, todoCategories, activateTodos, switchView, showToast],
+  );
+  const importSharedTextRef = useRef(importSharedText);
+  importSharedTextRef.current = importSharedText;
+
+  useEffect(() => {
+    let cancelled = false;
+    const handleUrl = async ({ url }) => {
+      if (!url) return;
+      const now = Date.now();
+      if (
+        url === lastSharedRef.current.url &&
+        now - lastSharedRef.current.at < 10000
+      ) {
+        return; // cold-start + listener double delivery of one share
+      }
+      lastSharedRef.current = { url, at: now };
+      try {
+        const parsed = Linking.parse(url);
+        const params = parsed.queryParams || {};
+        const raw = params.text || params.url || params.sharedText || '';
+        if (raw) await importSharedTextRef.current(String(raw));
+      } catch (e) {
+        // Not a share link (or malformed) — ignore.
+      }
+    };
+    Linking.getInitialURL()
+      .then((url) => {
+        if (!cancelled && url) handleUrl({ url });
+      })
+      .catch(() => {});
+    const subscription = Linking.addEventListener('url', handleUrl);
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
+  }, []);
 
   const handleSelectStartView = useCallback((view) => {
     const pref = view === 'todos' ? 'todos' : 'schedule';
@@ -1995,17 +2215,27 @@ function AppShell() {
     switchViewRef.current?.(pref);
   }, []);
 
+  // Behaviour settings from Main Settings (switches/selectors)
+  // commit immediately: state first (the sheet and board behind it
+  // re-render live), then persist.
+  const handleToggleSetting = useCallback((key, value) => {
+    const next = { ...appSettingsRef.current, [key]: value };
+    appSettingsRef.current = next;
+    setAppSettings(next);
+    writeAppSettings(next);
+  }, []);
+
   const handleQuickAddTodo = useCallback(
     async (payload) => {
       try {
-        await addTodo(payload);
+        await addTodoWithPlacement(payload);
         return true;
       } catch (error) {
         showToast(describeTodoError(error));
         return false;
       }
     },
-    [addTodo, showToast],
+    [addTodoWithPlacement, showToast],
   );
 
   const handleReorderTodos = useCallback((categoryKeyValue, orderedIds) => {
@@ -2083,6 +2313,12 @@ function AppShell() {
 
   const handleDeleteTodo = useCallback(
     async (todo) => {
+      const confirmed = await confirmDelete({
+        title: 'Delete assignment?',
+        message: todo?.title || 'This assignment will be removed.',
+        confirmLabel: 'Delete',
+      });
+      if (!confirmed) return;
       try {
         await removeTodo(todo.id);
         showToast('Assignment deleted');
@@ -2090,7 +2326,7 @@ function AppShell() {
         showToast(describeTodoError(error));
       }
     },
-    [removeTodo, showToast],
+    [removeTodo, showToast, confirmDelete],
   );
 
   const openCreateForActiveView = useCallback(() => {
@@ -2167,7 +2403,11 @@ function AppShell() {
   // Compiled assignments overview (share button): categories in board
   // order with only their open (unchecked) items.
   const overviewGroups = useMemo(() => {
-    const grouped = groupTodos(todos, todoOrder);
+    const grouped = groupTodos(
+      todos,
+      todoOrder,
+      appSettings.showCheckedBelow !== false,
+    );
     const byKey = new Map(grouped.map((group) => [group.key, group]));
     const ordered = [];
     for (const saved of savedCategories) {
@@ -2189,7 +2429,7 @@ function AppShell() {
         items: group.items.filter((todo) => !todo.completed),
       }))
       .filter((group) => group.items.length > 0);
-  }, [todos, todoOrder, savedCategories]);
+  }, [todos, todoOrder, savedCategories, appSettings.showCheckedBelow]);
 
   const shareBtnRef = useRef(null);
   const [shareOrigin, setShareOrigin] = useState(null);
@@ -2394,40 +2634,28 @@ function AppShell() {
     transform: [{ translateX: dragX }],
   };
 
+  // Dark Mode off swaps the page backdrop (and status bar icons)
+  // to the light palette; cards/sheets keep their own surfaces.
+  const lightTheme = appSettings.darkMode === false;
+  const rootBgStyle = lightTheme ? { backgroundColor: paletteLight.bg } : null;
+
   if (!startupViewLoaded) {
-    return <View style={styles.root} />;
+    return <View style={[styles.root, rootBgStyle]} />;
   }
 
   return (
-    <View style={styles.root}>
-      <StatusBar style="light" />
+    <ThemeContext.Provider value={palette}>
+    <View style={[styles.root, rootBgStyle]}>
+      <StatusBar style={lightTheme ? 'dark' : 'light'} />
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.content,
-          {
-            width: contentWidth,
-            alignSelf: 'center',
-            paddingTop: insets.top + spacing.md,
-          },
+      {/* ---------- top bar (fixed OUTSIDE the scroll content:
+          it never moves up/down with either page) ---------- */}
+      <View
+        style={[
+          styles.headerWrap,
+          { width: contentWidth, paddingTop: insets.top + spacing.md },
         ]}
-        decelerationRate="normal"
-        showsVerticalScrollIndicator={false}
-        scrollEnabled={activeView === 'todos'}
-        onTouchStart={handleViewTouchStart}
-        onTouchEnd={handleViewTouchEnd}
-        refreshControl={
-          <RefreshControl
-            refreshing={activeLoading && activeEmpty}
-            onRefresh={refreshAll}
-            tintColor={palette.accent}
-            colors={[palette.accent]}
-            progressBackgroundColor={palette.surface}
-          />
-        }
       >
-        {/* ---------- top bar ---------- */}
         <View style={styles.headerRow}>
           <View style={styles.headerSideLeft}>
             <Pressable
@@ -2502,7 +2730,7 @@ function AppShell() {
                 ]}
               >
                 <Ionicons name="search-outline" size={18} color={palette.textFaint} />
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={searchQuery}
                   onChangeText={(text) => {
                     setSearchQuery(text);
@@ -2512,7 +2740,7 @@ function AppShell() {
                     focusAccessoryTarget(setSearchQuery, searchQuery)
                   }
                   onBlur={blurAccessoryTarget}
-                  placeholder={activeView === 'schedule' ? 'Search events' : 'Search tasks'}
+                  placeholder="Search"
                   placeholderTextColor={palette.textFaint}
                   style={styles.searchInput}
                   returnKeyType="search"
@@ -2605,6 +2833,7 @@ function AppShell() {
         {activeNotice ? (
           <Banner tone="warn" icon="cloud-offline-outline" message={activeNotice} />
         ) : null}
+      </View>
 
         {/* Tap anywhere outside the search bar/results exits search.
             Sits above the page (zIndex 80) but below the header
@@ -2619,13 +2848,30 @@ function AppShell() {
           />
         ) : null}
 
+      {/* Page carousel. The outer scroll is locked (no vertical
+          movement, no iOS bounce): the fixed-height column inside
+          lets only the day-events list (Schedule) and the board
+          (Tasks, when it overflows) scroll. */}
+      <ScrollView
+        style={[styles.scroll, rootBgStyle]}
+        contentContainerStyle={[
+          styles.content,
+          { width: contentWidth, alignSelf: 'center', flexGrow: 1 },
+        ]}
+        showsVerticalScrollIndicator={false}
+        scrollEnabled={false}
+        bounces={false}
+        alwaysBounceVertical={false}
+        onTouchStart={handleViewTouchStart}
+        onTouchEnd={handleViewTouchEnd}
+      >
         <Animated.View
           {...swipePanResponder.panHandlers}
           {...(Platform.OS === 'web' ? { onMouseDown: handlePageMouseDown } : {})}
-          style={styles.carouselClip}
+          style={[styles.carouselClip, styles.carouselFlex]}
         >
           <Animated.View
-            style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 2 }]}
+            style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 2, flex: 1 }]}
           >
             <View
               style={[
@@ -2730,19 +2976,17 @@ function AppShell() {
                 sideways swipes here go to the Tasks page - only
                 swipes starting inside the week card above page
                 the month. */}
-            <View>
+            <View style={styles.daySection}>
             <View style={styles.dayHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.dayTitle}>
                   {formatDayHeading(selectedISO)}
                 </Text>
-                <Text style={styles.dayCount}>
-                  {visibleDayEvents.length === 0
-                    ? normalizedSearch
-                      ? 'No matching events'
-                      : 'No events'
-                    : `${visibleDayEvents.length} event${visibleDayEvents.length > 1 ? 's' : ''}`}
-                </Text>
+                {visibleDayEvents.length > 0 ? (
+                  <Text style={styles.dayCount}>
+                    {`${visibleDayEvents.length} event${visibleDayEvents.length > 1 ? 's' : ''}`}
+                  </Text>
+                ) : null}
               </View>
 
               <Pressable
@@ -2760,17 +3004,21 @@ function AppShell() {
               </Pressable>
             </View>
 
+            {/* Only this events list scrolls (and only when the
+                day's events overflow the space left below the
+                calendar card - with few/no events it cannot move). */}
+            <ScrollView
+              bounces={false}
+              alwaysBounceVertical={false}
+              showsVerticalScrollIndicator
+              indicatorStyle="white"
+              style={styles.dayScroll}
+            >
             {eventStatus === 'loading' && events.length === 0 ? (
               <View style={styles.loadingWrap}>
                 <ActivityIndicator color={palette.accent} size="small" />
               </View>
-            ) : visibleDayEvents.length === 0 ? (
-              <EmptyState
-                title={
-                  normalizedSearch ? 'No matching events' : 'Nothing scheduled'
-                }
-              />
-            ) : (
+            ) : visibleDayEvents.length === 0 ? null : (
               <View style={styles.list}>
                 {(showAllDayEvents
                   ? visibleDayEvents
@@ -2804,6 +3052,7 @@ function AppShell() {
                 ) : null}
               </View>
             )}
+            </ScrollView>
             </View>
             </View>
             <View
@@ -2873,10 +3122,20 @@ function AppShell() {
                 <ActivityIndicator color={palette.accent} size="small" />
               </View>
             ) : (
+              <ScrollView
+                bounces={false}
+                alwaysBounceVertical={false}
+                showsVerticalScrollIndicator
+                indicatorStyle="white"
+                style={styles.boardScroll}
+              >
               <TodoBoard
                 todos={filteredTodos}
                 deleteMode={deleteMode}
                 editMode={editMode}
+                showCheckedBelow={appSettings.showCheckedBelow !== false}
+                columns={appSettings.columns || 'two'}
+                textScale={TEXT_SCALES[appSettings.textSize] || 1}
                 searchQuery={searchQuery}
                 onToggle={handleToggleTodo}
                 onRenameTodo={handleRenameTodo}
@@ -2905,6 +3164,7 @@ function AppShell() {
                     : null
                 }
               />
+              </ScrollView>
             )}
             </View>
           </Animated.View>
@@ -2915,8 +3175,8 @@ function AppShell() {
         open={menuOpen}
         anchorRect={menuAnchor}
         onClose={closeMenu}
-        width={208}
-        borderRadius={10}
+        width={MENU_POPOVER.width}
+        borderRadius={MENU_POPOVER.borderRadius}
         contentStyle={styles.menuPopContent}
         solid
         arrowOffset={16}
@@ -2924,6 +3184,13 @@ function AppShell() {
         <Pressable
           ref={settingsRowRef}
           {...settingsRowPress}
+          onLayout={() => {
+            settingsRowRef.current?.measureInWindow?.((x, y, width, height) => {
+              if (width > 0 && height > 0) {
+                settingsOriginRef.current = { x, y, width, height };
+              }
+            });
+          }}
           accessibilityRole="button"
           accessibilityLabel="Settings"
           style={({ pressed }) => [
@@ -2931,12 +3198,19 @@ function AppShell() {
             pressed && styles.menuRowPressed,
           ]}
         >
-          <Ionicons name="settings-outline" size={20} color={palette.text} />
+          <Ionicons name="settings-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
           <Text style={styles.menuRowText}>Settings</Text>
         </Pressable>
         <Pressable
           ref={menuRestoreRowRef}
           {...restoreRowPress}
+          onLayout={() => {
+            menuRestoreRowRef.current?.measureInWindow?.((x, y, width, height) => {
+              if (width > 0 && height > 0) {
+                menuRestoreAnchorRef.current = { x, y, width, height };
+              }
+            });
+          }}
           accessibilityRole="button"
           accessibilityLabel="Restore Data"
           style={({ pressed }) => [
@@ -2944,8 +3218,28 @@ function AppShell() {
             pressed && styles.menuRowPressed,
           ]}
         >
-          <Ionicons name="images-outline" size={20} color={palette.text} />
+          <Ionicons name="images-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
           <Text style={styles.menuRowText}>Restore Data</Text>
+        </Pressable>
+        <Pressable
+          ref={minigamesRowRef}
+          {...minigamesRowPress}
+          onLayout={() => {
+            minigamesRowRef.current?.measureInWindow?.((x, y, width, height) => {
+              if (width > 0 && height > 0) {
+                minigamesOriginRef.current = { x, y, width, height };
+              }
+            });
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Minigames"
+          style={({ pressed }) => [
+            styles.menuRow,
+            pressed && styles.menuRowPressed,
+          ]}
+        >
+          <Ionicons name="game-controller-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
+          <Text style={styles.menuRowText}>Minigames</Text>
         </Pressable>
       </AnchoredPopover>
 
@@ -3030,8 +3324,20 @@ function AppShell() {
         visible={settingsOpen}
         origin={settingsOrigin}
         startView={startView}
+        settings={appSettings}
+        onToggleSetting={handleToggleSetting}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <ConfirmDialog
+        visible={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel || 'Delete'}
+        light={appSettings.darkMode === false}
+        onConfirm={() => settleConfirm(true)}
+        onCancel={() => settleConfirm(false)}
       />
 
       <RestoreDataSheet
@@ -3041,6 +3347,18 @@ function AppShell() {
         onClose={() => setRestoreOpen(false)}
         onSave={handleSaveRestoreData}
         onRetrySource={handleRetryRestoreSource}
+      />
+
+      <StorageWars
+        visible={storageWarsOpen}
+        onClose={() => setStorageWarsOpen(false)}
+      />
+
+      <MinigamesSheet
+        visible={minigamesOpen}
+        origin={minigamesOrigin}
+        onClose={() => setMinigamesOpen(false)}
+        onOpenStorageWars={handleOpenStorageWars}
       />
 
       <AssignmentsOverview
@@ -3111,12 +3429,15 @@ function AppShell() {
         </Animated.View>
       </Pressable>
     </View>
+    </ThemeContext.Provider>
   );
 }
 
 /* ------------------------------------------------------------------ */
 
 function Banner({ message, tone = 'info', icon = 'information-circle-outline' }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const isWarn = tone === 'warn';
   return (
     <View style={[styles.banner, isWarn && styles.bannerWarn]}>
@@ -3134,7 +3455,8 @@ function Banner({ message, tone = 'info', icon = 'information-circle-outline' })
 
 /* ------------------------------------------------------------------ */
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: palette.bg,
@@ -3147,6 +3469,28 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.xxxl + 84,
+  },
+  // Fixed top-bar wrapper (outside the locked outer scroll): same
+  // horizontal inset the old scroll content gave the header row.
+  headerWrap: {
+    alignSelf: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  // Schedule day section + its events scroll region, and the Tasks
+  // board scroll region: bounded flex heights so ONLY these inner
+  // lists can scroll (and only when their content overflows);
+  // the containers themselves never move up/down.
+  daySection: {
+    flex: 1,
+    minHeight: 0,
+  },
+  dayScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  boardScroll: {
+    flex: 1,
+    minHeight: 0,
   },
 
   /* top bar */
@@ -3215,10 +3559,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 36,
+    minHeight: MENU_POPOVER.rowMinHeight,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 8,
+    borderRadius: MENU_POPOVER.rowBorderRadius,
   },
   menuRowPressed: {
     backgroundColor: palette.glassStrong,
@@ -3227,8 +3571,8 @@ const styles = StyleSheet.create({
     opacity: 0.42,
   },
   menuRowText: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: MENU_POPOVER.textSize,
+    fontWeight: MENU_POPOVER.textWeight,
     color: palette.text,
   },
   searchOverlay: {
@@ -3461,6 +3805,12 @@ const styles = StyleSheet.create({
     // No grab cursor over the pages: the hand only shows when
     // hovering an actual drag handle (Tasks row hamburgers).
   },
+  // The carousel column fills the (fixed) viewport height below
+  // the top bar, so pages are height-bounded and only inner
+  // regions (day events / board) ever scroll.
+  carouselFlex: {
+    flex: 1,
+  },
   carouselRow: {
     flexDirection: 'row',
   },
@@ -3567,4 +3917,8 @@ const styles = StyleSheet.create({
     color: palette.text,
     textAlign: 'center',
   },
-});
+  });
+}
+
+const stylesDark = createStyles(paletteDark);
+const stylesLight = createStyles(paletteLight);

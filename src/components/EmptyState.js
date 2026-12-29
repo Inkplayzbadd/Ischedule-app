@@ -1,9 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 
 export default function EmptyState({ title, message, icon = 'calendar-outline' }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   return (
     <View style={styles.wrap}>
       <View style={styles.iconWrap}>
@@ -15,7 +17,8 @@ export default function EmptyState({ title, message, icon = 'calendar-outline' }
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   wrap: {
     alignItems: 'center',
     paddingVertical: spacing.xxxl,
@@ -46,4 +49,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     maxWidth: 260,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

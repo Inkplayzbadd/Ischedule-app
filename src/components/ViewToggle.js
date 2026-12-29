@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 
 const OPTIONS = [
@@ -20,6 +20,8 @@ const OPTIONS = [
  * the right - same as the pages themselves.
  */
 export default function ViewToggle({ value, onChange, reversed = false }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [trackWidth, setTrackWidth] = useState(0);
   // Progress 1 = right-hand segment, whatever view sits there.
   const isRightSegment = (view) =>
@@ -216,7 +218,8 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   wrap: {
     flex: 2,
     maxWidth: 300,
@@ -266,4 +269,8 @@ const styles = StyleSheet.create({
   labelSelected: {
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

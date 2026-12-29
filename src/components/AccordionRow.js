@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Animated,
   Pressable,
@@ -7,8 +7,18 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, spacing } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+
+// Opening animates maxHeight 0 -> MAX_EXPAND_HEIGHT (clipped by
+// overflow hidden) instead of measuring the content and animating
+// an explicit height: the body always lays out at its natural
+// height, so Fabric/iOS never needs a measured value - the old
+// measure-then-animate approach kept measuring 0 on device and
+// expanded onto nothing. Content taller than the cap would clip;
+// the tallest accordion body (the editor's time wheels) is far
+// under it.
+const MAX_EXPAND_HEIGHT = 800;
 
 /**
  * Accordion row: a tappable header (title + optional value + chevron)
@@ -29,22 +39,19 @@ export default function AccordionRow({
   flat = false,
   children,
 }) {
-  const [contentHeight, setContentHeight] = useState(0);
-  // Until the content has been measured once, the body renders at
-  // auto height (transparent) instead of height 0: on iOS/Fabric a
-  // child clipped inside a height-0 container may never get a
-  // layout pass, which left contentHeight at 0 and the expansion
-  // opening onto nothing.
-  const [hasMeasured, setHasMeasured] = useState(false);
-  const heightAnim = useRef(new Animated.Value(0)).current;
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
+  const heightAnim = useRef(
+    new Animated.Value(open ? MAX_EXPAND_HEIGHT : 0),
+  ).current;
   const rotateAnim = useRef(new Animated.Value(open ? 1 : 0)).current;
 
   useEffect(() => {
-    animateExpand(heightAnim, open ? contentHeight : 0, {
+    animateExpand(heightAnim, open ? MAX_EXPAND_HEIGHT : 0, {
       spring: EXPAND_LAYOUT_SPRING,
       useNativeDriver: false,
     }).start();
-  }, [open, contentHeight, heightAnim]);
+  }, [open, heightAnim]);
 
   useEffect(() => {
     animateExpand(rotateAnim, open ? 1 : 0).start();
@@ -88,20 +95,9 @@ export default function AccordionRow({
         )}
       </Pressable>
 
-      <Animated.View
-        style={[
-          styles.body,
-          hasMeasured
-            ? { height: heightAnim }
-            : { opacity: 0, height: undefined },
-        ]}
-      >
+      <Animated.View style={[styles.body, { maxHeight: heightAnim }]}>
         <View
-          onLayout={(event) => {
-            const h = event.nativeEvent.layout.height;
-            if (Math.abs(h - contentHeight) > 0.5) setContentHeight(h);
-            if (!hasMeasured) setHasMeasured(true);
-          }}
+          pointerEvents={open ? 'auto' : 'none'}
           style={styles.bodyInner}
         >
           {children}
@@ -111,7 +107,8 @@ export default function AccordionRow({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   card: {
     borderRadius: radius.lg,
     backgroundColor: palette.bgElevated,
@@ -152,4 +149,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingBottom: spacing.md,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

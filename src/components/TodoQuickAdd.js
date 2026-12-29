@@ -15,6 +15,7 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
@@ -22,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import { BlurView } from 'expo-blur';
-import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
+import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 
 /**
  * Quick-add panel that expands from the bottom blue + button: a row
@@ -34,6 +35,8 @@ import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme
  * X or a tap outside dismisses it.
  */
 export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const closePress = useInstantPress(onClose);
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
@@ -82,7 +85,12 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        style={styles.backdrop}
+        onPress={() => {
+          if (!dismissKeyboardIfOpen()) onClose();
+        }}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
@@ -118,7 +126,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
           >
           <Pressable
             style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
-            onPress={() => {}}
+            onPress={() => dismissKeyboardIfOpen()}
           >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
@@ -183,7 +191,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
             </View>
 
             <View style={styles.inputRow}>
-              <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+              <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={title}
                 onChangeText={(text) => {
                   setTitle(text);
@@ -221,7 +229,8 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
@@ -362,4 +371,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

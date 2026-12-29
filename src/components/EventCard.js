@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colorFor, palette, radius, spacing } from '../theme';
+import { colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { formatMinutes, timeToMinutes } from '../utils/date';
 import HighlightFlash from './HighlightFlash';
 
@@ -10,6 +10,8 @@ import HighlightFlash from './HighlightFlash';
  * first so a stray tap never deletes anything.
  */
 export default function EventCard({ event, onEdit, onDelete, highlighted = false }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [confirming, setConfirming] = useState(false);
   const timer = useRef(null);
   const color = colorFor(event.color);
@@ -85,7 +87,8 @@ export default function EventCard({ event, onEdit, onDelete, highlighted = false
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -154,4 +157,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.danger,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

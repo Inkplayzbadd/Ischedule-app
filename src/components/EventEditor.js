@@ -15,14 +15,15 @@ import {
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { DEFAULT_EVENT_COLOR, palette, radius, spacing } from '../theme';
-import AccentGlossFill from './AccentGlossFill';
+import { DEFAULT_EVENT_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
+import AccentGlossFill, { GlossSheenFill } from './AccentGlossFill';
 import {
   formatMinutes,
   formatTimeRange,
@@ -31,6 +32,7 @@ import {
 } from '../utils/date';
 import { readTimePresets, writeTimePresets } from '../data/localStore';
 import ColorPicker from './ColorPicker';
+import RingCheckmark from './RingCheckmark';
 import QuickTimeToggle from './QuickTimeToggle';
 import MonthCalendar from './MonthCalendar';
 import { TimeWheelFields } from './TimeWheel';
@@ -57,6 +59,8 @@ export default function EventEditor({
   onSave,
   onDelete,
 }) {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const isEditing = Boolean(initial && initial.id);
   const { panY, panHandlers } = useSwipeDismiss(onClose, visible);
 
@@ -286,7 +290,12 @@ export default function EventEditor({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        style={styles.backdrop}
+        onPress={() => {
+          if (!dismissKeyboardIfOpen()) onClose();
+        }}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
@@ -323,7 +332,10 @@ export default function EventEditor({
               },
             ]}
           >
-          <Pressable style={styles.sheet} onPress={() => {}}>
+          <Pressable
+            style={styles.sheet}
+            onPress={() => dismissKeyboardIfOpen()}
+          >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
@@ -341,6 +353,7 @@ export default function EventEditor({
                   pressed && styles.iconButtonPressed,
                 ]}
               >
+                <GlossSheenFill />
                 <Ionicons name="close" size={25} color={palette.text} />
               </Pressable>
             </View>
@@ -351,7 +364,8 @@ export default function EventEditor({
               contentContainerStyle={styles.scrollContent}
               keyboardShouldPersistTaps="handled"
               decelerationRate="normal"
-              showsVerticalScrollIndicator={false}
+              showsVerticalScrollIndicator
+              indicatorStyle="white"
             >
               <View
                 style={[
@@ -360,7 +374,7 @@ export default function EventEditor({
                 ]}
               >
                 <Text style={styles.fieldLabel}>Title</Text>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={title}
                   onChangeText={(text) => {
                     setTitle(text);
@@ -449,7 +463,7 @@ export default function EventEditor({
 
               <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
                 <Text style={styles.fieldLabel}>Description (optional)</Text>
-                <TextInput inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   value={notes}
                   onChangeText={(text) => {
                     setNotes(text);
@@ -517,10 +531,14 @@ export default function EventEditor({
                 ]}
               >
                 <AccentGlossFill />
-                <Ionicons
-                  name="checkmark"
-                  size={16}
-                  color={palette.onAccent}
+                <RingCheckmark
+                  mode="play"
+                  play={visible}
+                  duration={220}
+                  size={24}
+                  checkSize={16}
+                  ringColor={palette.onAccent}
+                  checkColor={palette.onAccent}
                 />
                 <Text style={styles.primaryButtonText}>
                   {isEditing
@@ -539,7 +557,8 @@ export default function EventEditor({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
@@ -774,4 +793,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: palette.onAccent,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

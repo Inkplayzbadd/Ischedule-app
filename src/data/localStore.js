@@ -184,25 +184,61 @@ export async function writeTimePresets(presets) {
   }
 }
 
-/** App settings. `startView` is the screen shown first on launch. */
+/** App settings (Main Settings sheet). `startView` is the screen
+ * shown first on launch; the rest mirror the screenshot-style
+ * settings: checked items sink below open ones, new items can land
+ * on top, the Tasks board grid can run 1-3 columns wide, main text
+ * scales small/default/large/xlarge, destructive deletes ask first,
+ * and the app's dark palette can give way to the light one. */
+export const DEFAULT_APP_SETTINGS = {
+  startView: 'schedule',
+  showCheckedBelow: true,
+  addItemsToTop: true,
+  confirmDelete: true,
+  darkMode: true,
+  columns: 'two',
+  textSize: 'default',
+};
+
+function normalizeAppSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const boolOrDefault = (value) =>
+    value === undefined || value === null ? true : Boolean(value);
+  return {
+    startView: src.startView === 'todos' ? 'todos' : 'schedule',
+    showCheckedBelow: boolOrDefault(src.showCheckedBelow),
+    addItemsToTop: boolOrDefault(src.addItemsToTop),
+    confirmDelete: boolOrDefault(src.confirmDelete),
+    darkMode: boolOrDefault(src.darkMode),
+    columns: src.columns === 'one' || src.columns === 'three' ? src.columns : 'two',
+    textSize:
+      src.textSize === 'small' || src.textSize === 'large' || src.textSize === 'xlarge'
+        ? src.textSize
+        : 'default',
+  };
+}
+
 export async function readAppSettings() {
   try {
     const raw = await AsyncStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { startView: 'schedule' };
-    const parsed = JSON.parse(raw);
-    return { startView: parsed && parsed.startView === 'todos' ? 'todos' : 'schedule' };
+    if (!raw) return { ...DEFAULT_APP_SETTINGS };
+    return normalizeAppSettings(JSON.parse(raw));
   } catch (e) {
-    return { startView: 'schedule' };
+    return { ...DEFAULT_APP_SETTINGS };
   }
 }
 
 export async function writeAppSettings(settings) {
   try {
-    const startView =
-      settings && settings.startView === 'todos' ? 'todos' : 'schedule';
-    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ startView }));
+    // Merge onto the stored values so partial writes (e.g. only
+    // startView from the Apply-changes flow) never reset the rest.
+    const current = await readAppSettings();
+    const merged = normalizeAppSettings({ ...current, ...(settings || {}) });
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
+    return merged;
   } catch (e) {
     // Cache writes are best-effort; never let them break a mutation.
+    return null;
   }
 }
 

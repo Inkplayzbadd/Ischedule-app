@@ -1,6 +1,6 @@
 import React, { useEffect, useReducer } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { palette } from '../theme';
+import { palette, paletteLight, useTheme } from '../theme';
 import { formatDayHeading } from '../utils/date';
 import {
   getTodoDragSession,
@@ -16,6 +16,8 @@ import {
  * Shows the hovered date while the pointer is over a day cell.
  */
 export default function CrossPageDragGhost() {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [, bump] = useReducer((c) => c + 1, 0);
 
   useEffect(() => subscribeTodoDragSession(bump), []);
@@ -70,7 +72,8 @@ export default function CrossPageDragGhost() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(palette) {
+  return StyleSheet.create({
   ghost: {
     position: 'absolute',
     width: 180,
@@ -109,4 +112,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.accentText,
   },
-});
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);
