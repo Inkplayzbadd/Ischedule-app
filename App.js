@@ -470,9 +470,23 @@ function AppShell() {
   }, []);
   const pointInRect = (r, x, y) =>
     !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
-  const pointInMonthNav = (x, y) =>
-    pointInRect(monthNavRectRef.current, x, y) ||
-    pointInRect(weekCardRectRef.current, x, y);
+  // Inside/outside test for the slide-out escape. The container
+  // rect comes from measureInWindow, which Fabric can silently
+  // never answer; with no measured rect, trust the touch-start
+  // tag instead (a gesture that began inside pages the month).
+  // With a rect, allow a grace margin so a slightly stale rect
+  // doesn't misread an inside swipe as slid-out.
+  const pointInMonthNav = (x, y) => {
+    const r = weekCardRectRef.current;
+    if (!r) return true;
+    const m = 24;
+    return (
+      x >= r.x - m &&
+      x <= r.x + r.width + m &&
+      y >= r.y - m &&
+      y <= r.y + r.height + m
+    );
+  };
   useEffect(() => {
     measureMonthNav();
   }, [measureMonthNav, pageInnerWidth, calendarOpen, activeView, scheduleFirst]);

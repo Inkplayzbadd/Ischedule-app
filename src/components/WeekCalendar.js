@@ -331,8 +331,8 @@ function createStyles(palette) {
   },
   showLabel: {
     color: palette.text,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '700',
   },
   arrowPressed: {
     opacity: 0.8,
