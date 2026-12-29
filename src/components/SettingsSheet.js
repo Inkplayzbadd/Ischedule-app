@@ -70,7 +70,7 @@ function SettingsSwitch({ value }) {
               {
                 translateX: anim.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [2, 22],
+                  outputRange: [0, 20],
                 }),
               },
             ],
@@ -437,7 +437,10 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
               pressed && styles.closeButtonPressed,
             ]}
           >
-            <Ionicons name="close" size={25} color={palette.textDim} />
+            <View style={styles.closeIcon}>
+              <View style={[styles.closeBar, styles.closeBarDown]} />
+              <View style={[styles.closeBar, styles.closeBarUp]} />
+            </View>
           </Pressable>
         </View>
 
@@ -547,11 +550,30 @@ function createStyles(palette) {
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.glass,
+    backgroundColor: palette.surface3,
     overflow: 'hidden',
   },
   closeButtonPressed: {
-    backgroundColor: palette.glassStrong,
+    backgroundColor: palette.surface2,
+  },
+  closeIcon: {
+    width: 22,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeBar: {
+    width: 20,
+    height: 2.4,
+    borderRadius: 1.2,
+    backgroundColor: palette.textDim,
+  },
+  closeBarDown: {
+    transform: [{ rotate: '45deg' }],
+  },
+  closeBarUp: {
+    marginTop: -2.4,
+    transform: [{ rotate: '-45deg' }],
   },
   label: {
     fontSize: 11,
@@ -654,11 +676,11 @@ function createStyles(palette) {
     width: 51,
     height: 31,
     borderRadius: 15.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 2,
   },
   switchKnob: {
-    position: 'absolute',
-    left: 0,
-    top: 2,
     width: 27,
     height: 27,
     borderRadius: 13.5,

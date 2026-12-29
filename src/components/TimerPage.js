@@ -319,9 +319,10 @@ async function scheduleTimerEnd(endsAt, label, totalSeconds) {
     return await Notifications.scheduleNotificationAsync({
       content: {
         title: label || 'Timer',
-        body: `${formatTimerDuration(totalSeconds)} timer finished`,
+        body: `${formatTimerDuration(totalSeconds)} timer ringing now`,
         sound: true,
-        data: { kind: 'timer' },
+        categoryId: 'timer',
+        data: { kind: 'timer', label: label || 'Timer' },
       },
       trigger: { type: 'date', date: new Date(endsAt), channelId: 'alarms' },
     });
@@ -1063,6 +1064,16 @@ export default function TimerPage() {
     setTabIndex(index);
     setEditing(false);
     setWheelActive(false);
+    // Keep the pill highlight glued to the tab: taps (and any
+    // switch that bypasses a drag) must move the pill too, or
+    // the next drag starts from a stale position and snaps back.
+    progress.stopAnimation();
+    Animated.timing(progress, {
+      toValue: index,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
   };
 
   const settleBottomPill = () => {
@@ -1070,12 +1081,6 @@ export default function TimerPage() {
       0,
       Math.min(SUBTABS.length - 1, Math.round(progressValueRef.current)),
     );
-    Animated.timing(progress, {
-      toValue: targetIndex,
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
     pulseSquash();
     selectTab(targetIndex);
   };
@@ -1095,7 +1100,6 @@ export default function TimerPage() {
           Math.floor((tappedX - 4) / segmentWidth),
         ),
       );
-      progress.stopAnimation();
       selectTab(targetIndex);
       pulseSquash();
       return;

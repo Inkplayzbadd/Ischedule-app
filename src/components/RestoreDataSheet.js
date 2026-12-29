@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   PanResponder,
@@ -121,6 +122,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
   const [renameDraft, setRenameDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [drag, setDrag] = useState(null);
+  const [kbHeight, setKbHeight] = useState(0);
 
   const sheetY = useRef(new Animated.Value(windowHeight)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
@@ -142,6 +144,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
   editingCategoryRef.current = editingCategoryId;
   const renameDraftRef = useRef('');
   renameDraftRef.current = renameDraft;
+  const prevStageForAnimRef = useRef('input');
 
   const nextId = (prefix) => {
     idCounterRef.current += 1;
@@ -161,6 +164,10 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
   useEffect(() => {
     if (!visible) return;
     closingRef.current = false;
+    // Never open already in typing mode (a previous field's
+    // keyboard must not carry into the sheet).
+    try { Keyboard.dismiss(); } catch (e) {}
+    setKbHeight(0);
     setStage('input');
     setText('');
     setInputError('');
@@ -187,19 +194,42 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, sheetY, heightAnim, backdropAnim]);
 
-  // Stage changes animate the sheet height and cross-fade the content.
+  // Track the keyboard so the sheet can shrink + lift above it
+  // instead of being pushed under the status bar.
   useEffect(() => {
-    const target = targetHeightFor(stage);
+    if (!visible) return undefined;
+    const show = (e) => setKbHeight(Math.round(e?.endCoordinates?.height || 0));
+    const hide = () => setKbHeight(0);
+    const subs = [
+      Keyboard.addListener('keyboardWillShow', show),
+      Keyboard.addListener('keyboardDidShow', show),
+      Keyboard.addListener('keyboardWillHide', hide),
+      Keyboard.addListener('keyboardDidHide', hide),
+    ];
+    return () => subs.forEach((sub) => { try { sub.remove(); } catch (e) {} });
+  }, [visible]);
+
+  // Stage changes animate the sheet height and cross-fade the content.
+  // The height is clamped to the space left between the status bar
+  // and the keyboard, so the sheet top never slides off-screen.
+  useEffect(() => {
+    const stageChanged = prevStageForAnimRef.current !== stage;
+    prevStageForAnimRef.current = stage;
+    const stageTarget = targetHeightFor(stage);
+    const maxHeight = Math.max(240, windowHeight - kbHeight - insets.top - spacing.md);
+    const target = Math.min(stageTarget, maxHeight);
     currentHeightRef.current = target;
     animateExpand(heightAnim, target, {
       spring: EXPAND_LAYOUT_SPRING,
       useNativeDriver: false,
     }).start();
-    contentAnim.setValue(0);
-    animateExpand(contentAnim, 1).start();
+    if (stageChanged) {
+      contentAnim.setValue(0);
+      animateExpand(contentAnim, 1).start();
+    }
     // targetHeightFor reads live insets/windowHeight.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, heightAnim, contentAnim]);
+  }, [stage, kbHeight, windowHeight, insets.top, heightAnim, contentAnim]);
 
   const animateClose = useCallback(() => {
     if (closingRef.current) return;
@@ -453,11 +483,8 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
       statusBarTranslucent
       onRequestClose={animateClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
-        <View style={styles.root}>
+      <KeyboardAvoidingView style={styles.flex}>
+        <View style={[styles.root, { paddingBottom: kbHeight }]}>
           <Animated.View style={[styles.backdrop, { opacity: backdropAnim }]}>
             <Pressable
               style={styles.flex}
@@ -509,7 +536,12 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
               ]}
             >
               {stage === 'input' ? (
-                <>
+                <ScrollView
+                  style={styles.flex}
+                  contentContainerStyle={styles.inputScrollContent}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator
+                >
                   <Text style={styles.hint}>
                     Paste your list text below. A line starting with "Category" begins a new
                     category, and the lines under "List" become its tasks.
@@ -549,7 +581,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
                       <Text style={styles.saveButtonText}>Import</Text>
                     </Pressable>
                   </View>
-                </>
+                </ScrollView>
               ) : null}
 
               {stage === 'editing' ? (
@@ -759,6 +791,9 @@ function createStyles(palette) {
     flex: 1,
     paddingHorizontal: spacing.lg,
   },
+  inputScrollContent: {
+    flexGrow: 1,
+  },
   rowPressed: {
     opacity: 0.7,
   },
@@ -778,6 +813,7 @@ function createStyles(palette) {
   },
   textBoxWrap: {
     flex: 1,
+    minHeight: 170,
     borderWidth: 1,
     borderColor: palette.separator,
     borderRadius: radius.lg,
