@@ -21,7 +21,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useFonts, Oswald_500, Oswald_600, Oswald_700 } from '@expo-google-fonts/oswald';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, softHex, spacing } from '../theme';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
@@ -42,19 +41,10 @@ import {
   rollValue,
   upgradeCost,
   upgradeEffectText,
-  waveMultiplier,
 } from '../game/lockerGame';
-
-// Oswald (condensed industrial) for headings/numbers/plates; the
-// system font stays for small supporting text. If the font pack
-// fails to load the names simply fall back to the default face.
-const FONT_MED = 'Oswald_500';
-const FONT_SEMI = 'Oswald_600';
-const FONT_BOLD = 'Oswald_700';
 
 const STORAGE_KEY = '@ischedule/storagewars/v1';
 const COLUMNS = 2;
-const DOOR_OPEN_DEG = 80;
 
 function hapticTick() {
   try {
@@ -212,17 +202,13 @@ function FloatingAmount({ amount, crit, color, fontSize = 20 }) {
 
 /* ---------------- one locker door ----------------
  * A charcoal steel door over a dark cavity. Rarity lives in the
- * accents only: the top edge light, the identification plate and
- * a restrained glow. Opening swings the door on its left hinges
- * with an unlatch shake and a metallic glow flash; the payout
- * plate sits inside the cavity. */
+ * identification plate only. Opening swings the door on its left
+ * hinges (see the hinge rig below) while the payout plate inside
+ * the cavity is revealed. */
 
-// Two worn-steel gradient flavours, picked per locker by hash so
-// no two doors reflect light in quite the same way.
-const DOOR_GRADIENTS = [
-  ['#3D4046', '#2E3138', '#24272E', '#1F2228'],
-  ['#3C3F3C', '#2C2F2C', '#232523', '#1E201E'],
-];
+// One consistent steel shading for every door: subtle top-to-bottom
+// falloff, no per-locker variation gimmicks.
+const DOOR_GRADIENT = ['#35393F', '#2A2D33', '#22242A', '#1E2025'];
 
 // Dark enough to read as stamped text on the light steel plate.
 const TIER_TEXT_DARK = {
@@ -233,61 +219,8 @@ const TIER_TEXT_DARK = {
   legendary: '#8A5A00',
 };
 
-function hashString(value) {
-  const str = String(value || '');
-  let h = 0;
-  for (let i = 0; i < str.length; i += 1) {
-    h = (h * 31 + str.charCodeAt(i)) | 0;
-  }
-  return Math.abs(h);
-}
-
-/** Perforated ventilation field: a tight grid of punched holes,
- *  like the pressed-steel patterns on real locker doors. */
-function Perforations({ cols = 5, rows = 4 }) {
-  return (
-    <View>
-      {Array.from({ length: rows }).map((_, rowIndex) => (
-        <View key={rowIndex} style={styles.perfRow}>
-          {Array.from({ length: cols }).map((_, colIndex) => (
-            <View key={colIndex} style={styles.perfDot} />
-          ))}
-        </View>
-      ))}
-    </View>
-  );
-}
-
 function LockerCell({ locker, serial, width, height, onOpen }) {
-  // Per-locker wear: sheen placement/strength, scratch lines and a
-  // scuff mark derived from the locker id, so every door looks
-  // individually aged instead of stamped from one template.
-  const wear = useMemo(() => {
-    const h = hashString(locker.id);
-    return {
-      gradient: DOOR_GRADIENTS[h % DOOR_GRADIENTS.length],
-      sheenLeft: `${16 + (h % 5) * 6}%`,
-      sheenOpacity: 0.03 + (h % 3) * 0.012,
-      scratches: [
-        {
-          left: `${12 + (h % 38)}%`,
-          top: `${30 + ((h >> 3) % 42)}%`,
-          width: 22 + (h % 3) * 9,
-          rotate: `${-7 + (h % 5) * 3}deg`,
-        },
-        {
-          left: `${46 + ((h >> 5) % 34)}%`,
-          top: `${18 + ((h >> 7) % 30)}%`,
-          width: 16 + ((h >> 2) % 3) * 8,
-          rotate: `${5 - (h % 4) * 3}deg`,
-        },
-      ],
-      scuffLeft: `${52 + ((h >> 4) % 30)}%`,
-      scuffTop: `${60 + ((h >> 6) % 24)}%`,
-    };
-  }, [locker.id]);
   const doorAnim = useRef(new Animated.Value(locker.opened ? 1 : 0)).current;
-  const glowAnim = useRef(new Animated.Value(0)).current;
   const shakeAnim = useRef(new Animated.Value(0)).current;
   const [burstKey, setBurstKey] = useState(0);
   const wasOpenedRef = useRef(locker.opened);
@@ -314,27 +247,13 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
         mass: 0.85,
         useNativeDriver: true,
       }).start();
-      glowAnim.setValue(0);
-      Animated.sequence([
-        Animated.timing(glowAnim, {
-          toValue: 1,
-          duration: 130,
-          useNativeDriver: true,
-        }),
-        Animated.timing(glowAnim, {
-          toValue: 0,
-          duration: 650,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start();
     }, delay);
     const burstTimer = setTimeout(() => setBurstKey((k) => k + 1), delay + 150);
     return () => {
       clearTimeout(swingTimer);
       clearTimeout(burstTimer);
     };
-  }, [locker.opened, locker.openDelay, doorAnim, glowAnim, shakeAnim]);
+  }, [locker.opened, locker.openDelay, doorAnim, shakeAnim]);
 
   const tier = TIERS[locker.tier] || TIERS.common;
   const opened = locker.opened;
@@ -350,17 +269,7 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
     : isProfit
       ? Math.min(29, 20 + (profitRatio - 1) * 12)
       : Math.max(15, 19 - (1 - profitRatio) * 9);
-  const idleGlow =
-    locker.tier === 'legendary'
-      ? 0.3
-      : locker.tier === 'epic'
-        ? 0.17
-        : locker.tier === 'rare'
-          ? 0.11
-          : locker.tier === 'uncommon'
-            ? 0.06
-            : 0.03;
-  const idleEdge = locker.tier === 'common' ? 0.35 : 0.55;
+
 
   return (
     <Pressable
@@ -407,16 +316,17 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
 
         {/*
           Hinge rig: the animated pivot is a door-sized box shifted
-          half its width left of the cell, so the pivot's CENTRE -
-          the point rotateY turns around - sits exactly on the
-          hinge line at the door's left edge. The door face is
-          offset back inside it by the same half width. Rotating
-          the pivot therefore swings the door around its true
-          hinge edge at every angle: the hinge stays planted on
-          the frame and the door can never detach or drift. (This
-          avoids transformOrigin entirely: iOS Fabric drops string
-          origins during Animated shadow-tree updates, which is
-          exactly the failure this rig is immune to.)
+          half its width left of the cell, so the pivot's CENTRE
+          sits exactly on the hinge line at the door's left edge;
+          the door face is offset back inside it by the same half
+          width. The swing is a flat scaleX squash of the pivot
+          (1 -> 0.14): a plain 2D transform around that geometric
+          centre, pulling the free edge toward the hinge exactly
+          like a door turning edge-on. No rotateY, no perspective,
+          no transformOrigin - so the hinge edge cannot drift,
+          detach or overshoot into neighbouring cells on any
+          platform, iOS included. A shade overlay deepens as the
+          door turns away to sell the depth.
         */}
         <Animated.View
           style={[
@@ -426,11 +336,10 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
               height,
               left: -width / 2,
               transform: [
-                { perspective: 800 },
                 {
-                  rotateY: doorAnim.interpolate({
+                  scaleX: doorAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: ['0deg', `-${DOOR_OPEN_DEG}deg`],
+                    outputRange: [1, 0.14],
                   }),
                 },
                 {
@@ -451,70 +360,30 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
                 width,
                 height,
                 left: width / 2,
-                shadowColor: tier.color,
-                shadowOpacity: glowAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [idleGlow, 0.7],
-                }),
               },
             ]}
           >
             <LinearGradient
-              colors={wear.gradient}
+              colors={DOOR_GRADIENT}
               start={{ x: 0, y: 0 }}
-              end={{ x: 0.18, y: 1 }}
+              end={{ x: 0, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
-            <View
-              style={[
-                styles.sheen,
-                { left: wear.sheenLeft, opacity: wear.sheenOpacity },
-              ]}
-            />
-            {wear.scratches.map((scratch, i) => (
-              <View
-                key={i}
-                style={[
-                  styles.scratch,
-                  {
-                    left: scratch.left,
-                    top: scratch.top,
-                    width: scratch.width,
-                    transform: [{ rotate: scratch.rotate }],
-                  },
-                ]}
-              />
-            ))}
-            <View
-              style={[
-                styles.scuff,
-                { left: wear.scuffLeft, top: wear.scuffTop },
-              ]}
-            />
-            <View style={styles.doorShadeLeft} />
-            <View style={styles.doorShadeRight} />
             <Animated.View
               style={[
-                styles.edgeLight,
+                styles.doorTurnShade,
                 {
-                  backgroundColor: tier.color,
-                  opacity: glowAnim.interpolate({
+                  opacity: doorAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [idleEdge, 1],
+                    outputRange: [0, 0.38],
                   }),
                 },
               ]}
             />
-            <View style={styles.doorPerfTop}>
-              <Perforations cols={5} rows={4} />
-            </View>
+            <View style={styles.doorShadeLeft} />
+            <View style={styles.doorShadeRight} />
+            <View style={styles.topHighlight} />
             <View style={styles.idPlate}>
-              <LinearGradient
-                colors={['#9AA1A9', '#767D86', '#60666E']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 0.3, y: 1 }}
-                style={StyleSheet.absoluteFill}
-              />
               <View
                 style={[styles.idPlateBar, { backgroundColor: tier.color }]}
               />
@@ -529,30 +398,23 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
                   ]}
                   numberOfLines={1}
                 >
-                  {tier.label.toUpperCase()}
+                  {tier.label}
                 </Text>
               </View>
             </View>
             <View style={styles.handleCup}>
               <LinearGradient
-                colors={['#0E1013', '#1B1D21', '#0B0C0E']}
+                colors={['#14161A', '#1F2126', '#101216']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 0, y: 1 }}
                 style={StyleSheet.absoluteFill}
               />
-              <View style={styles.handleCupShade} />
               <LinearGradient
                 colors={['#5D646E', '#33373E']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.handleGrip}
               />
-              <View style={styles.lockHousing}>
-                <View style={styles.lockKeyhole} />
-              </View>
-            </View>
-            <View style={styles.doorPerfBottom}>
-              <Perforations cols={5} rows={3} />
             </View>
           </View>
         </Animated.View>
@@ -642,7 +504,7 @@ function UpgradeRow({ meta, level, money, onBuy }) {
             ))}
           </View>
         ) : (
-          <Text style={styles.upgradeLevel}>LEVEL {level}</Text>
+          <Text style={styles.upgradeLevel}>Level {level}</Text>
         )}
       </View>
       <Pressable
@@ -685,7 +547,6 @@ function UpgradeRow({ meta, level, money, onBuy }) {
 /* ---------------- the game screen ---------------- */
 
 export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
-  useFonts({ Oswald_500, Oswald_600, Oswald_700 });
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
@@ -975,8 +836,6 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
     (upgrades.rarity || 0) +
     (upgrades.multi || 0) +
     (upgrades.crit || 0);
-  const pitySoon = opensSinceRare >= 6;
-
   useEffect(() => {
     if (allOpened) {
       newWaveAnim.setValue(0.85);
@@ -994,10 +853,6 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
   const sheetHeight = windowHeight * 0.62;
 
   if (!rendered) return null;
-
-  const multiplierLine = pitySoon
-    ? `Rare+ guaranteed within ${PITY_LIMIT + 1 - opensSinceRare} opens`
-    : `Payout x${waveMultiplier(wave).toFixed(2)} · Base x${baseMultiplier(upgrades.base).toFixed(1)}`;
 
   return (
     <Modal
@@ -1034,8 +889,7 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
           ]}
         >
           <View style={styles.headerTexts}>
-            <Text style={styles.title}>STORAGE WARS</Text>
-            <Text style={styles.subtitle}>PUBLIC UNIT AUCTION</Text>
+            <Text style={styles.title}>Storage Wars</Text>
           </View>
           <Pressable
             {...closePress}
@@ -1062,16 +916,7 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
           <AnimatedMoney value={money} style={styles.moneyText} />
           <View style={styles.waveInfo}>
             <Text style={styles.waveText}>
-              WAVE {wave} · {openedCount}/{lockers.length} OPEN
-            </Text>
-            <Text
-              style={[
-                styles.pityText,
-                pitySoon && styles.pityTextUrgent,
-              ]}
-              numberOfLines={1}
-            >
-              {multiplierLine}
+              Wave {wave} · {openedCount}/{lockers.length} open
             </Text>
           </View>
         </View>
@@ -1130,7 +975,7 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
                 style={StyleSheet.absoluteFill}
               />
               <Ionicons name="refresh-outline" size={19} color="#1A1206" />
-              <Text style={styles.newWaveText}>NEW LOCKERS · WAVE {wave + 1}</Text>
+              <Text style={styles.newWaveText}>New lockers · Wave {wave + 1}</Text>
             </Pressable>
           </Animated.View>
         ) : null}
@@ -1158,7 +1003,7 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
             />
             <View style={styles.upgradesButtonTick} />
             <Ionicons name="construct-outline" size={19} color="#E8ECF1" />
-            <Text style={styles.upgradesButtonText}>UPGRADES</Text>
+            <Text style={styles.upgradesButtonText}>Upgrades</Text>
             {totalLevels > 0 ? (
               <View style={styles.levelBadge}>
                 <Text style={styles.levelBadgeText}>{totalLevels}</Text>
@@ -1205,7 +1050,7 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
               <View {...sheetDragHandlers} style={styles.sheetHeader}>
                 <View style={styles.sheetHandle} />
                 <View style={styles.sheetTitleRow}>
-                  <Text style={styles.sheetTitle}>UPGRADES</Text>
+                  <Text style={styles.sheetTitle}>Upgrades</Text>
                   <View style={styles.sheetMoney}>
                     <View style={styles.coinDot} />
                     <AnimatedMoney value={money} style={styles.sheetMoneyText} />
@@ -1265,17 +1110,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontFamily: FONT_BOLD,
+    fontWeight: '700',
     fontSize: 21,
-    letterSpacing: 2.2,
     color: '#F2F4F7',
-  },
-  subtitle: {
-    fontSize: 9.5,
-    fontWeight: '600',
-    letterSpacing: 2.4,
-    color: '#6E747E',
-    marginTop: 3,
   },
   closeButton: {
     width: 38,
@@ -1314,12 +1151,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(0,0,0,0.4)',
   },
   coinBadgeText: {
-    fontFamily: FONT_BOLD,
+    fontWeight: '700',
     fontSize: 15,
     color: '#7A4A00',
   },
   moneyText: {
-    fontFamily: FONT_BOLD,
+    fontWeight: '700',
     fontSize: 21,
     letterSpacing: 0.3,
     color: '#FFC93C',
@@ -1329,19 +1166,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   waveText: {
-    fontFamily: FONT_SEMI,
-    fontSize: 12,
-    letterSpacing: 1.4,
-    color: '#C9CED6',
-  },
-  pityText: {
-    fontSize: 10.5,
-    color: '#7A8089',
-    marginTop: 2,
-  },
-  pityTextUrgent: {
-    color: '#FFC93C',
     fontWeight: '600',
+    fontSize: 12,
+    color: '#C9CED6',
   },
   gridScroll: {
     flex: 1,
@@ -1417,7 +1244,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   payoutText: {
-    fontFamily: FONT_SEMI,
+    fontWeight: '600',
     fontSize: 13,
     letterSpacing: 0.4,
   },
@@ -1433,29 +1260,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.09)',
     borderBottomColor: 'rgba(0,0,0,0.55)',
-    shadowRadius: 14,
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
     shadowOffset: { width: 0, height: 3 },
-    elevation: 5,
+    elevation: 4,
   },
-  sheen: {
+  doorTurnShade: {
     position: 'absolute',
-    top: '-20%',
-    width: 44,
-    height: '150%',
-    backgroundColor: '#FFFFFF',
-    transform: [{ rotate: '16deg' }],
-  },
-  scratch: {
-    position: 'absolute',
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  scuff: {
-    position: 'absolute',
-    width: 22,
-    height: 9,
-    borderRadius: 4.5,
-    backgroundColor: 'rgba(0,0,0,0.14)',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: '#000000',
   },
   doorShadeLeft: {
     position: 'absolute',
@@ -1473,36 +1290,13 @@ const styles = StyleSheet.create({
     width: 7,
     backgroundColor: 'rgba(0,0,0,0.22)',
   },
-  edgeLight: {
+  topHighlight: {
     position: 'absolute',
     top: 0,
-    left: 8,
-    right: 8,
-    height: 2,
-    borderRadius: 1,
-  },
-  doorPerfTop: {
-    position: 'absolute',
-    top: 11,
-    left: 12,
-  },
-  doorPerfBottom: {
-    position: 'absolute',
-    left: 12,
-    bottom: 11,
-  },
-  perfRow: {
-    flexDirection: 'row',
-    marginBottom: 5,
-  },
-  perfDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    marginRight: 5,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    borderTopWidth: 0.5,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+    left: 1,
+    right: 1,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.12)',
   },
   idPlate: {
     position: 'absolute',
@@ -1510,6 +1304,7 @@ const styles = StyleSheet.create({
     right: 10,
     flexDirection: 'row',
     alignItems: 'stretch',
+    backgroundColor: '#8A9099',
     borderWidth: 1,
     borderColor: 'rgba(0,0,0,0.35)',
     borderRadius: 4,
@@ -1527,16 +1322,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   idPlateSerial: {
-    fontFamily: FONT_BOLD,
+    fontWeight: '700',
     fontSize: 13,
-    letterSpacing: 1,
     color: '#14161A',
     lineHeight: 15,
   },
   idPlateTier: {
     fontSize: 7.5,
     fontWeight: '700',
-    letterSpacing: 1.6,
     lineHeight: 9,
   },
   handleCup: {
@@ -1551,33 +1344,11 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.13)',
     alignItems: 'center',
   },
-  handleCupShade: {
-    height: 9,
-    alignSelf: 'stretch',
-    backgroundColor: 'rgba(0,0,0,0.5)',
-  },
   handleGrip: {
     width: 7,
-    height: 26,
+    height: 30,
     borderRadius: 3.5,
-    marginTop: 3,
-  },
-  lockHousing: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    marginTop: 5,
-    backgroundColor: '#26292F',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lockKeyhole: {
-    width: 3.5,
-    height: 3.5,
-    borderRadius: 1.75,
-    backgroundColor: '#050607',
+    marginTop: 12,
   },
   frame: {
     position: 'absolute',
@@ -1628,7 +1399,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   floatText: {
-    fontFamily: FONT_BOLD,
+    fontWeight: '700',
     fontSize: 20,
     letterSpacing: 0.4,
     textShadowColor: 'rgba(0,0,0,0.7)',
@@ -1654,9 +1425,8 @@ const styles = StyleSheet.create({
     opacity: 0.88,
   },
   newWaveText: {
-    fontFamily: FONT_BOLD,
+    fontWeight: '700',
     fontSize: 16,
-    letterSpacing: 1.2,
     color: '#1A1206',
   },
   bottomBar: {
@@ -1686,9 +1456,8 @@ const styles = StyleSheet.create({
     opacity: 0.88,
   },
   upgradesButtonText: {
-    fontFamily: FONT_SEMI,
+    fontWeight: '600',
     fontSize: 15,
-    letterSpacing: 1.6,
     color: '#EDEFF2',
   },
   levelBadge: {
@@ -1698,7 +1467,7 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   levelBadgeText: {
-    fontFamily: FONT_BOLD,
+    fontWeight: '700',
     fontSize: 11.5,
     color: '#1A1206',
   },
@@ -1753,9 +1522,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sheetTitle: {
-    fontFamily: FONT_SEMI,
+    fontWeight: '600',
     fontSize: 17,
-    letterSpacing: 1.8,
     color: '#F2F4F7',
   },
   sheetMoney: {
@@ -1764,7 +1532,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   sheetMoneyText: {
-    fontFamily: FONT_SEMI,
+    fontWeight: '600',
     fontSize: 15,
     letterSpacing: 0.3,
     color: '#FFC93C',
@@ -1800,7 +1568,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   upgradeName: {
-    fontFamily: FONT_SEMI,
+    fontWeight: '600',
     fontSize: 15,
     letterSpacing: 0.4,
     color: '#EDEFF2',
@@ -1811,13 +1579,12 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   upgradeEffectNext: {
-    fontFamily: FONT_SEMI,
+    fontWeight: '600',
     color: '#FFC93C',
   },
   upgradeLevel: {
     fontSize: 10,
     fontWeight: '600',
-    letterSpacing: 1.2,
     color: '#7A8089',
     marginTop: 4,
   },
@@ -1852,13 +1619,13 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.95 }],
   },
   buyButtonText: {
-    fontFamily: FONT_SEMI,
+    fontWeight: '600',
     fontSize: 14.5,
     letterSpacing: 0.3,
     color: '#6E747E',
   },
   buyButtonTextAffordable: {
-    fontFamily: FONT_BOLD,
+    fontWeight: '700',
     color: '#1A1206',
   },
   coinDot: {
