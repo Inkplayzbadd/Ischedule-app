@@ -126,6 +126,155 @@ export function lossReduction(level = 0) {
   return Math.min(Math.max(0, level || 0) * 0.03, 0.18);
 }
 
+/* ---------------- artifacts ----------------
+ * Collectible equipment held in a 10-slot inventory (2 rows x 5);
+ * up to 3 may be equipped at once. Definitions live here so new
+ * artifacts are just another entry in ARTIFACTS. Protection
+ * stacks additively (Helmet 5% + Shield 80% = 85%) and the total
+ * is clamped to 0..1 so a loss can never become a gain. */
+export const ARTIFACT_INVENTORY_SIZE = 10;
+export const ARTIFACT_EQUIPMENT_SIZE = 3;
+
+export const ARTIFACTS = {
+  'knight-helmet': {
+    id: 'knight-helmet',
+    name: 'Knight Helmet',
+    category: 'Protection',
+    effectText: 'Reduces money lost from failed locker openings by 5%.',
+    lossReduction: 0.05,
+    incomePerSecond: 0,
+  },
+  'golden-sword': {
+    id: 'golden-sword',
+    name: 'Golden Sword',
+    category: 'Passive Income',
+    effectText: 'Generates $5 every second while Storage Wars is open.',
+    lossReduction: 0,
+    incomePerSecond: 5,
+  },
+  shield: {
+    id: 'shield',
+    name: 'Shield',
+    category: 'Protection',
+    effectText: 'Reduces money lost from failed locker openings by 80%.',
+    lossReduction: 0.8,
+    incomePerSecond: 0,
+  },
+};
+
+export const ARTIFACT_ORDER = ['knight-helmet', 'golden-sword', 'shield'];
+
+export function getArtifact(artifactId) {
+  return ARTIFACTS[artifactId] || null;
+}
+
+export function createArtifactUid() {
+  return `artifact-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function createEmptyArtifactInventory() {
+  return Array.from({ length: ARTIFACT_INVENTORY_SIZE }, () => null);
+}
+
+/** Starting inventory: the three artifacts in the first three
+ *  slots of the top row. Used for fresh games and as a one-time
+ *  migration for saves written before artifacts existed. */
+export function createStartingArtifactInventory() {
+  const inventory = createEmptyArtifactInventory();
+  ARTIFACT_ORDER.forEach((artifactId, index) => {
+    if (index < inventory.length) {
+      inventory[index] = { uid: createArtifactUid(), artifactId };
+    }
+  });
+  return inventory;
+}
+
+/** Coerce any saved shape into exactly 15 slots of {uid, artifactId}
+ *  or null. Unknown ids drop out; missing uids get stable ones. */
+export function normalizeArtifactInventory(value) {
+  const source = Array.isArray(value) ? value : [];
+  return Array.from({ length: ARTIFACT_INVENTORY_SIZE }, (_, index) => {
+    const entry = source[index];
+    if (typeof entry === 'string') {
+      const def = getArtifact(entry);
+      return def ? { uid: `artifact-${index}-${entry}`, artifactId: entry } : null;
+    }
+    if (entry && typeof entry === 'object') {
+      const artifactId = entry.artifactId || entry.id;
+      const def = getArtifact(artifactId);
+      if (!def) return null;
+      return {
+        uid:
+          typeof entry.uid === 'string' && entry.uid
+            ? entry.uid
+            : `artifact-${index}-${artifactId}`,
+        artifactId,
+      };
+    }
+    return null;
+  });
+}
+
+/** Equipped slots store inventory uids: exactly 3 entries, each
+ *  the uid of a real inventory item, never duplicated. */
+export function normalizeEquippedArtifacts(value, inventory) {
+  const source = Array.isArray(value) ? value : [];
+  const validUids = new Set(
+    normalizeArtifactInventory(inventory)
+      .filter(Boolean)
+      .map((entry) => entry.uid),
+  );
+  const seen = new Set();
+  return Array.from({ length: ARTIFACT_EQUIPMENT_SIZE }, (_, index) => {
+    const raw = source[index];
+    const uid = raw && typeof raw === 'object' ? raw.uid : raw;
+    if (typeof uid !== 'string' || !validUids.has(uid) || seen.has(uid)) {
+      return null;
+    }
+    seen.add(uid);
+    return uid;
+  });
+}
+
+export function firstEmptyArtifactSlot(inventory) {
+  return normalizeArtifactInventory(inventory).findIndex((entry) => !entry);
+}
+
+/** Acquisition: place an artifact in the first free inventory
+ *  slot. Returns the new inventory plus whether it fit - callers
+ *  must surface the full case instead of losing the item. */
+export function addArtifactToInventory(
+  inventory,
+  artifactId,
+  uid = createArtifactUid(),
+) {
+  const next = normalizeArtifactInventory(inventory);
+  const def = getArtifact(artifactId);
+  if (!def) return { inventory: next, added: false, index: -1, reason: 'unknown' };
+  const index = next.findIndex((entry) => !entry);
+  if (index < 0) return { inventory: next, added: false, index: -1, reason: 'full' };
+  next[index] = { uid, artifactId };
+  return { inventory: next, added: true, index, reason: null };
+}
+
+/** Total loss protection from equipped artifact ids: each
+ *  artifact's reduction added together, clamped to 0..1. */
+export function artifactLossReduction(equippedArtifactIds = []) {
+  const total = (equippedArtifactIds || []).reduce((sum, id) => {
+    const def = getArtifact(id);
+    return sum + (def ? def.lossReduction || 0 : 0);
+  }, 0);
+  return Math.min(1, Math.max(0, total));
+}
+
+/** Passive coin income per second from equipped artifact ids. */
+export function artifactIncomePerSecond(equippedArtifactIds = []) {
+  return (equippedArtifactIds || []).reduce((sum, id) => {
+    const def = getArtifact(id);
+    return sum + (def ? def.incomePerSecond || 0 : 0);
+  }, 0);
+}
+
 export const UPGRADES = {
   base: {
     key: 'base',

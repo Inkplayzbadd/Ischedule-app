@@ -50,10 +50,31 @@ import {
   rollValue,
   upgradeCost,
   upgradeEffectText,
+  ARTIFACT_EQUIPMENT_SIZE,
+  ARTIFACT_ORDER,
+  addArtifactToInventory,
+  artifactIncomePerSecond,
+  artifactLossReduction,
+  createEmptyArtifactInventory,
+  createStartingArtifactInventory,
+  getArtifact,
+  normalizeArtifactInventory,
+  normalizeEquippedArtifacts,
 } from '../game/lockerGame';
 
 const STORAGE_KEY = '@ischedule/storagewars/v1';
 const COIN_ICON = require('../../assets/coin.png');
+const ARTIFACT_ARTWORK = {
+  'knight-helmet': require('../../assets/artifacts/knight-helmet.png'),
+  'golden-sword': require('../../assets/artifacts/golden-sword.png'),
+  shield: require('../../assets/artifacts/shield.png'),
+};
+// Dev-only test grant for the three starting artifacts. Visible in
+// __DEV__ builds (and in web previews exported with
+// EXPO_PUBLIC_ARTIFACT_DEV_TOOLS=1); never in production builds.
+const SHOW_ARTIFACT_DEV_TOOLS =
+  (typeof __DEV__ !== 'undefined' && __DEV__) ||
+  process.env.EXPO_PUBLIC_ARTIFACT_DEV_TOOLS === '1';
 const COLUMNS = 2;
 
 function hapticTick() {
@@ -84,6 +105,8 @@ function freshGame() {
     lockers: generateLockers(LOCKERS_PER_WAVE, 0),
     opensSinceRare: 0,
     risk: RISK_START,
+    artifactInventory: createStartingArtifactInventory(),
+    equippedArtifacts: Array.from({ length: ARTIFACT_EQUIPMENT_SIZE }, () => null),
   };
 }
 
@@ -609,6 +632,152 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
   );
 }
 
+/* Inventory cell with press-and-hold drag: holding an item for
+ * 200ms (or pulling it past a small threshold) picks it up so it
+ * can be dragged onto an equipment slot; a plain tap just selects
+ * it (existing tap behaviour). The parent owns the ghost + drop. */
+function ArtifactInventoryCell({
+  entry,
+  def,
+  artwork,
+  size,
+  isEquipped,
+  isSelected,
+  onTap,
+  onDragBegin,
+  onDragMove,
+  onDragEnd,
+  onDragCancel,
+}) {
+  const handlersRef = useRef({});
+  handlersRef.current = {
+    entry,
+    onTap,
+    onDragBegin,
+    onDragMove,
+    onDragEnd,
+    onDragCancel,
+  };
+  const pressRef = useRef({
+    startX: 0,
+    startY: 0,
+    active: false,
+    timer: null,
+  });
+  const [pressed, setPressed] = useState(false);
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (event) => {
+          const { pageX, pageY } = event.nativeEvent;
+          pressRef.current = {
+            startX: pageX,
+            startY: pageY,
+            active: false,
+            timer: null,
+          };
+          setPressed(true);
+          pressRef.current.timer = setTimeout(() => {
+            const press = pressRef.current;
+            if (press && !press.active) {
+              press.active = true;
+              handlersRef.current.onDragBegin(
+                handlersRef.current.entry,
+                press.startX,
+                press.startY,
+              );
+            }
+          }, 200);
+        },
+        onPanResponderMove: (event) => {
+          const press = pressRef.current;
+          if (!press) return;
+          const { pageX, pageY } = event.nativeEvent;
+          if (!press.active) {
+            const dx = pageX - press.startX;
+            const dy = pageY - press.startY;
+            if (dx * dx + dy * dy > 24 * 24) {
+              press.active = true;
+              if (press.timer) clearTimeout(press.timer);
+              handlersRef.current.onDragBegin(
+                handlersRef.current.entry,
+                pageX,
+                pageY,
+              );
+            } else {
+              return;
+            }
+          }
+          handlersRef.current.onDragMove(pageX, pageY);
+        },
+        onPanResponderRelease: (event) => {
+          const press = pressRef.current;
+          if (press && press.timer) clearTimeout(press.timer);
+          const wasActive = !!(press && press.active);
+          const currentEntry = handlersRef.current.entry;
+          pressRef.current = {
+            startX: 0,
+            startY: 0,
+            active: false,
+            timer: null,
+          };
+          setPressed(false);
+          if (wasActive) {
+            handlersRef.current.onDragEnd(
+              currentEntry,
+              event.nativeEvent.pageX,
+              event.nativeEvent.pageY,
+            );
+          } else {
+            handlersRef.current.onTap(currentEntry);
+          }
+        },
+        onPanResponderTerminate: () => {
+          const press = pressRef.current;
+          if (press && press.timer) clearTimeout(press.timer);
+          const wasActive = !!(press && press.active);
+          pressRef.current = {
+            startX: 0,
+            startY: 0,
+            active: false,
+            timer: null,
+          };
+          setPressed(false);
+          if (wasActive) handlersRef.current.onDragCancel();
+        },
+      }),
+    [],
+  );
+  useEffect(
+    () => () => {
+      if (pressRef.current && pressRef.current.timer) {
+        clearTimeout(pressRef.current.timer);
+      }
+    },
+    [],
+  );
+  if (!entry || !def || !artwork) return null;
+  return (
+    <View
+      {...panResponder.panHandlers}
+      accessibilityRole="button"
+      accessibilityLabel={`${def.name}, ${isEquipped ? 'equipped' : 'unequipped'}. Tap for details`}
+      style={[
+        styles.artifactInventorySlot,
+        isEquipped && styles.artifactInventorySlotEquipped,
+        isSelected && styles.artifactInventorySlotSelected,
+        pressed && styles.artifactInventorySlotPressed,
+        { width: size, height: size },
+      ]}
+    >
+      <Image source={artwork} style={styles.artifactSlotImage} resizeMode="cover" />
+    </View>
+  );
+}
+
 /* ---------------- the game screen ---------------- */
 
 export default function StorageWars({ visible, onClose }) {
@@ -662,7 +831,67 @@ export default function StorageWars({ visible, onClose }) {
   const artifactsAnim = useRef(new Animated.Value(0)).current;
   const artifactsDragY = useRef(new Animated.Value(0)).current;
   const artifactsClosingRef = useRef(false);
+  const [artifactInventory, setArtifactInventory] = useState(() =>
+    createStartingArtifactInventory(),
+  );
+  const [equippedArtifacts, setEquippedArtifacts] = useState(() =>
+    Array.from({ length: ARTIFACT_EQUIPMENT_SIZE }, () => null),
+  );
+  const [selectedArtifactUid, setSelectedArtifactUid] = useState(null);
+  const [pendingEquipSlot, setPendingEquipSlot] = useState(null);
+  const [artifactNotice, setArtifactNotice] = useState('');
+  const artifactNoticeTimerRef = useRef(null);
+  const artifactInfoAnim = useRef(new Animated.Value(0)).current;
+  const [artifactDrag, setArtifactDrag] = useState(null);
+  const equipmentSlotRefs = useRef([]);
+  const equipmentRectsRef = useRef({});
   const upgradesOpenRef = useRef(false);
+
+  const artifactInventoryByUid = useMemo(() => {
+    const map = new Map();
+    artifactInventory.forEach((entry) => {
+      if (entry) map.set(entry.uid, entry);
+    });
+    return map;
+  }, [artifactInventory]);
+  const equippedArtifactEntries = useMemo(
+    () =>
+      equippedArtifacts.map((uid) =>
+        uid ? artifactInventoryByUid.get(uid) || null : null,
+      ),
+    [equippedArtifacts, artifactInventoryByUid],
+  );
+  const equippedArtifactIds = useMemo(
+    () => equippedArtifactEntries.map((entry) => (entry ? entry.artifactId : null)),
+    [equippedArtifactEntries],
+  );
+  const selectedArtifactEntry = selectedArtifactUid
+    ? artifactInventoryByUid.get(selectedArtifactUid) || null
+    : null;
+  const selectedArtifact = selectedArtifactEntry
+    ? getArtifact(selectedArtifactEntry.artifactId)
+    : null;
+  const selectedEquippedSlot = selectedArtifactUid
+    ? equippedArtifacts.indexOf(selectedArtifactUid)
+    : -1;
+  // Helmet + Shield add up (5% + 80% = 85%), clamped in lockerGame.
+  const artifactProtection = useMemo(
+    () => artifactLossReduction(equippedArtifactIds),
+    [equippedArtifactIds],
+  );
+  const passiveIncomePerSecond = useMemo(
+    () => artifactIncomePerSecond(equippedArtifactIds),
+    [equippedArtifactIds],
+  );
+  // Info panel expands/collapses smoothly with selection.
+  useEffect(() => {
+    Animated.timing(artifactInfoAnim, {
+      toValue: selectedArtifact ? 1 : 0,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [selectedArtifactUid, artifactInfoAnim]);
 
   const newWaveAnim = useRef(new Animated.Value(0)).current;
 
@@ -672,6 +901,16 @@ export default function StorageWars({ visible, onClose }) {
   // Upgrade shop: two compact panels per row on wider screens,
   // one stacked panel per row on narrow phones.
   const shopColumns = windowWidth >= 380 ? 2 : 1;
+  const artifactSlotGap = 8;
+  const artifactInventorySlotSize = Math.max(
+    44,
+    Math.floor((windowWidth - spacing.md * 2 - artifactSlotGap * 4) / 5),
+  );
+  const artifactEquipSlotSize = artifactInventorySlotSize + 16;
+  const artifactsSheetHeight = Math.min(
+    windowHeight * 0.86,
+    Math.max(480, windowHeight - insets.top - spacing.md),
+  );
 
   /* load saved game once, the first time the screen opens */
   useEffect(() => {
@@ -709,6 +948,24 @@ export default function StorageWars({ visible, onClose }) {
                 ? Number(saved.risk)
                 : lockerRisk(Number(saved.wave) || 1),
             );
+            const normalizedSavedInventory = normalizeArtifactInventory(
+              saved.artifactInventory,
+            );
+            // Saves written before artifacts existed (or by builds
+            // that persisted an empty inventory) start with the
+            // three artifacts in the first slots.
+            const savedInventory = normalizedSavedInventory.every(
+              (entry) => !entry,
+            )
+              ? createStartingArtifactInventory()
+              : normalizedSavedInventory;
+            setArtifactInventory(savedInventory);
+            setEquippedArtifacts(
+              normalizeEquippedArtifacts(
+                saved.equippedArtifacts,
+                savedInventory,
+              ),
+            );
           } else {
             const fresh = freshGame();
             setMoney(fresh.money);
@@ -735,9 +992,28 @@ export default function StorageWars({ visible, onClose }) {
     if (!loaded) return;
     AsyncStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ money, wave, upgrades, lockers, opensSinceRare, risk }),
+      JSON.stringify({
+        money,
+        wave,
+        upgrades,
+        lockers,
+        opensSinceRare,
+        risk,
+        artifactInventory,
+        equippedArtifacts,
+      }),
     ).catch(() => {});
-  }, [loaded, money, wave, upgrades, lockers, opensSinceRare, risk]);
+  }, [
+    loaded,
+    money,
+    wave,
+    upgrades,
+    lockers,
+    opensSinceRare,
+    risk,
+    artifactInventory,
+    equippedArtifacts,
+  ]);
 
 
 
@@ -872,6 +1148,11 @@ export default function StorageWars({ visible, onClose }) {
     setLockers(fresh.lockers);
     setOpensSinceRare(fresh.opensSinceRare);
     setRisk(fresh.risk);
+    setArtifactInventory(fresh.artifactInventory);
+    setEquippedArtifacts(fresh.equippedArtifacts);
+    setSelectedArtifactUid(null);
+    setPendingEquipSlot(null);
+    setArtifactNotice('');
     setLoaded(true);
   }, [restartArmed, clearRestartTimer, closeUpgrades]);
   const restartPress = useInstantPress(handleRestart);
@@ -892,6 +1173,8 @@ export default function StorageWars({ visible, onClose }) {
         lockers,
         opensSinceRare,
         risk,
+        artifactInventory,
+        equippedArtifacts,
       };
       const uri = `${FileSystem.cacheDirectory}storagewars-save.json`;
       await FileSystem.writeAsStringAsync(
@@ -907,7 +1190,16 @@ export default function StorageWars({ visible, onClose }) {
     } catch (e) {
       // Best-effort: no file system / share sheet (e.g. web).
     }
-  }, [money, wave, upgrades, lockers, opensSinceRare, risk]);
+  }, [
+    money,
+    wave,
+    upgrades,
+    lockers,
+    opensSinceRare,
+    risk,
+    artifactInventory,
+    equippedArtifacts,
+  ]);
 
   const handleImportData = useCallback(async () => {
     try {
@@ -968,6 +1260,20 @@ export default function StorageWars({ visible, onClose }) {
           ? Math.min(RISK_MAX, Number(data.risk))
           : lockerRisk(importedWave),
       );
+      const normalizedImportedInventory = normalizeArtifactInventory(
+        data.artifactInventory,
+      );
+      const importedInventory = normalizedImportedInventory.every(
+        (entry) => !entry,
+      )
+        ? createStartingArtifactInventory()
+        : normalizedImportedInventory;
+      setArtifactInventory(importedInventory);
+      setEquippedArtifacts(
+        normalizeEquippedArtifacts(data.equippedArtifacts, importedInventory),
+      );
+      setSelectedArtifactUid(null);
+      setPendingEquipSlot(null);
       setLoaded(true);
       hapticSuccess();
     } catch (e) {
@@ -1019,7 +1325,7 @@ export default function StorageWars({ visible, onClose }) {
         onPanResponderRelease: (_event, gesture) => {
           if (gesture.dy > 90 || gesture.vy > 0.5) {
             Animated.timing(artifactsDragY, {
-              toValue: windowHeight * 0.62,
+              toValue: artifactsSheetHeight,
               duration: 160,
               easing: (t) => t * t,
               useNativeDriver: true,
@@ -1038,6 +1344,256 @@ export default function StorageWars({ visible, onClose }) {
       }),
     [artifactsDragY, closeArtifacts, windowHeight],
   );
+
+  /* artifacts: notices, acquisition, equip/unequip */
+  const showArtifactNotice = useCallback((message) => {
+    setArtifactNotice(message);
+    if (artifactNoticeTimerRef.current) {
+      clearTimeout(artifactNoticeTimerRef.current);
+    }
+    artifactNoticeTimerRef.current = setTimeout(() => {
+      artifactNoticeTimerRef.current = null;
+      setArtifactNotice('');
+    }, 3500);
+  }, []);
+  useEffect(
+    () => () => {
+      if (artifactNoticeTimerRef.current) {
+        clearTimeout(artifactNoticeTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  // Acquisition entry point: first free inventory slot, never an
+  // overwrite; a full inventory reports back instead of losing it.
+  const grantArtifact = useCallback(
+    (artifactId) => {
+      const result = addArtifactToInventory(artifactInventory, artifactId);
+      const def = getArtifact(artifactId);
+      if (!result.added) {
+        showArtifactNotice(
+          result.reason === 'full'
+            ? 'Inventory full — artifact could not be added.'
+            : 'Unknown artifact.',
+        );
+        return false;
+      }
+      setArtifactInventory(result.inventory);
+      showArtifactNotice(`${def ? def.name : 'Artifact'} added to inventory.`);
+      return true;
+    },
+    [artifactInventory, showArtifactNotice],
+  );
+
+  // Dev-only: populate the three starting artifacts (missing ones
+  // only) through the same acquisition path as real grants.
+  const populateStartingArtifactsForDev = useCallback(() => {
+    let next = artifactInventory;
+    let added = 0;
+    let full = false;
+    ARTIFACT_ORDER.forEach((artifactId) => {
+      if (next.some((entry) => entry && entry.artifactId === artifactId)) return;
+      const result = addArtifactToInventory(next, artifactId);
+      if (result.added) {
+        next = result.inventory;
+        added += 1;
+      } else {
+        full = true;
+      }
+    });
+    if (added > 0) setArtifactInventory(next);
+    if (full) {
+      showArtifactNotice('Inventory full — starting artifact could not be added.');
+    } else if (added > 0) {
+      showArtifactNotice('Starting artifacts added to inventory.');
+    } else {
+      showArtifactNotice('Starting artifacts are already in your inventory.');
+    }
+  }, [artifactInventory, showArtifactNotice]);
+
+  const equipArtifact = useCallback(
+    (uid, preferredSlot = null) => {
+      const entry = artifactInventoryByUid.get(uid);
+      if (!entry || equippedArtifacts.includes(uid)) return false;
+      const preferredFree =
+        preferredSlot !== null &&
+        preferredSlot >= 0 &&
+        preferredSlot < equippedArtifacts.length &&
+        !equippedArtifacts[preferredSlot];
+      const target = preferredFree
+        ? preferredSlot
+        : equippedArtifacts.findIndex((slot) => !slot);
+      if (target < 0) {
+        showArtifactNotice('Equipment full — unequip an artifact first.');
+        return false;
+      }
+      setEquippedArtifacts((prev) => {
+        if (prev.includes(uid) || prev[target]) return prev;
+        const next = [...prev];
+        next[target] = uid;
+        return next;
+      });
+      setPendingEquipSlot(null);
+      setSelectedArtifactUid(uid);
+      const def = getArtifact(entry.artifactId);
+      showArtifactNotice(`${def ? def.name : 'Artifact'} equipped.`);
+      return true;
+    },
+    [artifactInventoryByUid, equippedArtifacts, showArtifactNotice],
+  );
+
+  const handleTapInventoryArtifact = useCallback(
+    (entry) => {
+      if (!entry) return;
+      if (pendingEquipSlot !== null) {
+        if (equipArtifact(entry.uid, pendingEquipSlot)) return;
+        if (equippedArtifacts.includes(entry.uid)) {
+          setSelectedArtifactUid(entry.uid);
+          setPendingEquipSlot(null);
+          const def = getArtifact(entry.artifactId);
+          showArtifactNotice(
+            `${def ? def.name : 'Artifact'} is already equipped — unequip it first.`,
+          );
+        }
+        return;
+      }
+      setSelectedArtifactUid(entry.uid);
+    },
+    [
+      pendingEquipSlot,
+      equipArtifact,
+      equippedArtifacts,
+      showArtifactNotice,
+    ],
+  );
+
+  const handleTapEquipmentSlot = useCallback(
+    (slotIndex) => {
+      const uid = equippedArtifacts[slotIndex];
+      if (!uid) {
+        setPendingEquipSlot(slotIndex);
+        setSelectedArtifactUid(null);
+        return;
+      }
+      setPendingEquipSlot(null);
+      setSelectedArtifactUid(uid);
+    },
+    [equippedArtifacts],
+  );
+
+  const handleEquipSelected = useCallback(() => {
+    if (selectedArtifactUid) {
+      equipArtifact(selectedArtifactUid, pendingEquipSlot);
+    }
+  }, [selectedArtifactUid, pendingEquipSlot, equipArtifact]);
+
+  const handleUnequipSelected = useCallback(() => {
+    if (!selectedArtifactUid) return;
+    const entry = artifactInventoryByUid.get(selectedArtifactUid);
+    setEquippedArtifacts((prev) =>
+      prev.map((uid) => (uid === selectedArtifactUid ? null : uid)),
+    );
+    setPendingEquipSlot(null);
+    const def = entry ? getArtifact(entry.artifactId) : null;
+    showArtifactNotice(`${def ? def.name : 'Artifact'} unequipped.`);
+  }, [selectedArtifactUid, artifactInventoryByUid, showArtifactNotice]);
+
+  /* drag & drop: measure the equipment slots, track the ghost,
+   * and drop the item into whichever slot the finger releases on */
+  const measureEquipmentSlots = useCallback(() => {
+    equipmentSlotRefs.current.forEach((node, slotIndex) => {
+      try {
+        node?.measureInWindow?.((x, y, width, height) => {
+          if (width > 0 && height > 0) {
+            equipmentRectsRef.current[slotIndex] = { x, y, width, height };
+          }
+        });
+      } catch (e) {
+        // Best effort; the next drag retries.
+      }
+    });
+  }, []);
+  useEffect(() => {
+    if (!artifactsRendered) return undefined;
+    const timer = setTimeout(measureEquipmentSlots, 400);
+    return () => clearTimeout(timer);
+  }, [artifactsRendered, measureEquipmentSlots]);
+  const equipmentSlotAtPoint = useCallback((x, y) => {
+    for (let slotIndex = 0; slotIndex < ARTIFACT_EQUIPMENT_SIZE; slotIndex += 1) {
+      const rect = equipmentRectsRef.current[slotIndex];
+      if (!rect) continue;
+      const pad = 10;
+      if (
+        x >= rect.x - pad &&
+        x <= rect.x + rect.width + pad &&
+        y >= rect.y - pad &&
+        y <= rect.y + rect.height + pad
+      ) {
+        return slotIndex;
+      }
+    }
+    return -1;
+  }, []);
+  const beginArtifactDrag = useCallback(
+    (entry, x, y) => {
+      if (!entry) return;
+      measureEquipmentSlots();
+      setPendingEquipSlot(null);
+      setArtifactDrag({
+        uid: entry.uid,
+        artifactId: entry.artifactId,
+        x,
+        y,
+        overSlot: equipmentSlotAtPoint(x, y),
+      });
+    },
+    [measureEquipmentSlots, equipmentSlotAtPoint],
+  );
+  const moveArtifactDrag = useCallback(
+    (x, y) => {
+      setArtifactDrag((prev) =>
+        prev ? { ...prev, x, y, overSlot: equipmentSlotAtPoint(x, y) } : prev,
+      );
+    },
+    [equipmentSlotAtPoint],
+  );
+  const endArtifactDrag = useCallback(
+    (entry, x, y) => {
+      const slotIndex = equipmentSlotAtPoint(x, y);
+      setArtifactDrag(null);
+      if (!entry || slotIndex < 0) return;
+      if (equippedArtifacts.includes(entry.uid)) {
+        setSelectedArtifactUid(entry.uid);
+        showArtifactNotice('Already equipped — unequip it first.');
+        return;
+      }
+      if (equippedArtifacts[slotIndex]) {
+        setSelectedArtifactUid(entry.uid);
+        showArtifactNotice('That equipment slot is occupied — unequip it first.');
+        return;
+      }
+      equipArtifact(entry.uid, slotIndex);
+    },
+    [
+      equipmentSlotAtPoint,
+      equippedArtifacts,
+      equipArtifact,
+      showArtifactNotice,
+    ],
+  );
+  const cancelArtifactDrag = useCallback(() => setArtifactDrag(null), []);
+
+  // Golden Sword passive income: one interval for the whole
+  // screen, running only while Storage Wars is open with the
+  // sword equipped. Cleanup on hide/unequip prevents duplicates.
+  useEffect(() => {
+    if (!visible || passiveIncomePerSecond <= 0) return undefined;
+    const timer = setInterval(() => {
+      setMoney((prev) => prev + passiveIncomePerSecond);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [visible, passiveIncomePerSecond]);
 
   /* opening lockers */
   const handleOpenLocker = useCallback(
@@ -1076,7 +1632,11 @@ export default function StorageWars({ visible, onClose }) {
         const paidAmount = isLoss
           ? Math.max(
               1,
-              Math.round(amount * (1 - lossReduction(upgrades.shield))),
+              Math.round(
+                amount *
+                  (1 - lossReduction(upgrades.shield)) *
+                  (1 - artifactProtection),
+              ),
             )
           : amount;
         total += isLoss ? -paidAmount : paidAmount;
@@ -1098,7 +1658,7 @@ export default function StorageWars({ visible, onClose }) {
       setOpensSinceRare(counter);
       setMoney((prev) => prev + total);
     },
-    [lockers, upgrades, wave, opensSinceRare, risk],
+    [lockers, upgrades, wave, opensSinceRare, risk, artifactProtection],
   );
 
   const handleBuyUpgrade = useCallback(
@@ -1367,6 +1927,24 @@ export default function StorageWars({ visible, onClose }) {
           ]}
         >
           <Pressable
+            onPress={openArtifacts}
+            accessibilityRole="button"
+            accessibilityLabel="Artifacts"
+            style={({ pressed }) => [
+              styles.upgradesButton,
+              pressed && styles.upgradesButtonPressed,
+            ]}
+          >
+            <LinearGradient
+              colors={['#31363F', '#1F2229']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <Ionicons name="diamond-outline" size={19} color="#E8ECF1" />
+            <Text style={styles.upgradesButtonText}>Artifacts</Text>
+          </Pressable>
+          <Pressable
             onPress={openUpgrades}
             accessibilityRole="button"
             accessibilityLabel="Upgrades"
@@ -1388,24 +1966,6 @@ export default function StorageWars({ visible, onClose }) {
                 <Text style={styles.levelBadgeText}>{totalLevels}</Text>
               </View>
             ) : null}
-          </Pressable>
-          <Pressable
-            onPress={openArtifacts}
-            accessibilityRole="button"
-            accessibilityLabel="Artifacts"
-            style={({ pressed }) => [
-              styles.upgradesButton,
-              pressed && styles.upgradesButtonPressed,
-            ]}
-          >
-            <LinearGradient
-              colors={['#31363F', '#1F2229']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 0, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-            <Ionicons name="diamond-outline" size={19} color="#E8ECF1" />
-            <Text style={styles.upgradesButtonText}>Artifacts</Text>
           </Pressable>
         </View>
 
@@ -1500,13 +2060,13 @@ export default function StorageWars({ visible, onClose }) {
               style={[
                 styles.sheet,
                 {
-                  height: sheetHeight,
+                  height: artifactsSheetHeight,
                   transform: [
                     {
                       translateY: Animated.add(
                         artifactsAnim.interpolate({
                           inputRange: [0, 1],
-                          outputRange: [sheetHeight, 0],
+                          outputRange: [artifactsSheetHeight, 0],
                         }),
                         artifactsDragY,
                       ),
@@ -1523,6 +2083,7 @@ export default function StorageWars({ visible, onClose }) {
               <View {...artifactsDragHandlers} style={styles.sheetHeader}>
                 <View style={styles.sheetHandle} />
                 <View style={styles.artifactCloseRow}>
+                  <Text style={styles.sheetTitle}>Artifacts</Text>
                   <Pressable
                     onPress={closeArtifacts}
                     hitSlop={10}
@@ -1537,7 +2098,254 @@ export default function StorageWars({ visible, onClose }) {
                   </Pressable>
                 </View>
               </View>
+              <ScrollView
+                style={styles.artifactsScroll}
+                scrollEnabled={!artifactDrag}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{
+                  paddingBottom: insets.bottom + spacing.md,
+                }}
+              >
+                <Text style={styles.artifactSectionLabel}>
+                  EQUIPPED ARTIFACTS
+                </Text>
+                <View style={styles.equipmentRow}>
+                  {equippedArtifactEntries.map((entry, slotIndex) => {
+                    const def = entry ? getArtifact(entry.artifactId) : null;
+                    const isSelected =
+                      !!entry && entry.uid === selectedArtifactUid;
+                    const isPending = pendingEquipSlot === slotIndex;
+                    const isDragOver = artifactDrag?.overSlot === slotIndex;
+                    return (
+                      <Pressable
+                        key={slotIndex}
+                        ref={(node) => {
+                          equipmentSlotRefs.current[slotIndex] = node;
+                        }}
+                        onPress={() => handleTapEquipmentSlot(slotIndex)}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          entry && def
+                            ? `${def.name} equipped. Tap for details`
+                            : `Empty equipment slot ${slotIndex + 1}`
+                        }
+                        style={[
+                          styles.artifactEquipSlot,
+                          entry && styles.artifactEquipSlotOccupied,
+                          isSelected && styles.artifactEquipSlotSelected,
+                          isPending && styles.artifactEquipSlotPending,
+                          isDragOver && styles.artifactEquipSlotDragOver,
+                          {
+                            width: artifactEquipSlotSize,
+                            height: artifactEquipSlotSize,
+                          },
+                        ]}
+                      >
+                        {entry && def && ARTIFACT_ARTWORK[def.id] ? (
+                          <Image
+                            source={ARTIFACT_ARTWORK[def.id]}
+                            style={styles.artifactSlotImage}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <Text
+                            style={[
+                              styles.artifactPlus,
+                              isDragOver && styles.artifactPlusActive,
+                            ]}
+                          >
+                            +
+                          </Text>
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {pendingEquipSlot !== null ? (
+                  <Text style={styles.artifactHint}>
+                    Choose an artifact from your inventory
+                  </Text>
+                ) : null}
+
+                <Text style={styles.artifactSectionLabel}>
+                  ARTIFACT INVENTORY
+                </Text>
+                <View style={styles.artifactGrid}>
+                  {[0, 1].map((rowIndex) => (
+                    <View key={rowIndex} style={styles.artifactGridRow}>
+                      {artifactInventory
+                        .slice(rowIndex * 5, rowIndex * 5 + 5)
+                        .map((entry, slotOffset) => {
+                          const slotIndex = rowIndex * 5 + slotOffset;
+                          const def = entry
+                            ? getArtifact(entry.artifactId)
+                            : null;
+                          const isEquipped =
+                            !!entry && equippedArtifacts.includes(entry.uid);
+                          const isSelected =
+                            !!entry && entry.uid === selectedArtifactUid;
+                          if (entry && def && ARTIFACT_ARTWORK[def.id]) {
+                            return (
+                              <ArtifactInventoryCell
+                                key={slotIndex}
+                                entry={entry}
+                                def={def}
+                                artwork={ARTIFACT_ARTWORK[def.id]}
+                                size={artifactInventorySlotSize}
+                                isEquipped={isEquipped}
+                                isSelected={isSelected}
+                                onTap={handleTapInventoryArtifact}
+                                onDragBegin={beginArtifactDrag}
+                                onDragMove={moveArtifactDrag}
+                                onDragEnd={endArtifactDrag}
+                                onDragCancel={cancelArtifactDrag}
+                              />
+                            );
+                          }
+                          return (
+                            <Pressable
+                              key={slotIndex}
+                              disabled
+                              accessibilityRole="button"
+                              accessibilityLabel={`Empty inventory slot ${slotIndex + 1}`}
+                              style={[
+                                styles.artifactInventorySlot,
+                                styles.artifactInventorySlotEmpty,
+                                {
+                                  width: artifactInventorySlotSize,
+                                  height: artifactInventorySlotSize,
+                                },
+                              ]}
+                            />
+                          );
+                        })}
+                    </View>
+                  ))}
+                </View>
+
+                {SHOW_ARTIFACT_DEV_TOOLS ? (
+                  <Pressable
+                    onPress={populateStartingArtifactsForDev}
+                    accessibilityRole="button"
+                    accessibilityLabel="Add starting artifacts"
+                    style={styles.artifactDevButton}
+                  >
+                    <Text style={styles.artifactDevButtonText}>
+                      Add starting artifacts
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {artifactNotice ? (
+                  <View style={styles.artifactNotice}>
+                    <Text style={styles.artifactNoticeText}>
+                      {artifactNotice}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <Animated.View
+                  style={[
+                    styles.artifactInfoPanelWrap,
+                    {
+                      height: artifactInfoAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0, 154],
+                      }),
+                      marginTop: artifactInfoAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0, 12],
+                      }),
+                      opacity: artifactInfoAnim,
+                    },
+                  ]}
+                >
+                  {selectedArtifact && selectedArtifactEntry ? (
+                    <View style={styles.artifactInfoPanel}>
+                      {ARTIFACT_ARTWORK[selectedArtifact.id] ? (
+                        <Image
+                          source={ARTIFACT_ARTWORK[selectedArtifact.id]}
+                          style={styles.artifactInfoArt}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View style={styles.artifactInfoArt} />
+                      )}
+                      <View style={styles.artifactInfoBody}>
+                        <Text
+                          style={styles.artifactInfoName}
+                          numberOfLines={1}
+                        >
+                          {selectedArtifact.name}
+                        </Text>
+                        <Text style={styles.artifactInfoCategory}>
+                          {selectedArtifact.category}
+                        </Text>
+                        <Text style={styles.artifactInfoEffect}>
+                          {selectedArtifact.effectText}
+                        </Text>
+                        <View style={styles.artifactInfoFooter}>
+                          <Text style={styles.artifactInfoStatus}>
+                            {selectedEquippedSlot >= 0
+                              ? `Equipped · Slot ${selectedEquippedSlot + 1}`
+                              : 'Unequipped'}
+                          </Text>
+                          <Pressable
+                            onPress={
+                              selectedEquippedSlot >= 0
+                                ? handleUnequipSelected
+                                : handleEquipSelected
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              selectedEquippedSlot >= 0
+                                ? `Unequip ${selectedArtifact.name}`
+                                : `Equip ${selectedArtifact.name}`
+                            }
+                            style={[
+                              styles.artifactActionButton,
+                              selectedEquippedSlot >= 0 &&
+                                styles.artifactActionButtonUnequip,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.artifactActionButtonText,
+                                selectedEquippedSlot >= 0 &&
+                                  styles.artifactActionButtonTextUnequip,
+                              ]}
+                            >
+                              {selectedEquippedSlot >= 0 ? 'Unequip' : 'Equip'}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    </View>
+                  ) : null}
+                </Animated.View>
+              </ScrollView>
             </Animated.View>
+          </View>
+        ) : null}
+
+        {artifactDrag && ARTIFACT_ARTWORK[artifactDrag.artifactId] ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.artifactDragGhost,
+              {
+                left: artifactDrag.x - artifactInventorySlotSize / 2,
+                top: artifactDrag.y - artifactInventorySlotSize / 2,
+                width: artifactInventorySlotSize,
+                height: artifactInventorySlotSize,
+              },
+            ]}
+          >
+            <Image
+              source={ARTIFACT_ARTWORK[artifactDrag.artifactId]}
+              style={styles.artifactSlotImage}
+              resizeMode="cover"
+            />
           </View>
         ) : null}
       </Animated.View>
@@ -1648,7 +2456,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 11.5,
     letterSpacing: 0.2,
-    color: '#8A919C',
+    color: '#FFC93C',
     marginHorizontal: spacing.md,
     marginTop: spacing.xs,
     marginBottom: spacing.xs,
@@ -2025,9 +2833,219 @@ const styles = StyleSheet.create({
   },
   artifactCloseRow: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingTop: spacing.xs,
+  },
+  artifactsScroll: {
+    flex: 1,
+  },
+  artifactSectionLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+    color: '#9AA3AF',
+    marginTop: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  equipmentRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  artifactEquipSlot: {
+    borderRadius: 7,
+    borderWidth: 1.5,
+    borderColor: '#46505E',
+    borderStyle: 'dashed',
+    backgroundColor: '#0D0F13',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  artifactEquipSlotOccupied: {
+    borderStyle: 'solid',
+    borderColor: '#5A6575',
+  },
+  artifactEquipSlotSelected: {
+    borderColor: '#E8C766',
+    borderWidth: 2,
+  },
+  artifactEquipSlotPending: {
+    borderColor: '#E8C766',
+  },
+  artifactEquipSlotDragOver: {
+    borderColor: '#E8C766',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    backgroundColor: '#1B1F27',
+  },
+  artifactPlusActive: {
+    color: '#E8C766',
+  },
+  artifactInventorySlotPressed: {
+    opacity: 0.75,
+  },
+  artifactDragGhost: {
+    position: 'absolute',
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: '#E8C766',
+    backgroundColor: '#0D0F13',
+    overflow: 'hidden',
+    zIndex: 50,
+    elevation: 12,
+  },
+  artifactPlus: {
+    fontSize: 36,
+    lineHeight: 38,
+    color: '#828B98',
+    fontWeight: '300',
+  },
+  artifactHint: {
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#E8C766',
+    marginTop: spacing.sm,
+  },
+  artifactGrid: {
+    gap: 8,
+  },
+  artifactGridRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  artifactInventorySlot: {
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#394150',
+    backgroundColor: '#0D0F13',
+    overflow: 'hidden',
+  },
+  artifactInventorySlotEmpty: {
+    borderStyle: 'dashed',
+    borderColor: '#414A58',
+    backgroundColor: '#0B0D10',
+  },
+  artifactInventorySlotEquipped: {
+    borderColor: '#C9A227',
+  },
+  artifactInventorySlotSelected: {
+    borderColor: '#E8C766',
+    borderWidth: 2,
+  },
+  artifactSlotImage: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
+  artifactDevButton: {
+    marginTop: spacing.sm,
+    alignSelf: 'flex-end',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#3A4352',
+    backgroundColor: '#15181E',
+  },
+  artifactDevButtonText: {
+    color: '#AEB6C2',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  artifactNotice: {
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 9,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: '#65501F',
+    backgroundColor: '#211A0D',
+  },
+  artifactNoticeText: {
+    color: '#F0D48A',
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  artifactInfoPanelWrap: {
+    overflow: 'hidden',
+  },
+  artifactInfoPanel: {
+    height: 154,
+    flexDirection: 'row',
+    gap: 12,
+    padding: spacing.sm,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: '#2E3540',
+    backgroundColor: '#15181E',
+  },
+  artifactInfoArt: {
+    width: 76,
+    height: 76,
+    borderRadius: 6,
+    backgroundColor: '#0A0C0F',
+    alignSelf: 'center',
+  },
+  artifactInfoBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  artifactInfoName: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#F2F4F7',
+  },
+  artifactInfoCategory: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    color: '#E8C766',
+    textTransform: 'uppercase',
+    marginTop: 2,
+  },
+  artifactInfoEffect: {
+    fontSize: 13,
+    lineHeight: 17,
+    color: '#C9CED6',
+    marginTop: 4,
+  },
+  artifactInfoFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 9,
+  },
+  artifactInfoStatus: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#9AA3AF',
+  },
+  artifactActionButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 7,
+    backgroundColor: '#C9A227',
+  },
+  artifactActionButtonUnequip: {
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: '#596372',
+  },
+  artifactActionButtonText: {
+    color: '#151106',
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  artifactActionButtonTextUnequip: {
+    color: '#E8ECF1',
   },
   sheetHandle: {
     width: 44,
