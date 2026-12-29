@@ -348,56 +348,102 @@ function formatStopwatch(ms) {
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
-function SwipeableRow({ rowId, isLast, styles, onReveal, onHide, children }) {
+const SWIPE_REVEAL_W = 72;
+
+// Hold a row for 0.2s, then swipe left: the row pulls left with the
+// finger and the red delete strip underneath is revealed on the
+// right. Holding still past the threshold also pops it fully open
+// after 0.2s; swiping right (or tapping the row) closes it again.
+function SwipeableRow({ rowId, isLast, styles, onReveal, onHide, isOpen, deleteButton, style, lastStyle, children }) {
+  const translateX = useRef(new Animated.Value(isOpen ? -SWIPE_REVEAL_W : 0)).current;
   const revealTimerRef = useRef(null);
+  const grantTimeRef = useRef(0);
+  const draggingRef = useRef(false);
   useEffect(
     () => () => {
       if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
     },
     [],
   );
+  const animateTo = useCallback((value) => {
+    Animated.spring(translateX, { toValue: value, useNativeDriver: true, speed: 24, bounciness: 0 }).start();
+  }, [translateX]);
+  // Another row took the open slot (or this row was closed
+  // programmatically): slide back shut unless the finger is down.
+  useEffect(() => {
+    if (!draggingRef.current) animateTo(isOpen ? -SWIPE_REVEAL_W : 0);
+  }, [animateTo, isOpen]);
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+        onPanResponderGrant: () => {
+          grantTimeRef.current = Date.now();
+          draggingRef.current = true;
+        },
         onPanResponderTerminationRequest: () => false,
         onPanResponderMove: (_event, gesture) => {
-          if (gesture.dx < -28) {
-            // Swiped left and still holding: the red delete circle
-            // pops out after a 0.2s delay (releasing earlier cancels).
-            if (!revealTimerRef.current) {
+          const held = Date.now() - grantTimeRef.current >= 200;
+          const base = isOpen ? -SWIPE_REVEAL_W : 0;
+          if (gesture.dx < -10) {
+            if (!isOpen && gesture.dx < -28 && !revealTimerRef.current) {
+              // Finger held past the threshold: pop fully open
+              // after 0.2s even if it stops moving (release cancels).
               revealTimerRef.current = setTimeout(() => {
                 revealTimerRef.current = null;
                 onReveal(rowId);
+                animateTo(-SWIPE_REVEAL_W);
               }, 200);
             }
-          } else if (gesture.dx > 28) {
+            // After the 0.2s hold the row pulls left with the finger.
+            if (held || isOpen) {
+              translateX.setValue(Math.max(-SWIPE_REVEAL_W, Math.min(0, base + gesture.dx)));
+            }
+          } else if (gesture.dx > 10) {
             if (revealTimerRef.current) {
               clearTimeout(revealTimerRef.current);
               revealTimerRef.current = null;
             }
-            onHide(rowId);
+            translateX.setValue(Math.max(-SWIPE_REVEAL_W, Math.min(0, base + gesture.dx)));
           }
         },
-        onPanResponderRelease: () => {
+        onPanResponderRelease: (_event, gesture) => {
+          draggingRef.current = false;
           if (revealTimerRef.current) {
             clearTimeout(revealTimerRef.current);
             revealTimerRef.current = null;
+          }
+          if (gesture.dx < -40) {
+            onReveal(rowId);
+            animateTo(-SWIPE_REVEAL_W);
+          } else if (gesture.dx > 40) {
+            onHide(rowId);
+            animateTo(0);
+          } else {
+            animateTo(isOpen ? -SWIPE_REVEAL_W : 0);
           }
         },
         onPanResponderTerminate: () => {
+          draggingRef.current = false;
           if (revealTimerRef.current) {
             clearTimeout(revealTimerRef.current);
             revealTimerRef.current = null;
           }
+          animateTo(isOpen ? -SWIPE_REVEAL_W : 0);
         },
       }),
-    [onHide, onReveal, rowId],
+    [animateTo, isOpen, onHide, onReveal, rowId, translateX],
   );
+  const containerStyle = style
+    ? (isLast && lastStyle ? [style, lastStyle] : style)
+    : [styles.row, isLast && styles.rowLast];
   return (
-    <View {...panResponder.panHandlers} style={[styles.row, isLast && styles.rowLast]}>
-      {children}
+    <View {...panResponder.panHandlers} style={containerStyle}>
+      {deleteButton ? <View style={styles.swipeUnderlay}>{deleteButton}</View> : null}
+      <Animated.View style={[styles.swipeContent, { transform: [{ translateX }] }]}>
+        {children}
+      </Animated.View>
     </View>
   );
 }
@@ -1129,7 +1175,7 @@ export default function TimerPage() {
       accessibilityLabel={label}
       style={styles.deleteButton}
     >
-      <Ionicons name="remove" size={15} color="#FFFFFF" />
+      <Ionicons name="trash" size={15} color="#FFFFFF" />
     </Pressable>
   );
 
@@ -1338,7 +1384,7 @@ export default function TimerPage() {
         </View>
         <Text style={styles.recentsTitle}>Recents</Text>
         {recents.length === 0 ? <Text style={styles.noRecents}>No recent timers</Text> : null}
-        {recents.map((recent) => {
+        {recents.map((recent, recentIndex) => {
           const isActiveRecent = Boolean(activeTimer) && activeTimer.recentId === recent.id;
           const recentRemainingMs = isActiveRecent
             ? activeTimer.endsAt
@@ -1350,20 +1396,41 @@ export default function TimerPage() {
             : formatTimerDuration(recent.totalSeconds);
           const recentRunning = isActiveRecent && Boolean(activeTimer.endsAt);
           return (
-            <View key={recent.id} style={styles.recentRow}>
-              {editing ? (
-                <Pressable onPress={() => deleteRecent(recent)} accessibilityRole="button" accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`} style={styles.recentDeleteBtn}>
-                  <Ionicons name="remove" size={16} color="#FFFFFF" />
+            <SwipeableRow
+              key={recent.id}
+              rowId={`recent-${recent.id}`}
+              isLast={recentIndex === recents.length - 1}
+              styles={styles}
+              style={styles.recentRow}
+              onReveal={revealSwipeDelete}
+              onHide={hideSwipeDelete}
+              isOpen={swipeDeleteId === `recent-${recent.id}`}
+              deleteButton={(
+                <Pressable
+                  onPress={() => deleteRecent(recent)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`}
+                  style={styles.swipeUnderlayHit}
+                >
+                  <Ionicons name="trash" size={20} color="#FFFFFF" />
                 </Pressable>
-              ) : null}
+              )}
+            >
               <View style={styles.recentTexts}>
                 <Text style={[styles.recentTime, isActiveRecent ? styles.recentTimeActive : null]}>{bigText}</Text>
                 <Text style={styles.recentSub}>{timerSublabel(recent.totalSeconds, recent.label)}</Text>
               </View>
-              <Pressable onPress={() => (isActiveRecent ? mainTimerPress() : playRecent(recent))} accessibilityRole="button" accessibilityLabel={recentRunning ? 'Pause recent timer' : 'Play recent timer'} style={styles.recentPlayBtn}>
-                <Ionicons name={recentRunning ? 'pause' : 'play'} size={24} color={GREEN} />
-              </Pressable>
-            </View>
+              {editing ? (
+                <Pressable onPress={() => deleteRecent(recent)} accessibilityRole="button" accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`} style={styles.recentDeleteBtn}>
+                  <Ionicons name="trash" size={15} color="#FFFFFF" />
+                </Pressable>
+              ) : (
+                <Pressable onPress={() => (isActiveRecent ? mainTimerPress() : playRecent(recent))} accessibilityRole="button" accessibilityLabel={recentRunning ? 'Pause recent timer' : 'Play recent timer'} style={styles.recentPlayBtn}>
+                  <Ionicons name={recentRunning ? 'pause' : 'play'} size={24} color={GREEN} />
+                </Pressable>
+              )}
+            </SwipeableRow>
           );
         })}
       </View>
@@ -1819,8 +1886,19 @@ export default function TimerPage() {
           styles={styles}
           onReveal={revealSwipeDelete}
           onHide={hideSwipeDelete}
+          isOpen={swipeDeleteId === `alarm-${alarm.id}`}
+          deleteButton={(
+            <Pressable
+              onPress={() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id))}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
+              style={styles.swipeUnderlayHit}
+            >
+              <Ionicons name="trash" size={20} color="#FFFFFF" />
+            </Pressable>
+          )}
         >
-          {editing ? renderDeleteButton(() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)), `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : null}
           <Pressable
             style={styles.rowMain}
             onPress={() => {
@@ -1838,17 +1916,7 @@ export default function TimerPage() {
             </View>
             <Text style={styles.rowLabel} numberOfLines={1}>{baseLabelFromLabel(alarm.label)}</Text>
           </Pressable>
-          {swipeDeleteId === `alarm-${alarm.id}` ? (
-            <Pressable
-              onPress={() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id))}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={`Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
-              style={styles.swipeDeleteButton}
-            >
-              <Ionicons name="remove" size={18} color="#FFFFFF" />
-            </Pressable>
-          ) : (
+          {editing ? renderDeleteButton(() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)), `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : (
             <SwitchToggle
               styles={styles}
               on={alarm.on}
@@ -1875,15 +1943,17 @@ export default function TimerPage() {
             {swRunning ? 'Stop' : 'Reset'}
           </Text>
         </Pressable>
-        <Pressable
-          onPress={pressStopwatchLap}
-          accessibilityRole="button"
-          accessibilityLabel="Lap"
-          accessibilityState={{ disabled: !swRunning }}
-          style={[styles.stopwatchLeftButton, !swRunning ? styles.stopwatchBtnDisabled : null]}
-        >
-          <Text style={[styles.stopwatchLeftText, !swRunning ? styles.stopwatchBtnDisabledText : null]}>Lap</Text>
-        </Pressable>
+        {swRunning || swElapsed > 0 ? (
+          <Pressable
+            onPress={pressStopwatchLap}
+            accessibilityRole="button"
+            accessibilityLabel="Lap"
+            accessibilityState={{ disabled: !swRunning }}
+            style={[styles.stopwatchLeftButton, !swRunning ? styles.stopwatchBtnDisabled : null]}
+          >
+            <Text style={[styles.stopwatchLeftText, !swRunning ? styles.stopwatchBtnDisabledText : null]}>Lap</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           onPress={toggleStopwatch}
           accessibilityRole="button"
@@ -1908,22 +1978,18 @@ export default function TimerPage() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <View style={styles.headerSide}>
-          {showEdit ? (
-            <Pressable
-              onPress={() => setEditing((v) => !v)}
-              accessibilityRole="button"
-              accessibilityLabel={editing ? 'Done editing' : 'Edit'}
-              style={styles.editButton}
-            >
-              <Text style={styles.editButtonText}>{editing ? 'Done' : 'Edit'}</Text>
-            </Pressable>
-          ) : null}
+      {showEdit ? (
+        <View style={styles.editToolbar}>
+          <Pressable
+            onPress={() => setEditing((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel={editing ? 'Done editing' : 'Edit'}
+            style={styles.editButton}
+          >
+            <Text style={styles.editButtonText}>{editing ? 'Done' : 'Edit'}</Text>
+          </Pressable>
         </View>
-        {tab.id !== 'alarms' ? <Text style={styles.heading}>{tab.label}</Text> : null}
-        <View style={[styles.headerSide, styles.headerSideRight]} />
-      </View>
+      ) : null}
 
       <ScrollView
         style={styles.scroll}
@@ -1995,23 +2061,11 @@ function createStyles(palette) {
   root: {
     flex: 1,
   },
-  header: {
+  editToolbar: {
     flexDirection: 'row',
-    alignItems: 'center',
     paddingHorizontal: 4,
+    marginTop: 2,
     marginBottom: 6,
-  },
-  headerSide: {
-    flex: 1,
-    alignItems: 'flex-start',
-  },
-  headerSideRight: {
-    alignItems: 'flex-end',
-  },
-  heading: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: palette.text,
   },
   editButton: {
     height: 36,
@@ -2036,7 +2090,6 @@ function createStyles(palette) {
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: palette.separator,
   },
@@ -2071,24 +2124,36 @@ function createStyles(palette) {
     marginTop: 1,
   },
   deleteButton: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: RED,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  // Red circle revealed by swiping a row left; it sits where the
-  // toggle pill was (the toggle hides while it is showing).
-  swipeDeleteButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: RED,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 12,
+  },
+  // Red delete strip revealed underneath a row as it pulls left
+  // (hold 0.2s, then swipe); the opaque content slides over it.
+  swipeUnderlay: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: SWIPE_REVEAL_W,
+    backgroundColor: RED,
+    justifyContent: 'center',
+  },
+  swipeUnderlayHit: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swipeContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: palette.bg,
+    paddingVertical: 12,
   },
   switchTrack: {
     width: 51,
@@ -2347,7 +2412,6 @@ function createStyles(palette) {
   recentRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.separator,
   },
@@ -2378,13 +2442,13 @@ function createStyles(palette) {
     marginLeft: 12,
   },
   recentDeleteBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: RED,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginLeft: 12,
   },
   // Add/Edit Alarm slide-up sheet (dark, iOS Clock style).
   alarmEditorRoot: {
