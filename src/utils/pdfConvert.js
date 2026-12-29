@@ -1,0 +1,218 @@
+// NOTE: import the CJS build explicitly. Metro resolves pdf-lib's ESM
+// build by default, whose tslib default-import interop throws at
+// runtime ("Cannot destructure property '__extends' ...") and takes
+// the whole app down. The CJS build requires tslib normally.
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib/cjs/index.js';
+
+/**
+ * Turn picked photos/files into a single PDF (pure JS, no RN imports
+ * so it can be unit-tested in Node):
+ *   - images (JPEG/PNG bytes) → one page each, aspect-fit on A4
+ *   - existing PDFs           → pages copied in, in pick order
+ *   - text files              → wrapped text pages (WinAnsi-safe)
+ *
+ * Items that fail to convert (corrupt image, encrypted PDF, …) are
+ * skipped and reported in `failed`; conversion only throws when NOTHING
+ * could be converted.
+ */
+
+const PAGE_W = 595.28; // A4 width in points
+const PAGE_H = 841.89; // A4 height in points
+const MARGIN = 36;
+const TEXT_SIZE = 11;
+const TEXT_LEADING = 15;
+
+/* ---------------- base64 <-> bytes (RN-safe, chunked) ---------------- */
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_LOOKUP = (() => {
+  const map = {};
+  for (let i = 0; i < B64_CHARS.length; i += 1) map[B64_CHARS[i]] = i;
+  return map;
+})();
+
+export function base64ToBytes(base64) {
+  const clean = String(base64 || '').replace(/\s+/g, '').replace(/=+$/, '');
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let oi = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = B64_LOOKUP[clean[i]] || 0;
+    const b = B64_LOOKUP[clean[i + 1]] || 0;
+    const c = clean[i + 2] !== undefined ? B64_LOOKUP[clean[i + 2]] || 0 : 0;
+    const d = clean[i + 3] !== undefined ? B64_LOOKUP[clean[i + 3]] || 0 : 0;
+    if (oi < out.length) out[oi++] = (a << 2) | (b >> 4);
+    if (oi < out.length) out[oi++] = ((b & 15) << 4) | (c >> 2);
+    if (oi < out.length) out[oi++] = ((c & 3) << 6) | d;
+  }
+  return out;
+}
+
+export function bytesToBase64(bytes) {
+  let out = '';
+  const STEP = 3 * 1024 * 1024; // multiple of 3 → padding only at the very end
+  for (let start = 0; start < bytes.length; start += STEP) {
+    const end = Math.min(start + STEP, bytes.length);
+    let s = '';
+    for (let i = start; i < end; i += 3) {
+      const a = bytes[i];
+      const b = i + 1 < end ? bytes[i + 1] : undefined;
+      const c = i + 2 < end ? bytes[i + 2] : undefined;
+      s += B64_CHARS[a >> 2];
+      s += B64_CHARS[((a & 3) << 4) | (b !== undefined ? b >> 4 : 0)];
+      s += b === undefined ? '=' : B64_CHARS[((b & 15) << 2) | (c !== undefined ? c >> 6 : 0)];
+      s += c === undefined ? '=' : B64_CHARS[c & 63];
+    }
+    out += s;
+  }
+  return out;
+}
+
+/* ---------------- file classification ---------------- */
+
+/** 'pdf' | 'image' | 'text' | null for a picked file/photo asset. */
+export function classifyFileAsset(asset) {
+  const mime = String(asset?.mimeType || '').toLowerCase();
+  const name = String(asset?.name || asset?.fileName || asset?.uri || '').toLowerCase();
+  if (mime === 'application/pdf' || name.split(/[?#]/)[0].endsWith('.pdf')) return 'pdf';
+  if (mime.startsWith('image/')) return 'image';
+  if (
+    mime.startsWith('text/') ||
+    name.split(/[?#]/)[0].endsWith('.txt') ||
+    name.split(/[?#]/)[0].endsWith('.md')
+  ) {
+    return 'text';
+  }
+  return null;
+}
+
+/**
+ * Standard (WinAnsi) fonts in pdf-lib cover Latin-1 only — anything
+ * outside (emoji, arrows, smart punctuation) would throw mid-build,
+ * so map the common cases and drop the rest.
+ */
+function sanitizeForWinAnsi(text) {
+  return String(text ?? '')
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[–—]/g, '-')
+    .replace(/•/g, '-')
+    .replace(/[^\x09\x0A\x20-\x7E\xA0-\xFF]/g, '');
+}
+
+function wrapTextLines(font, text, fontSize, maxWidth) {
+  const lines = [];
+  for (const rawLine of sanitizeForWinAnsi(text).split(/\r?\n/)) {
+    const words = rawLine.split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      lines.push('');
+      continue;
+    }
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (current && font.widthOfTextAtSize(candidate, fontSize) > maxWidth) {
+        lines.push(current);
+        current = word;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines;
+}
+
+/**
+ * Build one PDF from prepared items:
+ *   { kind:'image', bytes:Uint8Array, format:'jpg'|'png', name }
+ *   { kind:'pdf',   bytes:Uint8Array, name }
+ *   { kind:'text',  text:string, title }
+ * Returns { bytes: Uint8Array, failed: string[] }.
+ */
+export async function buildPdfFromItems(items) {
+  const doc = await PDFDocument.create();
+  let regular = null;
+  let bold = null;
+  const getRegular = async () => {
+    if (!regular) regular = await doc.embedFont(StandardFonts.Helvetica);
+    return regular;
+  };
+  const getBold = async () => {
+    if (!bold) bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    return bold;
+  };
+
+  const failed = [];
+
+  for (const item of items) {
+    try {
+      if (item.kind === 'image') {
+        const embedded =
+          item.format === 'png'
+            ? await doc.embedPng(item.bytes)
+            : await doc.embedJpg(item.bytes);
+        const { width, height } = embedded.scale(1);
+        const availW = PAGE_W - MARGIN * 2;
+        const availH = PAGE_H - MARGIN * 2;
+        const scale = Math.min(availW / width, availH / height);
+        const drawW = width * scale;
+        const drawH = height * scale;
+        const page = doc.addPage([PAGE_W, PAGE_H]);
+        page.drawImage(embedded, {
+          x: MARGIN + (availW - drawW) / 2,
+          y: MARGIN + (availH - drawH) / 2,
+          width: drawW,
+          height: drawH,
+        });
+      } else if (item.kind === 'pdf') {
+        const src = await PDFDocument.load(item.bytes, { ignoreEncryption: true });
+        const pages = await doc.copyPages(src, src.getPageIndices());
+        for (const p of pages) doc.addPage(p);
+      } else if (item.kind === 'text') {
+        const font = await getRegular();
+        const boldFont = await getBold();
+        let page = doc.addPage([PAGE_W, PAGE_H]);
+        let y = PAGE_H - MARGIN;
+        const newPageIfNeeded = (needed) => {
+          if (y - needed < MARGIN) {
+            page = doc.addPage([PAGE_W, PAGE_H]);
+            y = PAGE_H - MARGIN;
+          }
+        };
+        if (item.title) {
+          newPageIfNeeded(20);
+          page.drawText(sanitizeForWinAnsi(item.title).slice(0, 80), {
+            x: MARGIN,
+            y: y - 13,
+            size: 13,
+            font: boldFont,
+            color: rgb(0.1, 0.1, 0.1),
+          });
+          y -= 24;
+        }
+        const maxWidth = PAGE_W - MARGIN * 2;
+        for (const line of wrapTextLines(font, item.text, TEXT_SIZE, maxWidth)) {
+          newPageIfNeeded(TEXT_LEADING);
+          if (line) {
+            page.drawText(line, {
+              x: MARGIN,
+              y: y - TEXT_SIZE,
+              size: TEXT_SIZE,
+              font,
+              color: rgb(0.1, 0.1, 0.1),
+            });
+          }
+          y -= TEXT_LEADING;
+        }
+      }
+    } catch (e) {
+      failed.push(item.name || item.title || 'item');
+    }
+  }
+
+  if (doc.getPageCount() === 0) {
+    throw new Error('Nothing could be converted into a PDF.');
+  }
+  const bytes = await doc.save();
+  return { bytes, failed };
+}
