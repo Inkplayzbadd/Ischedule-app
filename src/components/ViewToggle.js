@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { Ionicons } from '@expo/vector-icons';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 
@@ -198,13 +197,6 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
               pressed && styles.optionPressed,
             ]}
           >
-            {compact ? null : (
-              <Ionicons
-                name={option.icon}
-                size={15}
-                color={selected ? palette.onAccent : palette.textDim}
-              />
-            )}
             <Text
               style={[
                 styles.label,

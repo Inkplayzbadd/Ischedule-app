@@ -43,7 +43,7 @@ import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 const DEFAULT_QUICK_TIMES = [
   { label: 'Morning', start: 9 * 60, end: 10 * 60 },
   { label: 'Lunch', start: 12 * 60, end: 13 * 60 },
-  { label: 'Evening', start: 18 * 60, end: 19 * 60 },
+  { label: 'Evening', start: 17 * 60, end: 19 * 60 },
 ];
 
 const DAY_END = 24 * 60 - 1;
@@ -713,7 +713,7 @@ function createStyles(palette) {
   },
   summaryText: {
     flex: 1,
-    fontSize: 22,
+    fontSize: 26,
     fontWeight: '800',
     letterSpacing: 0.2,
     color: palette.text,

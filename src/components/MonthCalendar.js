@@ -481,18 +481,19 @@ function createStyles(palette) {
   },
   headerCenter: {
     flexDirection: 'row',
-    alignItems: 'center',
+    // Baseline-aligned so "Remove dates" sits on the same text
+    // line as the month/year itself.
+    alignItems: 'baseline',
   },
   // Plain white text button beside the month/year - no fill,
   // border or container of its own.
   removeDates: {
     marginLeft: 12,
-    paddingVertical: 4,
   },
   removeDatesText: {
     fontSize: 14,
     fontWeight: '600',
-    color: palette.text,
+    color: palette.danger,
   },
   arrow: {
     width: 34,

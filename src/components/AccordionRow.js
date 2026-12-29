@@ -138,9 +138,9 @@ function createStyles(palette) {
     color: palette.text,
   },
   value: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: palette.textFaint,
+    fontSize: 19,
+    fontWeight: '700',
+    color: palette.text,
   },
   body: {
     overflow: 'hidden',

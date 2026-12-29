@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -54,13 +55,6 @@ const INITIAL_CITIES = [
   { city: 'Los Angeles', tz: 'America/Los_Angeles' },
   { city: 'Sydney', tz: 'Australia/Sydney' },
 ];
-const EXTRA_CITIES = [
-  { city: 'Paris', tz: 'Europe/Paris' },
-  { city: 'Dubai', tz: 'Asia/Dubai' },
-  { city: 'Chicago', tz: 'America/Chicago' },
-  { city: 'Perth', tz: 'Australia/Perth' },
-];
-
 const ORANGE = '#FF9500';
 const GREEN = '#30D158';
 const RED = '#FF453A';
@@ -111,12 +105,58 @@ function zoneParts(tz, date) {
   return { hour: get('hour'), minute: get('minute'), period: get('dayPeriod'), offset, dayLabel };
 }
 
-function addQuarterHour(alarm) {
-  let total = (alarm.hour % 12) * 60 + alarm.minute + (alarm.period === 'PM' ? 720 : 0) + 15;
-  total = ((total % 1440) + 1440) % 1440;
-  const period = total >= 720 ? 'PM' : 'AM';
-  const h24 = Math.floor((total % 720) / 60);
-  return { hour: h24 === 0 ? 12 : h24, minute: total % 60, period };
+function SwipeableRow({ rowId, isLast, styles, onReveal, onHide, children }) {
+  const revealTimerRef = useRef(null);
+  useEffect(
+    () => () => {
+      if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+    },
+    [],
+  );
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderMove: (_event, gesture) => {
+          if (gesture.dx < -28) {
+            // Swiped left and still holding: the red delete circle
+            // pops out after a 0.2s delay (releasing earlier cancels).
+            if (!revealTimerRef.current) {
+              revealTimerRef.current = setTimeout(() => {
+                revealTimerRef.current = null;
+                onReveal(rowId);
+              }, 200);
+            }
+          } else if (gesture.dx > 28) {
+            if (revealTimerRef.current) {
+              clearTimeout(revealTimerRef.current);
+              revealTimerRef.current = null;
+            }
+            onHide(rowId);
+          }
+        },
+        onPanResponderRelease: () => {
+          if (revealTimerRef.current) {
+            clearTimeout(revealTimerRef.current);
+            revealTimerRef.current = null;
+          }
+        },
+        onPanResponderTerminate: () => {
+          if (revealTimerRef.current) {
+            clearTimeout(revealTimerRef.current);
+            revealTimerRef.current = null;
+          }
+        },
+      }),
+    [onHide, onReveal, rowId],
+  );
+  return (
+    <View {...panResponder.panHandlers} style={[styles.row, isLast && styles.rowLast]}>
+      {children}
+    </View>
+  );
 }
 
 function SwitchToggle({ on, onPress, accessibilityLabel, styles }) {
@@ -144,7 +184,12 @@ export default function TimerPage() {
   const [timers, setTimers] = useState(INITIAL_TIMERS);
   const [cities, setCities] = useState(INITIAL_CITIES);
   const [now, setNow] = useState(() => new Date());
-  const nextIdRef = useRef(100);
+  const [swipeDeleteId, setSwipeDeleteId] = useState(null);
+  const revealSwipeDelete = useCallback((id) => setSwipeDeleteId(id), []);
+  const hideSwipeDelete = useCallback(
+    (id) => setSwipeDeleteId((prev) => (prev === id ? null : prev)),
+    [],
+  );
 
   // Stopwatch state (refs keep the interval math exact).
   const [swRunning, setSwRunning] = useState(false);
@@ -237,24 +282,6 @@ export default function TimerPage() {
     }
   };
 
-  const addForTab = () => {
-    const id = nextIdRef.current++;
-    if (tab.id === 'alarms') {
-      const last = alarms[alarms.length - 1];
-      const next = last ? addQuarterHour(last) : { hour: 8, minute: 0, period: 'AM' };
-      setAlarms((prev) => [...prev, { id, ...next, label: 'Alarm', on: false }]);
-    } else if (tab.id === 'timers') {
-      const totalSec = 300;
-      setTimers((prev) => [
-        ...prev,
-        { id, label: prev.length ? `Timer ${prev.length + 1}` : 'When timer ends', totalSec, remainingSec: totalSec, running: false },
-      ]);
-    } else if (tab.id === 'world') {
-      const nextCity = EXTRA_CITIES.find((c) => !cities.some((x) => x.city === c.city));
-      if (nextCity) setCities((prev) => [...prev, nextCity]);
-    }
-  };
-
   const renderDeleteButton = (onDelete, label) => (
     <Pressable
       onPress={onDelete}
@@ -272,7 +299,14 @@ export default function TimerPage() {
       {cities.map((entry, index) => {
         const p = zoneParts(entry.tz, now);
         return (
-          <View key={entry.city} style={[styles.row, index === cities.length - 1 && styles.rowLast]}>
+          <SwipeableRow
+            key={entry.city}
+            rowId={`world-${entry.city}`}
+            isLast={index === cities.length - 1}
+            styles={styles}
+            onReveal={revealSwipeDelete}
+            onHide={hideSwipeDelete}
+          >
             {editing ? renderDeleteButton(() => setCities((prev) => prev.filter((c) => c.city !== entry.city)), `Delete ${entry.city}`) : null}
             <View style={styles.rowMain}>
               <View style={styles.timeRow}>
@@ -283,8 +317,20 @@ export default function TimerPage() {
                 {entry.city} • Today, {p.dayLabel}
               </Text>
             </View>
-            <Text style={styles.offsetText}>{p.offset}</Text>
-          </View>
+            {swipeDeleteId === `world-${entry.city}` ? (
+              <Pressable
+                onPress={() => setCities((prev) => prev.filter((c) => c.city !== entry.city))}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${entry.city}`}
+                style={styles.swipeDeleteButton}
+              >
+                <Ionicons name="remove" size={18} color="#FFFFFF" />
+              </Pressable>
+            ) : (
+              <Text style={styles.offsetText}>{p.offset}</Text>
+            )}
+          </SwipeableRow>
         );
       })}
     </View>
@@ -294,7 +340,14 @@ export default function TimerPage() {
     <View>
       <Text style={styles.sectionTitle}>Other</Text>
       {alarms.map((alarm, index) => (
-        <View key={alarm.id} style={[styles.row, index === alarms.length - 1 && styles.rowLast]}>
+        <SwipeableRow
+          key={alarm.id}
+          rowId={`alarm-${alarm.id}`}
+          isLast={index === alarms.length - 1}
+          styles={styles}
+          onReveal={revealSwipeDelete}
+          onHide={hideSwipeDelete}
+        >
           {editing ? renderDeleteButton(() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)), `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : null}
           <View style={styles.rowMain}>
             <View style={styles.timeRow}>
@@ -305,13 +358,25 @@ export default function TimerPage() {
             </View>
             <Text style={styles.rowLabel} numberOfLines={1}>{alarm.label}</Text>
           </View>
-          <SwitchToggle
-            styles={styles}
-            on={alarm.on}
-            accessibilityLabel={`Alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
-            onPress={() => setAlarms((prev) => prev.map((a) => (a.id === alarm.id ? { ...a, on: !a.on } : a)))}
-          />
-        </View>
+          {swipeDeleteId === `alarm-${alarm.id}` ? (
+            <Pressable
+              onPress={() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id))}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
+              style={styles.swipeDeleteButton}
+            >
+              <Ionicons name="remove" size={18} color="#FFFFFF" />
+            </Pressable>
+          ) : (
+            <SwitchToggle
+              styles={styles}
+              on={alarm.on}
+              accessibilityLabel={`Alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
+              onPress={() => setAlarms((prev) => prev.map((a) => (a.id === alarm.id ? { ...a, on: !a.on } : a)))}
+            />
+          )}
+        </SwipeableRow>
       ))}
     </View>
   );
@@ -319,7 +384,14 @@ export default function TimerPage() {
   const renderTimers = () => (
     <View>
       {timers.map((timer, index) => (
-        <View key={timer.id} style={[styles.row, index === timers.length - 1 && styles.rowLast]}>
+        <SwipeableRow
+          key={timer.id}
+          rowId={`timer-${timer.id}`}
+          isLast={index === timers.length - 1}
+          styles={styles}
+          onReveal={revealSwipeDelete}
+          onHide={hideSwipeDelete}
+        >
           {editing ? renderDeleteButton(() => setTimers((prev) => prev.filter((t) => t.id !== timer.id)), `Delete timer ${timer.label}`) : null}
           <View style={styles.rowMain}>
             <Text style={[styles.bigTime, timer.running && styles.bigTimeOn]}>
@@ -329,21 +401,33 @@ export default function TimerPage() {
               {timer.remainingSec <= 0 ? `${timer.label} • Done` : timer.label}
             </Text>
           </View>
-          <SwitchToggle
-            styles={styles}
-            on={timer.running}
-            accessibilityLabel={`${timer.label} timer`}
-            onPress={() =>
-              setTimers((prev) =>
-                prev.map((t) =>
-                  t.id === timer.id
-                    ? { ...t, running: !t.running && t.remainingSec > 0, remainingSec: t.remainingSec > 0 ? t.remainingSec : t.totalSec }
-                    : t,
-                ),
-              )
-            }
-          />
-        </View>
+          {swipeDeleteId === `timer-${timer.id}` ? (
+            <Pressable
+              onPress={() => setTimers((prev) => prev.filter((t) => t.id !== timer.id))}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete timer ${timer.label}`}
+              style={styles.swipeDeleteButton}
+            >
+              <Ionicons name="remove" size={18} color="#FFFFFF" />
+            </Pressable>
+          ) : (
+            <SwitchToggle
+              styles={styles}
+              on={timer.running}
+              accessibilityLabel={`${timer.label} timer`}
+              onPress={() =>
+                setTimers((prev) =>
+                  prev.map((t) =>
+                    t.id === timer.id
+                      ? { ...t, running: !t.running && t.remainingSec > 0, remainingSec: t.remainingSec > 0 ? t.remainingSec : t.totalSec }
+                      : t,
+                  ),
+                )
+              }
+            />
+          )}
+        </SwipeableRow>
       ))}
     </View>
   );
@@ -398,18 +482,7 @@ export default function TimerPage() {
           ) : null}
         </View>
         <Text style={styles.heading}>{tab.label}</Text>
-        <View style={[styles.headerSide, styles.headerSideRight]}>
-          {isListTab ? (
-            <Pressable
-              onPress={addForTab}
-              accessibilityRole="button"
-              accessibilityLabel={`Add ${tab.label}`}
-              style={({ pressed }) => [styles.plusButton, pressed && styles.plusButtonPressed]}
-            >
-              <Ionicons name="add" size={22} color={palette.text} />
-            </Pressable>
-          ) : null}
-        </View>
+        <View style={[styles.headerSide, styles.headerSideRight]} />
       </View>
 
       <ScrollView
@@ -498,17 +571,6 @@ function createStyles(palette) {
     fontWeight: '600',
     color: palette.text,
   },
-  plusButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: palette.surface2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  plusButtonPressed: {
-    opacity: 0.7,
-  },
   scroll: {
     flex: 1,
   },
@@ -542,16 +604,16 @@ function createStyles(palette) {
     alignItems: 'baseline',
   },
   bigTime: {
-    fontSize: 46,
-    fontWeight: '300',
+    fontSize: 56,
+    fontWeight: '700',
     color: '#8E8E93',
   },
   bigTimeOn: {
     color: palette.text,
   },
   period: {
-    fontSize: 22,
-    fontWeight: '300',
+    fontSize: 26,
+    fontWeight: '700',
     color: '#8E8E93',
     marginLeft: 5,
   },
@@ -573,6 +635,17 @@ function createStyles(palette) {
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
+  },
+  // Red circle revealed by swiping a row left; it sits where the
+  // toggle pill was (the toggle hides while it is showing).
+  swipeDeleteButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: RED,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 12,
   },
   switchTrack: {
     width: 51,
@@ -601,8 +674,8 @@ function createStyles(palette) {
     paddingTop: 48,
   },
   stopwatchTime: {
-    fontSize: 64,
-    fontWeight: '200',
+    fontSize: 72,
+    fontWeight: '700',
     color: palette.text,
     textAlign: 'center',
   },
