@@ -11,62 +11,137 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Notifications from 'expo-notifications';
 import { palette, paletteLight, useTheme } from '../theme';
 
 /**
  * The Timer page (third top-level pill, beside Schedule/Tasks),
- * laid out after the iOS Clock app: a centred heading with Edit
- * and + pills up top, big-time rows with a label underneath and a
- * toggle on the right, and a floating bottom pill switching
- * between World Clock / Alarms / Stopwatch / Timers. The bottom
- * pill is solid (like the Schedule/Tasks toggle, never
- * transparent) with the same slide + squash animation. The blue
- * + FAB from the other pages is hidden while this page is active
- * (handled in App).
+ * laid out after the iOS Clock app: a centred heading with an
+ * Edit pill up top, big-time rows with a label underneath and a
+ * toggle on the right, and a solid floating bottom pill pinned to
+ * the bottom of the screen switching between Timers / Stopwatch /
+ * Alarms (in that left-to-right order). The selected segment of
+ * the bottom pill is dark blue for every option, like the top
+ * Schedule/Tasks/Timer toggle's blue pill. The blue + FAB from
+ * the other pages is hidden while this page is active (App).
+ *
+ * The Timers option is intentionally blank (its UI was removed);
+ * Alarms is fully intact - and rings: switching an alarm on
+ * schedules a real iOS local notification (weekly when the label
+ * says "Every <weekday>", otherwise the next occurrence) with the
+ * default sound, persisted across relaunches. iOS has no API for
+ * reading Focus/Do Not Disturb state, so banner/sound suppression
+ * follows the system's own Focus rules (shown/sounded normally
+ * when Focus is off; Focus may silence banners per its settings).
  */
 
 const SUBTABS = [
-  { id: 'world', label: 'World Clock', icon: 'globe-outline' },
-  { id: 'alarms', label: 'Alarms', icon: 'alarm-outline' },
-  { id: 'stopwatch', label: 'Stopwatch', icon: 'stopwatch-outline' },
   { id: 'timers', label: 'Timers', icon: 'timer-outline' },
+  { id: 'stopwatch', label: 'Stopwatch', icon: 'stopwatch-outline' },
+  { id: 'alarms', label: 'Alarms', icon: 'alarm-outline' },
 ];
+const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
+
+const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
 
 const INITIAL_ALARMS = [
-  { id: 1, hour: 5, minute: 35, period: 'AM', label: 'Alarm', on: false },
-  { id: 2, hour: 5, minute: 45, period: 'AM', label: 'WAKE X2', on: false },
-  { id: 3, hour: 6, minute: 20, period: 'AM', label: 'get rdy go out • Every Monday', on: false },
-  { id: 4, hour: 6, minute: 30, period: 'AM', label: 'Every Thursday', on: false },
-  { id: 5, hour: 6, minute: 45, period: 'AM', label: 'wake • Every Thursday', on: false },
-  { id: 6, hour: 7, minute: 0, period: 'AM', label: 'bathe get rdy go out', on: false },
-  { id: 7, hour: 7, minute: 25, period: 'AM', label: 'out', on: false },
+  { id: 1, hour: 5, minute: 35, period: 'AM', label: 'Alarm', on: false, notifId: null },
+  { id: 2, hour: 5, minute: 45, period: 'AM', label: 'WAKE X2', on: false, notifId: null },
+  { id: 3, hour: 6, minute: 20, period: 'AM', label: 'get rdy go out • Every Monday', on: false, notifId: null },
+  { id: 4, hour: 6, minute: 30, period: 'AM', label: 'Every Thursday', on: false, notifId: null },
+  { id: 5, hour: 6, minute: 45, period: 'AM', label: 'wake • Every Thursday', on: false, notifId: null },
+  { id: 6, hour: 7, minute: 0, period: 'AM', label: 'bathe get rdy go out', on: false, notifId: null },
+  { id: 7, hour: 7, minute: 25, period: 'AM', label: 'out', on: false, notifId: null },
 ];
 
-const INITIAL_TIMERS = [
-  { id: 1, label: 'When timer ends', totalSec: 300, remainingSec: 300, running: false },
-  { id: 2, label: 'Tea', totalSec: 180, remainingSec: 180, running: false },
-];
-
-const INITIAL_CITIES = [
-  { city: 'Singapore', tz: 'Asia/Singapore' },
-  { city: 'Tokyo', tz: 'Asia/Tokyo' },
-  { city: 'London', tz: 'Europe/London' },
-  { city: 'New York', tz: 'America/New_York' },
-  { city: 'Los Angeles', tz: 'America/Los_Angeles' },
-  { city: 'Sydney', tz: 'Australia/Sydney' },
-];
-const ORANGE = '#FF9500';
-const GREEN = '#30D158';
 const RED = '#FF453A';
+const GREEN = '#30D158';
 
-function formatCountdown(totalSec) {
-  const s = Math.max(0, Math.round(totalSec));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
-  const ss = String(sec).padStart(2, '0');
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+// Foreground presentation: banner + sound when the app is open.
+// (Guarded: the web stub may not support a handler.)
+try {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+} catch (e) {
+  // Notifications unavailable on this platform; scheduling below
+  // is likewise best-effort.
+}
+
+const WEEKDAY_BY_LABEL = {
+  Sunday: 1,
+  Monday: 2,
+  Tuesday: 3,
+  Wednesday: 4,
+  Thursday: 5,
+  Friday: 6,
+  Saturday: 7,
+};
+
+function triggerForAlarm(alarm) {
+  const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+  const match = /Every (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)/.exec(
+    alarm.label || '',
+  );
+  if (match) {
+    return {
+      type: 'weekly',
+      weekday: WEEKDAY_BY_LABEL[match[1]],
+      hour: hour24,
+      minute: alarm.minute,
+      channelId: 'alarms',
+    };
+  }
+  const next = new Date();
+  next.setHours(hour24, alarm.minute, 0, 0);
+  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+  return { type: 'date', date: next, channelId: 'alarms' };
+}
+
+async function scheduleAlarm(alarm) {
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    const status = existing.granted ? existing : await Notifications.requestPermissionsAsync();
+    if (!status.granted) return null;
+    try {
+      await Notifications.setNotificationChannelAsync('alarms', {
+        name: 'Alarms',
+        importance: Notifications.AndroidImportance.MAX,
+        sound: 'default',
+        vibrationPattern: [0, 250, 250, 250],
+        enableVibrate: true,
+      });
+    } catch (e) {
+      // Android-only; harmless on iOS.
+    }
+    return await Notifications.scheduleNotificationAsync({
+      content: {
+        title: alarm.label || 'Alarm',
+        body: `${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period} alarm`,
+        sound: true,
+        data: { alarmId: alarm.id },
+      },
+      trigger: triggerForAlarm(alarm),
+    });
+  } catch (e) {
+    return null;
+  }
+}
+
+async function cancelAlarm(alarm) {
+  if (!alarm.notifId) return;
+  try {
+    await Notifications.cancelScheduledNotificationAsync(alarm.notifId);
+  } catch (e) {
+    // Already fired or gone; nothing to cancel.
+  }
 }
 
 function formatStopwatch(ms) {
@@ -76,33 +151,6 @@ function formatStopwatch(ms) {
   const sec = totalSec % 60;
   const min = Math.floor(totalSec / 60);
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
-}
-
-function zoneParts(tz, date) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).formatToParts(date);
-  const get = (type) => parts.find((p) => p.type === type)?.value || '';
-  let offset = '';
-  try {
-    const withOffset = new Intl.DateTimeFormat('en-US', {
-      timeZone: tz,
-      timeZoneName: 'shortOffset',
-    }).formatToParts(date);
-    offset = withOffset.find((p) => p.type === 'timeZoneName')?.value || '';
-  } catch (e) {
-    offset = '';
-  }
-  const dayLabel = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  }).format(date);
-  return { hour: get('hour'), minute: get('minute'), period: get('dayPeriod'), offset, dayLabel };
 }
 
 function SwipeableRow({ rowId, isLast, styles, onReveal, onHide, children }) {
@@ -178,12 +226,10 @@ export default function TimerPage() {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
-  const [tabIndex, setTabIndex] = useState(3); // Timers first
+  const [tabIndex, setTabIndex] = useState(DEFAULT_TAB_INDEX);
   const [editing, setEditing] = useState(false);
   const [alarms, setAlarms] = useState(INITIAL_ALARMS);
-  const [timers, setTimers] = useState(INITIAL_TIMERS);
-  const [cities, setCities] = useState(INITIAL_CITIES);
-  const [now, setNow] = useState(() => new Date());
+  const [alarmsLoaded, setAlarmsLoaded] = useState(false);
   const [swipeDeleteId, setSwipeDeleteId] = useState(null);
   const revealSwipeDelete = useCallback((id) => setSwipeDeleteId(id), []);
   const hideSwipeDelete = useCallback(
@@ -201,7 +247,7 @@ export default function TimerPage() {
 
   // Bottom pill slide + squash (same motion as the top toggle).
   const [barWidth, setBarWidth] = useState(0);
-  const progress = useRef(new Animated.Value(3)).current;
+  const progress = useRef(new Animated.Value(DEFAULT_TAB_INDEX)).current;
   const squash = useRef(new Animated.Value(0)).current;
   const segmentWidth = Math.max(0, (barWidth - 8) / SUBTABS.length);
   const pillTranslateX = progress.interpolate({
@@ -221,24 +267,61 @@ export default function TimerPage() {
   };
 
   const tab = SUBTABS[tabIndex];
-  const anyTimerRunning = timers.some((t) => t.running);
 
-  // One-second tick for the world clock and running countdowns.
+  // Restore persisted alarms once, then persist every change.
+  // Switched-on alarms are (re)scheduled on load so their
+  // notifications survive relaunches and missed triggers.
   useEffect(() => {
-    const needed = tab.id === 'world' || anyTimerRunning;
-    if (!needed) return undefined;
-    const id = setInterval(() => {
-      setNow(new Date());
-      setTimers((prev) =>
-        prev.map((t) => {
-          if (!t.running) return t;
-          const remainingSec = Math.max(0, t.remainingSec - 1);
-          return { ...t, remainingSec, running: remainingSec > 0 };
-        }),
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(ALARMS_STORAGE_KEY);
+        if (!cancelled && raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const restored = parsed.map((a) => ({ ...a, notifId: a.notifId ?? null }));
+            setAlarms(restored);
+            for (const alarm of restored) {
+              if (!alarm.on) continue;
+              await cancelAlarm(alarm);
+              const notifId = await scheduleAlarm(alarm);
+              if (notifId && !cancelled) {
+                setAlarms((prev) =>
+                  prev.map((a) => (a.id === alarm.id ? { ...a, notifId } : a)),
+                );
+              }
+            }
+          }
+        }
+      } catch (e) {
+        // Storage unavailable; keep the seeded alarms.
+      }
+      if (!cancelled) setAlarmsLoaded(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!alarmsLoaded) return;
+    AsyncStorage.setItem(ALARMS_STORAGE_KEY, JSON.stringify(alarms)).catch(() => {});
+  }, [alarms, alarmsLoaded]);
+
+  const toggleAlarm = async (alarm) => {
+    if (alarm.on) {
+      await cancelAlarm(alarm);
+      setAlarms((prev) =>
+        prev.map((a) => (a.id === alarm.id ? { ...a, on: false, notifId: null } : a)),
       );
-    }, 1000);
-    return () => clearInterval(id);
-  }, [tab.id, anyTimerRunning]);
+      return;
+    }
+    // Schedule first so the state we persist carries the id.
+    const notifId = await scheduleAlarm(alarm);
+    setAlarms((prev) =>
+      prev.map((a) => (a.id === alarm.id ? { ...a, on: true, notifId } : a)),
+    );
+  };
 
   // Stopwatch ticker.
   useEffect(() => {
@@ -294,51 +377,8 @@ export default function TimerPage() {
     </Pressable>
   );
 
-  const renderWorld = () => (
-    <View>
-      {cities.map((entry, index) => {
-        const p = zoneParts(entry.tz, now);
-        return (
-          <SwipeableRow
-            key={entry.city}
-            rowId={`world-${entry.city}`}
-            isLast={index === cities.length - 1}
-            styles={styles}
-            onReveal={revealSwipeDelete}
-            onHide={hideSwipeDelete}
-          >
-            {editing ? renderDeleteButton(() => setCities((prev) => prev.filter((c) => c.city !== entry.city)), `Delete ${entry.city}`) : null}
-            <View style={styles.rowMain}>
-              <View style={styles.timeRow}>
-                <Text style={[styles.bigTime, styles.bigTimeOn]}>{p.hour}:{p.minute}</Text>
-                <Text style={[styles.period, styles.bigTimeOn]}>{p.period}</Text>
-              </View>
-              <Text style={styles.rowLabel} numberOfLines={1}>
-                {entry.city} • Today, {p.dayLabel}
-              </Text>
-            </View>
-            {swipeDeleteId === `world-${entry.city}` ? (
-              <Pressable
-                onPress={() => setCities((prev) => prev.filter((c) => c.city !== entry.city))}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={`Delete ${entry.city}`}
-                style={styles.swipeDeleteButton}
-              >
-                <Ionicons name="remove" size={18} color="#FFFFFF" />
-              </Pressable>
-            ) : (
-              <Text style={styles.offsetText}>{p.offset}</Text>
-            )}
-          </SwipeableRow>
-        );
-      })}
-    </View>
-  );
-
   const renderAlarms = () => (
     <View>
-      <Text style={styles.sectionTitle}>Other</Text>
       {alarms.map((alarm, index) => (
         <SwipeableRow
           key={alarm.id}
@@ -373,58 +413,7 @@ export default function TimerPage() {
               styles={styles}
               on={alarm.on}
               accessibilityLabel={`Alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
-              onPress={() => setAlarms((prev) => prev.map((a) => (a.id === alarm.id ? { ...a, on: !a.on } : a)))}
-            />
-          )}
-        </SwipeableRow>
-      ))}
-    </View>
-  );
-
-  const renderTimers = () => (
-    <View>
-      {timers.map((timer, index) => (
-        <SwipeableRow
-          key={timer.id}
-          rowId={`timer-${timer.id}`}
-          isLast={index === timers.length - 1}
-          styles={styles}
-          onReveal={revealSwipeDelete}
-          onHide={hideSwipeDelete}
-        >
-          {editing ? renderDeleteButton(() => setTimers((prev) => prev.filter((t) => t.id !== timer.id)), `Delete timer ${timer.label}`) : null}
-          <View style={styles.rowMain}>
-            <Text style={[styles.bigTime, timer.running && styles.bigTimeOn]}>
-              {formatCountdown(timer.remainingSec)}
-            </Text>
-            <Text style={styles.rowLabel} numberOfLines={1}>
-              {timer.remainingSec <= 0 ? `${timer.label} • Done` : timer.label}
-            </Text>
-          </View>
-          {swipeDeleteId === `timer-${timer.id}` ? (
-            <Pressable
-              onPress={() => setTimers((prev) => prev.filter((t) => t.id !== timer.id))}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={`Delete timer ${timer.label}`}
-              style={styles.swipeDeleteButton}
-            >
-              <Ionicons name="remove" size={18} color="#FFFFFF" />
-            </Pressable>
-          ) : (
-            <SwitchToggle
-              styles={styles}
-              on={timer.running}
-              accessibilityLabel={`${timer.label} timer`}
-              onPress={() =>
-                setTimers((prev) =>
-                  prev.map((t) =>
-                    t.id === timer.id
-                      ? { ...t, running: !t.running && t.remainingSec > 0, remainingSec: t.remainingSec > 0 ? t.remainingSec : t.totalSec }
-                      : t,
-                  ),
-                )
-              }
+              onPress={() => toggleAlarm(alarm)}
             />
           )}
         </SwipeableRow>
@@ -464,13 +453,13 @@ export default function TimerPage() {
     </View>
   );
 
-  const isListTab = tab.id !== 'stopwatch';
+  const showEdit = tab.id === 'alarms';
 
   return (
     <View style={styles.root}>
       <View style={styles.header}>
         <View style={styles.headerSide}>
-          {isListTab ? (
+          {showEdit ? (
             <Pressable
               onPress={() => setEditing((v) => !v)}
               accessibilityRole="button"
@@ -481,7 +470,7 @@ export default function TimerPage() {
             </Pressable>
           ) : null}
         </View>
-        <Text style={styles.heading}>{tab.label}</Text>
+        {tab.id !== 'alarms' ? <Text style={styles.heading}>{tab.label}</Text> : null}
         <View style={[styles.headerSide, styles.headerSideRight]} />
       </View>
 
@@ -491,10 +480,9 @@ export default function TimerPage() {
         showsVerticalScrollIndicator={false}
         bounces={false}
       >
-        {tab.id === 'world' ? renderWorld() : null}
         {tab.id === 'alarms' ? renderAlarms() : null}
         {tab.id === 'stopwatch' ? renderStopwatch() : null}
-        {tab.id === 'timers' ? renderTimers() : null}
+        {/* Timers: UI intentionally removed (blank tab). */}
       </ScrollView>
 
       <View
@@ -523,7 +511,7 @@ export default function TimerPage() {
               accessibilityState={{ selected }}
               style={styles.tabOption}
             >
-              <Ionicons name={option.icon} size={24} color={selected ? ORANGE : palette.textDim} />
+              <Ionicons name={option.icon} size={24} color={selected ? '#FFFFFF' : palette.textDim} />
               <Text style={[styles.tabLabel, selected ? styles.tabLabelSelected : null]} numberOfLines={1}>
                 {option.label}
               </Text>
@@ -578,13 +566,6 @@ function createStyles(palette) {
     // Clearance for the floating bottom pill.
     paddingBottom: 118,
   },
-  sectionTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: palette.text,
-    marginTop: 16,
-    marginBottom: 2,
-  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -605,7 +586,7 @@ function createStyles(palette) {
   },
   bigTime: {
     fontSize: 56,
-    fontWeight: '700',
+    fontWeight: '500',
     color: '#8E8E93',
   },
   bigTimeOn: {
@@ -613,7 +594,7 @@ function createStyles(palette) {
   },
   period: {
     fontSize: 26,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#8E8E93',
     marginLeft: 5,
   },
@@ -621,11 +602,6 @@ function createStyles(palette) {
     fontSize: 16,
     color: palette.textDim,
     marginTop: 1,
-  },
-  offsetText: {
-    fontSize: 15,
-    color: palette.textFaint,
-    marginLeft: 12,
   },
   deleteButton: {
     width: 24,
@@ -675,7 +651,7 @@ function createStyles(palette) {
   },
   stopwatchTime: {
     fontSize: 72,
-    fontWeight: '700',
+    fontWeight: '500',
     color: palette.text,
     textAlign: 'center',
   },
@@ -733,15 +709,18 @@ function createStyles(palette) {
   },
   lapTime: {
     fontSize: 16,
+    fontWeight: '500',
     color: palette.text,
     fontVariant: ['tabular-nums'],
   },
-  // Floating bottom pill (solid, like the Schedule/Tasks toggle -
-  // never transparent) with a sliding selected segment.
+  // Floating bottom pill pinned to the bottom of the screen
+  // (solid, like the Schedule/Tasks toggle - never transparent)
+  // with a sliding dark-blue selected segment.
   tabBar: {
     position: 'absolute',
     left: 16,
     right: 16,
+    bottom: 10,
     height: 66,
     borderRadius: 33,
     backgroundColor: palette.glassStrong,
@@ -757,7 +736,7 @@ function createStyles(palette) {
     bottom: 4,
     left: 4,
     borderRadius: 29,
-    backgroundColor: palette === paletteLight ? '#FFFFFF' : '#000000',
+    backgroundColor: palette.accentDeep,
   },
   tabOption: {
     flex: 1,
@@ -773,7 +752,7 @@ function createStyles(palette) {
     marginTop: 2,
   },
   tabLabelSelected: {
-    color: ORANGE,
+    color: '#FFFFFF',
   },
   });
 }

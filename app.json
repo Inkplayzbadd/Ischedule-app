@@ -29,6 +29,7 @@
     "plugins": [
       "./plugins/withIosDeploymentTarget",
       "./plugins/withFmtXcode26Workaround",
+      "expo-notifications",
       [
         "expo-image-picker",
         {
