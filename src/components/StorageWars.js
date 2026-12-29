@@ -8,6 +8,7 @@ import React, {
 import {
   Animated,
   Easing,
+  Image,
   Modal,
   PanResponder,
   Pressable,
@@ -45,6 +46,7 @@ import {
 } from '../game/lockerGame';
 
 const STORAGE_KEY = '@ischedule/storagewars/v1';
+const COIN_ICON = require('../../assets/coin.png');
 const COLUMNS = 2;
 
 function hapticTick() {
@@ -1057,13 +1059,11 @@ export default function StorageWars({ visible, onClose }) {
         </View>
 
         <View style={styles.moneyBar}>
-          <View style={styles.coinBadge}>
-            <LinearGradient
-              colors={['#FFD34D', '#E8930C']}
-              style={StyleSheet.absoluteFill}
-            />
-            <Text style={styles.coinBadgeText}>$</Text>
-          </View>
+          <Image
+            source={COIN_ICON}
+            style={styles.coinIcon}
+            resizeMode="contain"
+          />
           <AnimatedMoney value={money} style={styles.moneyText} />
           <View style={styles.waveInfo}>
             <Text style={styles.waveText} numberOfLines={1}>
@@ -1206,7 +1206,11 @@ export default function StorageWars({ visible, onClose }) {
                 <View style={styles.sheetTitleRow}>
                   <Text style={styles.sheetTitle}>Upgrades</Text>
                   <View style={styles.sheetMoney}>
-                    <View style={styles.coinDot} />
+                    <Image
+                      source={COIN_ICON}
+                      style={styles.sheetCoinIcon}
+                      resizeMode="contain"
+                    />
                     <AnimatedMoney value={money} style={styles.sheetMoneyText} />
                   </View>
                 </View>
@@ -1322,26 +1326,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
   },
-  coinBadge: {
-    width: 27,
-    height: 27,
-    borderRadius: 13.5,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.4)',
-  },
-  coinBadgeText: {
-    fontWeight: '700',
-    fontSize: 15,
-    color: '#7A4A00',
+  coinIcon: {
+    width: 30,
+    height: 30,
   },
   moneyText: {
     fontWeight: '700',
     fontSize: 21,
     letterSpacing: 0.3,
-    color: '#FFC93C',
+    // Matched to the coin icon's body gold.
+    color: '#F7B500',
   },
   waveInfo: {
     flex: 1,
@@ -1728,7 +1722,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 15,
     letterSpacing: 0.3,
-    color: '#FFC93C',
+    color: '#F7B500',
   },
   shopGrid: {
     flexDirection: 'row',
@@ -1851,12 +1845,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1A1206',
   },
-  coinDot: {
-    width: 11,
-    height: 11,
-    borderRadius: 5.5,
-    backgroundColor: '#3A3E45',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+  sheetCoinIcon: {
+    width: 17,
+    height: 17,
   },
 });
