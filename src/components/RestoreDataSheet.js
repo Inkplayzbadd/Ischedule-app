@@ -20,7 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
-import { extractStructuredList } from '../services/visionExtraction';
+import { parseRestoreText } from '../utils/restoreTextParser';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import {
@@ -31,22 +31,22 @@ import {
 } from '../utils/keyboardAccessoryStore';
 
 /**
- * Restore Data: turn a photo of a list into structured categories.
+ * Restore Data: paste list text, get structured categories back.
  *
- * The image source is chosen first in the compact popover anchored
- * to the Restore Data row in Main Settings; this sheet opens once a
- * photo has been picked. It sends the image to the vision model —
- * pulsing skeleton bars stand in for the results while it runs — then
- * shows the extracted categories as an editable list: drag items
- * between categories by their handle, tap a category name to rename
- * it, trash items, before Save hands them to App (haptic on save).
- * Spring slide-up, drag-indicator header, swipe-down to dismiss.
+ * The sheet opens on a blank text box. Paste text in the shared
+ * list format — a line starting with "Category" begins a new
+ * category, lines under "List" / "List Items" become its tasks
+ * (see restoreTextParser) — then Import shows the extracted
+ * categories as an editable list: drag items between categories
+ * by their handle, tap a category name to rename it, trash items,
+ * before Save hands them to App (haptic on save). Spring slide-up,
+ * drag-indicator header, swipe-down to dismiss.
  */
 
-// Muted dot colours assigned per extracted category, in order.
+// Muted dot colours assigned per category, in order.
 const MUTED_DOTS = ['#8D99AE', '#93A29B', '#A79B8A', '#9B8FA6', '#8FA0B5', '#A69A90'];
 
-const SKELETON_WIDTHS = ['72%', '46%', '64%', '38%', '58%', '44%'];
+const TEXT_BOX_PLACEHOLDER = 'Category - School\nList - Homework\n- Essay\n- Reading';
 
 function safeHaptic(fn) {
   try {
@@ -105,7 +105,7 @@ function RestoreItemRow({ item, sectionId, isDragSource, registerNode, onDelete,
   );
 }
 
-export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onClose, onSave, onRetrySource }) {
+export default function RestoreDataSheet({ visible, onClose, onSave }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
@@ -113,8 +113,9 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
   const windowHeightRef = useRef(windowHeight);
   windowHeightRef.current = windowHeight;
 
-  const [stage, setStage] = useState('loading');
-  const [errorMessage, setErrorMessage] = useState('');
+  const [stage, setStage] = useState('input');
+  const [text, setText] = useState('');
+  const [inputError, setInputError] = useState('');
   const [categories, setCategories] = useState([]);
   const [editingCategoryId, setEditingCategoryId] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -125,12 +126,10 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
   const backdropAnim = useRef(new Animated.Value(0)).current;
   const heightAnim = useRef(new Animated.Value(280)).current;
   const contentAnim = useRef(new Animated.Value(1)).current;
-  const skeletonAnim = useRef(new Animated.Value(0)).current;
 
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const abortRef = useRef(null);
   const idCounterRef = useRef(0);
   const currentHeightRef = useRef(280);
   const sectionNodesRef = useRef({});
@@ -151,23 +150,20 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
 
   const targetHeightFor = (value) => {
     switch (value) {
-      case 'loading':
-        return 300 + insets.bottom;
-      case 'error':
-        return 320 + insets.bottom;
       case 'editing':
         return Math.round(windowHeight * 0.88);
       default:
-        return 300 + insets.bottom;
+        return Math.round(windowHeight * 0.74);
     }
   };
 
-  // Reset + spring in whenever the sheet opens.
+  // Reset + spring in whenever the sheet opens: a blank text box.
   useEffect(() => {
     if (!visible) return;
     closingRef.current = false;
-    setStage('loading');
-    setErrorMessage('');
+    setStage('input');
+    setText('');
+    setInputError('');
     setCategories([]);
     setEditingCategoryId(null);
     setRenameDraft('');
@@ -175,9 +171,7 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
     setDrag(null);
     sectionNodesRef.current = {};
     itemNodesRef.current = {};
-    abortRef.current?.abort?.();
-    abortRef.current = null;
-    const startHeight = targetHeightFor('loading');
+    const startHeight = targetHeightFor('input');
     currentHeightRef.current = startHeight;
     sheetY.setValue(windowHeightRef.current);
     heightAnim.setValue(startHeight);
@@ -207,24 +201,9 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, heightAnim, contentAnim]);
 
-  // Pulsing skeleton while the vision model works.
-  useEffect(() => {
-    if (stage !== 'loading') return undefined;
-    skeletonAnim.setValue(0);
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(skeletonAnim, { toValue: 1, duration: 650, useNativeDriver: true }),
-        Animated.timing(skeletonAnim, { toValue: 0, duration: 650, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [stage, skeletonAnim]);
-
   const animateClose = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
-    abortRef.current?.abort?.();
     setDrag(null);
     animateExpand(sheetY, windowHeightRef.current, {
       spring: EXPAND_LAYOUT_SPRING,
@@ -263,36 +242,29 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
     [sheetY, animateClose],
   );
 
-  // The Settings popover has already collected the image; opening the
-  // sheet with a fresh asset (assetNonce changes per pick) runs the
-  // vision extraction, aborting it if the sheet closes meanwhile.
-  useEffect(() => {
-    if (!visible || !imageAsset) return undefined;
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setErrorMessage('');
-    setStage('loading');
-    (async () => {
-      try {
-        const extracted = await extractStructuredList(imageAsset, { signal: controller.signal });
-        setCategories(
-          extracted.map((category) => ({
-            id: nextId('cat'),
-            name: category.name,
-            items: category.items.map((text) => ({ id: nextId('item'), text })),
-          })),
-        );
-        setStage('editing');
-      } catch (error) {
-        if (error?.name !== 'AbortError') {
-          setErrorMessage(error?.message || 'Something went wrong reading that photo. Try again.');
-          setStage('error');
-        }
-      }
-    })();
-    return () => controller.abort();
+  // ---- text box: parse the pasted format into categories ----
+
+  const handleImportText = useCallback(() => {
+    const parsed = parseRestoreText(text);
+    const total = parsed.reduce((sum, c) => sum + c.items.length, 0);
+    if (total === 0) {
+      setInputError(
+        'No items found yet. Add a "Category - name" line, then "List - item" lines under it.',
+      );
+      return;
+    }
+    setInputError('');
+    setCategories(
+      parsed.map((category) => ({
+        id: nextId('cat'),
+        name: category.name,
+        items: category.items.map((itemText) => ({ id: nextId('item'), text: itemText })),
+      })),
+    );
+    setEditingCategoryId(null);
+    setStage('editing');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, assetNonce]);
+  }, [text]);
 
   // ---- editor: measuring, dragging, renaming, deleting ----
 
@@ -473,11 +445,6 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
     : null;
   const sheetTopY = windowHeight - currentHeightRef.current;
 
-  const skeletonOpacity = skeletonAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.35, 0.85],
-  });
-
   return (
     <Modal
       visible={visible}
@@ -541,38 +508,67 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
                 },
               ]}
             >
-              {stage === 'loading' ? (
-                <View style={styles.skeletonWrap} accessibilityLabel="Reading photo">
-                  <Text style={styles.skeletonCaption}>Reading your photo…</Text>
-                  {SKELETON_WIDTHS.map((width, index) => (
-                    <Animated.View
-                      key={index}
-                      style={[styles.skeletonBar, { width, opacity: skeletonOpacity }]}
+              {stage === 'input' ? (
+                <>
+                  <Text style={styles.hint}>
+                    Paste your list text below. A line starting with "Category" begins a new
+                    category, and the lines under "List" become its tasks.
+                  </Text>
+                  <View style={styles.textBoxWrap}>
+                    <TextInput
+                      style={styles.textBox}
+                      value={text}
+                      onChangeText={(value) => {
+                        setText(value);
+                        if (inputError) setInputError('');
+                      }}
+                      placeholder={TEXT_BOX_PLACEHOLDER}
+                      placeholderTextColor={palette.textFaint}
+                      multiline
+                      textAlignVertical="top"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      spellCheck={false}
+                      accessibilityLabel="Paste list text to restore"
                     />
-                  ))}
-                </View>
-              ) : null}
-
-              {stage === 'error' ? (
-                <View style={styles.errorWrap}>
-                  <Ionicons name="alert-circle-outline" size={40} color={palette.textFaint} />
-                  <Text style={styles.errorText}>{errorMessage}</Text>
-                  <Pressable
-                    onPress={() => onRetrySource?.()}
-                    accessibilityRole="button"
-                    accessibilityLabel="Choose another photo"
-                    style={({ pressed }) => [styles.tryButton, pressed && styles.rowPressed]}
-                  >
-                    <Text style={styles.tryButtonText}>Choose Another Photo</Text>
-                  </Pressable>
-                </View>
+                  </View>
+                  {inputError ? <Text style={styles.inputError}>{inputError}</Text> : null}
+                  <View style={styles.saveBar}>
+                    <Pressable
+                      onPress={handleImportText}
+                      disabled={!text.trim()}
+                      accessibilityRole="button"
+                      accessibilityLabel="Import pasted list text"
+                      style={({ pressed }) => [
+                        styles.saveButton,
+                        !text.trim() && styles.saveButtonDisabled,
+                        pressed && styles.rowPressed,
+                      ]}
+                    >
+                      <AccentGlossFill />
+                      <Text style={styles.saveButtonText}>Import</Text>
+                    </Pressable>
+                  </View>
+                </>
               ) : null}
 
               {stage === 'editing' ? (
                 <>
-                  <Text style={styles.hint}>
-                    Drag items between categories, tap a name to rename, trash what you don't need.
-                  </Text>
+                  <View style={styles.editTopRow}>
+                    <Text style={styles.hintFlex}>
+                      Drag items between categories, tap a name to rename, trash what you don't
+                      need.
+                    </Text>
+                    <Pressable
+                      onPress={() => setStage('input')}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Back to text box"
+                      style={({ pressed }) => [pressed && styles.rowPressed]}
+                    >
+                      <Text style={styles.backText}>Edit text</Text>
+                    </Pressable>
+                  </View>
                   <ScrollView
                     style={styles.flex}
                     contentContainerStyle={styles.editorContent}
@@ -601,9 +597,9 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
                               <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                                 style={styles.renameInput}
                                 value={renameDraft}
-                                onChangeText={(text) => {
-                                  setRenameDraft(text);
-                                  syncAccessoryFromField(text);
+                                onChangeText={(textValue) => {
+                                  setRenameDraft(textValue);
+                                  syncAccessoryFromField(textValue);
                                 }}
                                 onFocus={() =>
                                   focusAccessoryTarget(
@@ -766,85 +762,54 @@ function createStyles(palette) {
   rowPressed: {
     opacity: 0.7,
   },
-  // Source rows
-  sourceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 56,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.xs,
-  },
-  sourceRowPressed: {
-    backgroundColor: palette.surface2,
-  },
-  busyRow: {
-    opacity: 0.5,
-  },
-  sourceIcon: {
-    width: 28,
-    alignItems: 'center',
-    marginRight: spacing.md,
-  },
-  sourceLabel: {
-    flex: 1,
-    fontSize: 17,
-    fontWeight: '500',
-    color: palette.text,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: palette.separator,
-    marginLeft: spacing.lg + 28 + spacing.md,
-  },
-  // Skeleton
-  skeletonWrap: {
-    paddingTop: spacing.md,
-  },
-  skeletonCaption: {
-    fontSize: 13,
-    color: palette.textFaint,
-    marginBottom: spacing.md,
-  },
-  skeletonBar: {
-    height: 16,
-    borderRadius: 4,
-    backgroundColor: palette.surface3,
-    marginBottom: spacing.md,
-  },
-  // Error
-  errorWrap: {
-    alignItems: 'center',
-    paddingTop: spacing.lg,
-    paddingHorizontal: spacing.lg,
-  },
-  errorText: {
-    fontSize: 15,
-    lineHeight: 21,
-    color: palette.textDim,
-    textAlign: 'center',
-    marginTop: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  tryButton: {
-    minHeight: 44,
-    paddingHorizontal: spacing.xl,
-    borderRadius: radius.lg,
-    backgroundColor: palette.surface2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tryButtonText: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: palette.text,
-  },
-  // Editor
+  // Text box stage
   hint: {
     fontSize: 13,
     lineHeight: 18,
     color: palette.textFaint,
     marginBottom: spacing.sm,
   },
+  hintFlex: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    color: palette.textFaint,
+    marginRight: spacing.sm,
+  },
+  textBoxWrap: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: palette.separator,
+    borderRadius: radius.lg,
+    backgroundColor: palette.surface2,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  textBox: {
+    flex: 1,
+    fontSize: 16,
+    lineHeight: 22,
+    color: palette.text,
+    textAlignVertical: 'top',
+  },
+  inputError: {
+    fontSize: 14,
+    lineHeight: 19,
+    color: '#E5484D',
+    marginBottom: spacing.sm,
+  },
+  editTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+  },
+  backText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: palette.accent,
+  },
+  // Editor
   editorContent: {
     paddingBottom: spacing.lg,
     gap: spacing.md,

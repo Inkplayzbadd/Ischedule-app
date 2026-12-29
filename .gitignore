@@ -7,9 +7,10 @@ dist/
 web-build/
 expo-env.d.ts
 
-# Build output
-android/
-ios/
+# Build output (generated projects at repo root only; the
+# AlarmKit module keeps its Swift sources under modules/)
+/android/
+/ios/
 
 # Secrets
 .env

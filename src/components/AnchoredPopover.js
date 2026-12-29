@@ -33,6 +33,7 @@ export default function AnchoredPopover({
   open,
   anchorRect,
   onClose,
+  onClosed,
   width = MENU_POPOVER.width,
   borderRadius = MENU_POPOVER.borderRadius,
   contentStyle,
@@ -46,6 +47,8 @@ export default function AnchoredPopover({
   const anim = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(false);
   const mountedRef = useRef(false);
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
   // Mount in the same commit that `open` flips (adjusting state
   // during render) instead of waiting for the effect below, so the
   // popover — and its Modal — is up on the tap frame itself with no
@@ -84,25 +87,28 @@ export default function AnchoredPopover({
       }
     } else if (mountedRef.current) {
       let cancelled = false;
+      // Single exit path for both the animation and the safety
+      // below: unmount, then tell the owner we are fully closed
+      // (its Modal is gone) so it can safely present the next one
+      // — presenting during our dismissal is silently dropped
+      // on iOS.
+      const finishClose = () => {
+        if (cancelled || !mountedRef.current) return;
+        mountedRef.current = false;
+        setMounted(false);
+        onClosedRef.current?.();
+      };
       Animated.timing(anim, {
         toValue: 0,
         duration: 150,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: false,
       }).start(({ finished }) => {
-        if (finished && !cancelled) {
-          mountedRef.current = false;
-          setMounted(false);
-        }
+        if (finished) finishClose();
       });
       // Safety: never leave the modal mounted (invisible but still
       // intercepting touches) if the exit animation is interrupted.
-      const safety = setTimeout(() => {
-        if (!cancelled && mountedRef.current) {
-          mountedRef.current = false;
-          setMounted(false);
-        }
-      }, 350);
+      const safety = setTimeout(finishClose, 350);
       return () => {
         cancelled = true;
         clearTimeout(safety);

@@ -1,0 +1,6 @@
+{
+  "name": "expo-alarm-kit",
+  "version": "0.1.0",
+  "description": "AlarmKit-backed system alarms (iOS 26+) for Schedule, with a JS local-notification fallback",
+  "private": true
+}

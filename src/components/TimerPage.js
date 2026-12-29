@@ -18,6 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
+import { cancelAlarmKitAlarm, scheduleAlarmKitAlarm } from '../utils/alarmKit';
 import AccentGlossFill from './AccentGlossFill';
 
 /**
@@ -43,14 +44,14 @@ import AccentGlossFill from './AccentGlossFill';
  */
 
 const SUBTABS = [
-  { id: 'timers', label: 'Timers', icon: 'timer-outline' },
   { id: 'stopwatch', label: 'Stopwatch', icon: 'stopwatch-outline' },
+  { id: 'timers', label: 'Timers', icon: 'timer-outline' },
   { id: 'alarms', label: 'Alarms', icon: 'alarm-outline' },
 ];
 const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
 
 const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
-const ALARM_SOUNDS = ['Unfold', 'Radar', 'Alerts', 'Timeless', 'iPhone Round N Round'];
+const ALARM_SOUNDS = ['None', 'Radar', 'Alerts', 'Timeless', 'iPhone Round N Round'];
 const SNOOZE_OPTIONS = [5, 10, 15, 20];
 const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const WEEKDAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -64,7 +65,16 @@ function snapSnoozeMinutes(value) {
   );
 }
 
+// Fresh installs start with a single 6:00 AM alarm.
 const INITIAL_ALARMS = [
+  { id: 1, hour: 6, minute: 0, period: 'AM', label: 'Alarm', on: false, notifId: null },
+];
+
+// The original seven seeded defaults, kept only so the loader can
+// recognise (and replace) installs that still carry them
+// untouched. Anything the user has renamed, retimed, switched
+// on, added or deleted won't match exactly and is left alone.
+const LEGACY_DEFAULT_ALARMS = [
   { id: 1, hour: 5, minute: 35, period: 'AM', label: 'Alarm', on: false, notifId: null },
   { id: 2, hour: 5, minute: 45, period: 'AM', label: 'WAKE X2', on: false, notifId: null },
   { id: 3, hour: 6, minute: 20, period: 'AM', label: 'get rdy go out • Every Monday', on: false, notifId: null },
@@ -73,6 +83,23 @@ const INITIAL_ALARMS = [
   { id: 6, hour: 7, minute: 0, period: 'AM', label: 'bathe get rdy go out', on: false, notifId: null },
   { id: 7, hour: 7, minute: 25, period: 'AM', label: 'out', on: false, notifId: null },
 ];
+
+function isUntouchedLegacySeed(list) {
+  return (
+    Array.isArray(list) &&
+    list.length === LEGACY_DEFAULT_ALARMS.length &&
+    list.every((a, i) => {
+      const d = LEGACY_DEFAULT_ALARMS[i];
+      return (
+        a.hour === d.hour &&
+        a.minute === d.minute &&
+        a.period === d.period &&
+        a.label === d.label &&
+        !a.on
+      );
+    })
+  );
+}
 
 const RED = '#FF453A';
 const GREEN = '#30D158';
@@ -181,9 +208,25 @@ function alarmTriggerSpecs(alarm) {
 
 async function scheduleAlarm(alarm) {
   try {
+    // iOS 26+: prefer a real AlarmKit system alarm (rings through
+    // Silent mode + Focus, full-screen alert, survives force-quit).
+    // Falls back to a scheduled local notification everywhere else.
+    const hour24ForAlarmKit = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+    const daysForAlarmKit =
+      Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+        ? alarm.repeatDays
+        : derivedRepeatFromLabel(alarm.label);
+    const alarmKitId = await scheduleAlarmKitAlarm({
+      id: alarm.alarmKitId || null,
+      hour24: hour24ForAlarmKit,
+      minute: alarm.minute,
+      weekdays: daysForAlarmKit.map((d, i) => (d ? i + 1 : null)).filter(Boolean),
+      title: alarm.label || 'Alarm',
+    });
+    if (alarmKitId) return { ids: [], alarmKitId };
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
-    if (!status.granted) return [];
+    if (!status.granted) return { ids: [], alarmKitId: alarm.alarmKitId ?? null };
     try {
       await Notifications.setNotificationChannelAsync('alarms', {
         name: 'Alarms',
@@ -218,13 +261,14 @@ async function scheduleAlarm(alarm) {
       });
       if (id) ids.push(id);
     }
-    return ids;
+    return { ids, alarmKitId: alarm.alarmKitId ?? null };
   } catch (e) {
-    return [];
+    return { ids: [], alarmKitId: alarm.alarmKitId ?? null };
   }
 }
 
 async function cancelAlarm(alarm) {
+  if (alarm.alarmKitId) await cancelAlarmKitAlarm(alarm.alarmKitId);
   const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
   for (const id of [...new Set(ids)]) {
     try {
@@ -428,7 +472,7 @@ const wheelStyles = StyleSheet.create({
 // forever. Dragging throws with momentum and springs to the
 // nearest whole item; tapping an off-centre item scrolls it to
 // the centre. The unit label stays fixed next to the number.
-function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null, clamp = false }) {
+function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null, clamp = false, slotW = WHEEL_NUMBER_SLOT_W }) {
   const offset = useRef(new Animated.Value(value)).current;
   const offsetValueRef = useRef(value);
   const lastReportedRef = useRef(value);
@@ -442,7 +486,9 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   useEffect(() => () => {
     onInteractionRef.current?.(false);
   }, []);
-  const [winStart, setWinStart] = useState(value - 8);
+  const [winStart, setWinStart] = useState(() =>
+    clamp ? Math.max(0, Math.min(Math.max(0, count - 25), value - 12)) : value - 8,
+  );
   const dragRef = useRef({ startY: 0, startOffset: value, lastY: 0, lastT: 0, velocity: 0, moved: 0, grantY: null, active: false });
   const busyRef = useRef(false);
   const wheelTargetRef = useRef(null);
@@ -456,7 +502,16 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
     const id = offset.addListener(({ value: v }) => {
       offsetValueRef.current = v;
       const center = Math.round(v);
-      setWinStart((ws) => (center < ws + 5 || center > ws + 11 ? center - 8 : ws));
+      setWinStart((ws) => {
+        if (clamp) {
+          const maxStart = Math.max(0, count - 25);
+          if (center < ws + 6 || center > ws + 18) {
+            return Math.min(maxStart, Math.max(0, center - 12));
+          }
+          return ws;
+        }
+        return center < ws + 5 || center > ws + 11 ? center - 8 : ws;
+      });
       const m = clamp ? clampIndex(center) : mod(center);
       if (m !== lastReportedRef.current) {
         lastReportedRef.current = m;
@@ -510,9 +565,42 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
 
   const scrollByWheelDelta = (dy) => {
     if (!dy) return;
+    // Two-stop columns (AM/PM): scrolling either way toggles to
+    // the other stop. Bounded rounding otherwise dead-ends half
+    // the scrolls — wheel-down from AM (index 0) clamps back to
+    // AM and wheel-up from PM clamps back to PM, so the picker
+    // feels stuck. One toggle per animation (busy guard) keeps
+    // trackpad bursts to a single flip.
+    if (clamp && count === 2) {
+      if (busyRef.current) return;
+      const target = 1 - clampIndex(Math.round(offsetValueRef.current));
+      wheelTargetRef.current = target;
+      busyRef.current = true;
+      onInteractionRef.current?.(true);
+      offset.stopAnimation();
+      Animated.spring(offset, {
+        toValue: target,
+        stiffness: 170,
+        damping: 22,
+        mass: 0.7,
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) {
+          busyRef.current = false;
+          wheelTargetRef.current = null;
+          onInteractionRef.current?.(false);
+        }
+      });
+      return;
+    }
     const start = wheelTargetRef.current ?? offsetValueRef.current;
-    const next = clampOffset(start - dy / WHEEL_ITEM_H);
-    const target = clamp ? clampIndex(Math.round(next)) : Math.round(next);
+    // One wheel event moves exactly one item, however large the
+    // reported delta is — a mouse-wheel notch reports ~100px,
+    // which at item height used to jump 2-3 numbers at once.
+    const step = dy < 0 ? 1 : -1;
+    let next = Math.round(start) + step;
+    if (clamp) next = clampIndex(next);
+    const target = next;
     wheelTargetRef.current = next;
     busyRef.current = true;
     onInteractionRef.current?.(true);
@@ -602,6 +690,11 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           let target;
           if (d.moved < 8 && d.grantY != null) {
             target = Math.round(current + (d.grantY - WHEEL_H / 2) / WHEEL_ITEM_H);
+          } else if (clamp && count === 2 && (d.moved >= 20 || Math.abs(d.velocity) > 2.5)) {
+            // AM/PM: any decisive swipe toggles to the other stop
+            // (see scrollByWheelDelta) instead of snapping back to
+            // the bound the swipe started from.
+            target = 1 - clampIndex(Math.round(d.startOffset));
           } else {
             target = Math.round(current + Math.max(-40, Math.min(40, d.velocity * 0.22)));
           }
@@ -642,7 +735,8 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   );
 
   const items = [];
-  for (let k = winStart; k < winStart + 17; k++) items.push(k);
+  const windowEnd = clamp ? Math.min(count, winStart + 25) : winStart + 17;
+  for (let k = clamp ? Math.max(0, winStart) : winStart; k < windowEnd; k++) items.push(k);
 
   return (
     <View ref={columnRef} style={{ flex: 1, height: WHEEL_H }} {...panResponder.panHandlers}>
@@ -679,7 +773,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
               },
             ]}
           >
-            <View style={wheelStyles.numberSlot}>
+            <View style={[wheelStyles.numberSlot, { width: slotW, alignItems: labels ? 'center' : 'flex-end' }]}>
               <Animated.Text style={[wheelStyles.text, { color, opacity }]}>
                 {clamp && (k < 0 || k >= count) ? '' : labels ? labels[clamp ? k : mod(k)] : pad ? String(mod(k) + labelOffset).padStart(2, '0') : mod(k) + labelOffset}
               </Animated.Text>
@@ -689,7 +783,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
         );
       })}
       <View pointerEvents="none" style={[wheelStyles.unitWrap, { top: WHEEL_H / 2 - WHEEL_ITEM_H / 2 }]}>
-        <View style={{ width: WHEEL_NUMBER_SLOT_W }} />
+        <View style={{ width: slotW }} />
         <Text numberOfLines={1} style={[wheelStyles.unit, { color: centerColor, width: unitBoxW, marginLeft: WHEEL_UNIT_GAP }]}>
           {unit}
         </Text>
@@ -723,6 +817,11 @@ export default function TimerPage() {
 
   // Timers tab: wheel selection, label/sound, recents, active timer.
   const [timerHms, setTimerHms] = useState({ h: 0, m: 0, s: 0 });
+  // Live wheel position lives in a ref while scrolling so the page
+  // does not re-render on every index tick mid-scroll (the lag);
+  // state flushes when the wheel settles.
+  const timerHmsRef = useRef({ h: 0, m: 0, s: 0 });
+  const wheelActiveRef = useRef(false);
   const [timerLabel, setTimerLabel] = useState('Timer');
   const [timerSoundIdx, setTimerSoundIdx] = useState(0);
   const [recents, setRecents] = useState([]);
@@ -730,8 +829,10 @@ export default function TimerPage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [wheelActive, setWheelActive] = useState(false);
   const handleWheelInteraction = useCallback((active) => {
+    wheelActiveRef.current = active;
     setWheelActive(active);
     setPageDragLocked(active);
+    if (!active) setTimerHms({ ...timerHmsRef.current });
   }, []);
   const timersLoadedRef = useRef(false);
 
@@ -801,6 +902,7 @@ export default function TimerPage() {
               ...a,
               notifId: a.notifId ?? null,
               notifIds: Array.isArray(a.notifIds) ? a.notifIds : [],
+              alarmKitId: a.alarmKitId ?? null,
               repeatDays:
                 Array.isArray(a.repeatDays) && a.repeatDays.length === 7
                   ? a.repeatDays
@@ -809,15 +911,25 @@ export default function TimerPage() {
               snoozeOn: a.snoozeOn !== false,
               snoozeMinutes: snapSnoozeMinutes(a.snoozeMinutes),
             }));
-            setAlarms(restored);
-            for (const alarm of restored) {
+            const effectiveAlarms = isUntouchedLegacySeed(restored)
+              ? INITIAL_ALARMS
+              : restored;
+            setAlarms(effectiveAlarms);
+            for (const alarm of effectiveAlarms) {
               if (!alarm.on) continue;
               await cancelAlarm(alarm);
-              const notifIds = await scheduleAlarm(alarm);
-              if (notifIds.length > 0 && !cancelled) {
+              const scheduled = await scheduleAlarm(alarm);
+              if ((scheduled.ids.length > 0 || scheduled.alarmKitId) && !cancelled) {
                 setAlarms((prev) =>
                   prev.map((a) =>
-                    a.id === alarm.id ? { ...a, notifIds, notifId: notifIds[0] || null } : a,
+                    a.id === alarm.id
+                      ? {
+                          ...a,
+                          notifIds: scheduled.ids,
+                          notifId: scheduled.ids[0] || null,
+                          alarmKitId: scheduled.alarmKitId ?? a.alarmKitId ?? null,
+                        }
+                      : a,
                   ),
                 );
               }
@@ -848,10 +960,18 @@ export default function TimerPage() {
       return;
     }
     // Schedule first so the state we persist carries the id.
-    const notifIds = await scheduleAlarm(alarm);
+    const scheduled = await scheduleAlarm(alarm);
     setAlarms((prev) =>
       prev.map((a) =>
-        a.id === alarm.id ? { ...a, on: true, notifIds, notifId: notifIds[0] || null } : a,
+        a.id === alarm.id
+          ? {
+              ...a,
+              on: true,
+              notifIds: scheduled.ids,
+              notifId: scheduled.ids[0] || null,
+              alarmKitId: scheduled.alarmKitId ?? a.alarmKitId ?? null,
+            }
+          : a,
       ),
     );
   };
@@ -914,8 +1034,12 @@ export default function TimerPage() {
     () =>
       PanResponder.create({
         onStartShouldSetPanResponderCapture: () => {
+          // Claim the touch the moment it lands on the pill so the
+          // page carousel can never steal it, however hard the
+          // swipe: pill drags only ever settle on its own segments.
+          // (Taps still work via the release fallback below.)
           setPageDragLocked(true);
-          return false;
+          return true;
         },
         onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
           Math.abs(gestureState.dx) > 6 &&
@@ -923,6 +1047,7 @@ export default function TimerPage() {
         onMoveShouldSetPanResponder: (_event, gestureState) =>
           Math.abs(gestureState.dx) > 6 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
+        onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
           tapStartXRef.current = event?.nativeEvent?.locationX ?? null;
           tapMaxDxRef.current = 0;
@@ -976,11 +1101,18 @@ export default function TimerPage() {
     }
   };
 
+  const pressStopwatchLap = () => {
+    if (!swRunning) return;
+    const lapMs = swElapsed - swLastLapRef.current;
+    swLastLapRef.current = swElapsed;
+    setSwLaps((prev) => [...prev, { id: prev.length + 1, ms: lapMs }]);
+  };
+
   const pressStopwatchLeft = () => {
     if (swRunning) {
-      const lapMs = swElapsed - swLastLapRef.current;
-      swLastLapRef.current = swElapsed;
-      setSwLaps((prev) => [...prev, { id: prev.length + 1, ms: lapMs }]);
+      // While running the left button is Stop: same circle as
+      // Start, red. Stops (pauses) exactly like the right button.
+      toggleStopwatch();
     } else {
       swAccumRef.current = 0;
       swLastLapRef.current = 0;
@@ -1071,8 +1203,10 @@ export default function TimerPage() {
   }, [activeEndsAt]);
 
   const startTimerFromPicker = async () => {
-    const totalSeconds = timerHms.h * 3600 + timerHms.m * 60 + timerHms.s;
+    const hms = timerHmsRef.current;
+    const totalSeconds = hms.h * 3600 + hms.m * 60 + hms.s;
     if (totalSeconds <= 0) return;
+    setTimerHms({ ...hms });
     const labelText = timerLabel.trim() || 'Timer';
     const recentId = `${totalSeconds}|${labelText}`;
     setRecents((prev) => {
@@ -1109,7 +1243,8 @@ export default function TimerPage() {
     const at = activeTimerRef.current;
     if (at?.notifId) cancelTimerNotif(at.notifId);
     setActiveTimer(null);
-    setTimerHms({ h: 0, m: 0, s: 0 });
+    timerHmsRef.current = { h: 0, m: 0, s: 0 };
+    setTimerHms(timerHmsRef.current);
   };
 
   const mainTimerPress = () => {
@@ -1120,11 +1255,12 @@ export default function TimerPage() {
   };
 
   const playRecent = async (recent) => {
-    setTimerHms({
+    timerHmsRef.current = {
       h: Math.floor(recent.totalSeconds / 3600),
       m: Math.floor((recent.totalSeconds % 3600) / 60),
       s: recent.totalSeconds % 60,
-    });
+    };
+    setTimerHms(timerHmsRef.current);
     setTimerLabel(recent.label || 'Timer');
     const at = activeTimerRef.current;
     if (at?.notifId) cancelTimerNotif(at.notifId);
@@ -1166,9 +1302,9 @@ export default function TimerPage() {
         <View style={styles.wheelWrap}>
           <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
           <View style={styles.wheelRow}>
-            <WheelColumn count={24} value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, h: v }))} />
-            <WheelColumn count={60} value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, m: v }))} />
-            <WheelColumn count={60} value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, s: v }))} />
+            <WheelColumn count={100} clamp value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, m: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, s: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
           </View>
           <LinearGradient colors={[fadeColor, 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
           <LinearGradient colors={['transparent', fadeColor]} style={styles.wheelFadeBottom} pointerEvents="none" />
@@ -1372,6 +1508,75 @@ export default function TimerPage() {
     setAlarmEditor((prev) => (prev ? { ...prev, ...patch } : prev));
   }, []);
 
+  // Repeat-day drag-paint (like Add Event's date drag-select):
+  // swiping across the day circles paints every day touched with
+  // the toggled state of the day the swipe started on — grab an
+  // off day and drag to switch a run on, grab a lit day and drag
+  // to switch a run off. A plain tap still toggles just that day
+  // via the circle's own onPress; this responder only claims
+  // once the gesture is clearly a horizontal drag (which
+  // terminates the child's press, so no double-toggle). Day
+  // rects are cached from measureInWindow as the circles lay out.
+  const alarmRepeatDaysRef = useRef(null);
+  const dayRectsRef = useRef({});
+  const dayPaintRef = useRef(null);
+  const dayIndexAtX = (x) => {
+    const rects = dayRectsRef.current;
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < 7; i += 1) {
+      const r = rects[i];
+      if (!r) continue;
+      if (x >= r.x && x <= r.x + r.width) return i;
+      const dist = Math.abs(x - (r.x + r.width / 2));
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  };
+  const paintRepeatDays = (from, to, value) => {
+    const days = alarmRepeatDaysRef.current;
+    if (!days) return;
+    const lo = Math.min(from, to);
+    const hi = Math.max(from, to);
+    const next = days.map((day, i) => (i >= lo && i <= hi ? value : day));
+    if (next.every((day, i) => day === days[i])) return;
+    alarmRepeatDaysRef.current = next;
+    updateAlarmDraft({ repeatDays: next });
+  };
+  const repeatDayRowPan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderGrant: (_event, gesture) => {
+          const startIndex = dayIndexAtX(gesture.x0);
+          const days = alarmRepeatDaysRef.current;
+          if (startIndex < 0 || !days) return;
+          const value = !days[startIndex];
+          dayPaintRef.current = { startIndex, value };
+          paintRepeatDays(startIndex, startIndex, value);
+        },
+        onPanResponderMove: (_event, gesture) => {
+          const paint = dayPaintRef.current;
+          if (!paint) return;
+          const index = dayIndexAtX(gesture.moveX);
+          if (index >= 0) paintRepeatDays(paint.startIndex, index, paint.value);
+        },
+        onPanResponderRelease: () => {
+          dayPaintRef.current = null;
+        },
+        onPanResponderTerminate: () => {
+          dayPaintRef.current = null;
+        },
+      }),
+    // Refs + stable updateAlarmDraft only; safe to capture once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   const saveAlarmEditor = async () => {
     const draft = alarmEditorRef.current;
     if (!draft) return;
@@ -1388,6 +1593,7 @@ export default function TimerPage() {
           on: false,
           notifId: null,
           notifIds: [],
+          alarmKitId: null,
           repeatDays: draft.repeatDays,
           soundIdx: draft.soundIdx,
           snoozeOn: draft.snoozeOn,
@@ -1415,8 +1621,13 @@ export default function TimerPage() {
     };
     if (existing.on) {
       await cancelAlarm(existing);
-      const notifIds = await scheduleAlarm(updated);
-      updated = { ...updated, notifIds, notifId: notifIds[0] || null };
+      const scheduled = await scheduleAlarm(updated);
+      updated = {
+        ...updated,
+        notifIds: scheduled.ids,
+        notifId: scheduled.ids[0] || null,
+        alarmKitId: scheduled.alarmKitId ?? updated.alarmKitId ?? null,
+      };
     }
     setAlarms((prev) => prev.map((a) => (a.id === draft.alarmId ? updated : a)));
     closeAlarmEditor();
@@ -1434,6 +1645,7 @@ export default function TimerPage() {
   const renderAlarmEditorSheet = () => {
     const draft = alarmEditor;
     if (!draft) return null;
+    alarmRepeatDaysRef.current = draft.repeatDays;
     const isEdit = draft.mode === 'edit';
     return (
       <Modal visible transparent animationType="none" onRequestClose={closeAlarmEditor} statusBarTranslucent>
@@ -1480,7 +1692,7 @@ export default function TimerPage() {
                 <View style={styles.wheelRow}>
                   <WheelColumn count={12} value={draft.hour - 1} labelOffset={1} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ hour: v + 1 })} />
                   <WheelColumn count={60} value={draft.minute} pad unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ minute: v })} />
-                  <WheelColumn count={2} clamp value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
+                  <WheelColumn count={2} clamp value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={0} slotW={60} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
                 </View>
                 <LinearGradient colors={['#000000', 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
                 <LinearGradient colors={['transparent', '#000000']} style={styles.wheelFadeBottom} pointerEvents="none" />
@@ -1491,12 +1703,21 @@ export default function TimerPage() {
                   <Text style={styles.alarmCardValue}>{repeatSummary(draft.repeatDays)}</Text>
                 </View>
                 <View style={styles.alarmDivider} />
-                <View style={styles.alarmDayRow}>
+                <View style={styles.alarmDayRow} {...repeatDayRowPan.panHandlers}>
                   {WEEKDAY_LETTERS.map((letter, index) => {
                     const selected = draft.repeatDays[index];
                     return (
                       <Pressable
                         key={index}
+                        ref={(node) => {
+                          if (node) {
+                            node.measureInWindow?.((x, y, width, height) => {
+                              if (width > 0 && height > 0) {
+                                dayRectsRef.current[index] = { x, y, width, height };
+                              }
+                            });
+                          }
+                        }}
                         onPress={() =>
                           updateAlarmDraft({
                             repeatDays: draft.repeatDays.map((d, i) => (i === index ? !d : d)),
@@ -1615,7 +1836,7 @@ export default function TimerPage() {
               </Text>
               <Text style={[styles.period, alarm.on && styles.bigTimeOn]}>{alarm.period}</Text>
             </View>
-            <Text style={styles.rowLabel} numberOfLines={1}>{alarm.label}</Text>
+            <Text style={styles.rowLabel} numberOfLines={1}>{baseLabelFromLabel(alarm.label)}</Text>
           </Pressable>
           {swipeDeleteId === `alarm-${alarm.id}` ? (
             <Pressable
@@ -1647,10 +1868,21 @@ export default function TimerPage() {
         <Pressable
           onPress={pressStopwatchLeft}
           accessibilityRole="button"
-          accessibilityLabel={swRunning ? 'Lap' : 'Reset stopwatch'}
-          style={styles.stopwatchLeftButton}
+          accessibilityLabel={swRunning ? 'Stop stopwatch' : 'Reset stopwatch'}
+          style={[styles.stopwatchLeftButton, swRunning ? styles.stopwatchStopButton : null]}
         >
-          <Text style={styles.stopwatchLeftText}>{swRunning ? 'Lap' : 'Reset'}</Text>
+          <Text style={swRunning ? [styles.stopwatchLeftText, styles.stopwatchStopText] : styles.stopwatchLeftText}>
+            {swRunning ? 'Stop' : 'Reset'}
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={pressStopwatchLap}
+          accessibilityRole="button"
+          accessibilityLabel="Lap"
+          accessibilityState={{ disabled: !swRunning }}
+          style={[styles.stopwatchLeftButton, !swRunning ? styles.stopwatchBtnDisabled : null]}
+        >
+          <Text style={[styles.stopwatchLeftText, !swRunning ? styles.stopwatchBtnDisabledText : null]}>Lap</Text>
         </Pressable>
         <Pressable
           onPress={toggleStopwatch}
@@ -1929,6 +2161,12 @@ function createStyles(palette) {
   },
   stopwatchStopText: {
     color: RED,
+  },
+  stopwatchBtnDisabled: {
+    opacity: 0.45,
+  },
+  stopwatchBtnDisabledText: {
+    color: palette.textDim,
   },
   lapRow: {
     flexDirection: 'row',
@@ -2261,7 +2499,8 @@ function createStyles(palette) {
     justifyContent: 'center',
   },
   alarmDayToggleSelected: {
-    backgroundColor: '#FF9F0A',
+    // Same blue as the editor's top-right save tick.
+    backgroundColor: '#2563EB',
   },
   alarmDayText: {
     fontSize: 16,

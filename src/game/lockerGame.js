@@ -36,17 +36,22 @@ export function isRarePlus(tierKey) {
   );
 }
 
-/** Relative weights per tier at a Rarity Shift level. Each level
- *  drains the Common/Uncommon share into the top three tiers. */
+/** Relative weights per tier at a Rarity Shift level. Rare+
+ *  tiers share 1% of rolls by default and gain 1 percentage
+ *  point per level bought (max level 15 = 16%); the rest of the
+ *  rolls split between Common and Uncommon. Within each group
+ *  the original tier proportions are kept. */
 export function tierWeights(rarityLevel = 0) {
   const level = Math.max(0, rarityLevel || 0);
+  const rarePlusShare = Math.min(1 + level, 16); // percent of rolls
+  const rest = 100 - rarePlusShare;
   return {
-    common: Math.max(55 - 2.2 * level, 16),
-    uncommon: Math.max(27 - 0.35 * level, 10),
-    rare: 11 + 1.15 * level,
-    epic: 5.5 + 0.75 * level,
-    legendary: 1.5 + 0.28 * level,
-    mythical: 0.8 + 0.05 * level,
+    common: (rest * 55) / 82,
+    uncommon: (rest * 27) / 82,
+    rare: (rarePlusShare * 11) / 18.8,
+    epic: (rarePlusShare * 5.5) / 18.8,
+    legendary: (rarePlusShare * 1.5) / 18.8,
+    mythical: (rarePlusShare * 0.8) / 18.8,
   };
 }
 
@@ -104,20 +109,21 @@ export function nextRisk(current = RISK_START, rng = Math.random) {
   return Math.min(Math.max(0, current || 0) + step, RISK_MAX);
 }
 
-/** Base Value upgrade: +30% payout per level. */
+/** Base Value upgrade: +0.1 payout multiplier per level. */
 export function baseMultiplier(level = 0) {
-  return 1 + Math.max(0, level || 0) * 0.3;
+  return 1 + Math.max(0, level || 0) * 0.1;
 }
 
-/** Crit Chance upgrade: +10 percentage points per level, capped. */
+/** Crit Chance upgrade: +1 percentage point per level bought,
+ *  hard-capped at 80%. */
 export function critChance(level = 0) {
-  return Math.min(Math.max(0, level || 0) * 0.1, 0.8);
+  return Math.min(Math.max(0, level || 0) * 0.01, 0.8);
 }
 
 /** Loss Shield upgrade: each level cuts the money lost on poor
- *  (red) lockers by 8% (level 8 = 64% less lost). Wins unchanged. */
+ *  (red) lockers by 3% (level 6 = 18% less lost). Wins unchanged. */
 export function lossReduction(level = 0) {
-  return Math.min(Math.max(0, level || 0) * 0.08, 0.64);
+  return Math.min(Math.max(0, level || 0) * 0.03, 0.18);
 }
 
 export const UPGRADES = {
@@ -129,7 +135,7 @@ export const UPGRADES = {
     blurb: 'Multiplier on all drops',
     baseCost: 100,
     growth: 1.9,
-    maxLevel: null, // uncapped
+    maxLevel: 10,
   },
   rarity: {
     key: 'rarity',
@@ -139,7 +145,7 @@ export const UPGRADES = {
     blurb: 'Better odds of higher tiers',
     baseCost: 250,
     growth: 2.15,
-    maxLevel: 20,
+    maxLevel: 15,
   },
   shield: {
     key: 'shield',
@@ -149,7 +155,7 @@ export const UPGRADES = {
     blurb: 'Lose less on poor lockers',
     baseCost: 300,
     growth: 2.1,
-    maxLevel: 8,
+    maxLevel: 6,
   },
   crit: {
     key: 'crit',
@@ -159,7 +165,7 @@ export const UPGRADES = {
     blurb: 'Drops can pay out 5x',
     baseCost: 400,
     growth: 2.0,
-    maxLevel: 8,
+    maxLevel: 10,
   },
 };
 

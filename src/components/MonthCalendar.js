@@ -19,7 +19,9 @@ const CELL_H = 48;
 
 /**
  * Month grid used inside the event editor to pick which day(s) an event
- * belongs to. Tap dates to add/remove them (multi-date events), or
+ * belongs to. Tap dates to add/remove them (multi-date events);
+ * double-clicking a selected date while several are selected keeps
+ * only that date. Or
  * press and slide across dates to select the whole span in between -
  * the highlight stretches to cover the dragged range like a squash.
  * A slide that starts on a fresh date adds its span to whatever is
@@ -70,6 +72,7 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
   const dragSelRef = useRef(null); // { fixed, others, pendingFixed, base, runStart, runEnd }
   const pendingRef = useRef(null); // { x0, y0, lastX, lastY } awaiting measurement
   const suppressTapRef = useRef(false);
+  const lastTapRef = useRef(null); // { iso, time, wasSelected } for double-click-to-keep-only
   const suppressTimerRef = useRef(null);
   const [dragActive, setDragActive] = useState(false);
   const onChangeRef = useRef(onChange);
@@ -207,6 +210,7 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
           Math.abs(gesture.dx) >= Math.abs(gesture.dy) * 0.7,
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (_event, gesture) => {
+          lastTapRef.current = null;
           if (suppressTimerRef.current) {
             clearTimeout(suppressTimerRef.current);
             suppressTimerRef.current = null;
@@ -321,13 +325,30 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
 
   const toggleDate = (iso) => {
     if (suppressTapRef.current) return;
-    const next = new Set(selectedSet);
+    const now = Date.now();
+    const last = lastTapRef.current;
+    const wasSelected = valuesRef.current.includes(iso);
+    lastTapRef.current = { iso, time: now, wasSelected };
+    if (
+      last &&
+      last.iso === iso &&
+      now - last.time < 350 &&
+      last.wasSelected &&
+      valuesRef.current.length > 1
+    ) {
+      // Double-click a selected date while several are selected:
+      // remove all the others, keep only the clicked date.
+      lastTapRef.current = null;
+      onChangeRef.current([iso]);
+      return;
+    }
+    const next = new Set(valuesRef.current);
     if (next.has(iso)) {
       if (next.size > 1) next.delete(iso);
     } else {
       next.add(iso);
     }
-    onChange([...next].sort());
+    onChangeRef.current([...next].sort());
   };
 
   const clearDates = () => {
