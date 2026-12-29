@@ -123,8 +123,12 @@ final class AlarmKitModule: Module {
       }
 
       let alertContent = AlarmPresentation.Alert(
-        title: title,
-        stopButton: .stopButton,
+        title: LocalizedStringResource(stringLiteral: title),
+        stopButton: AlarmButton(
+          text: "Stop",
+          textColor: .white,
+          systemImageName: "stop.circle"
+        ),
         secondaryButton: nil,
         secondaryButtonBehavior: nil
       )
