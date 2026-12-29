@@ -105,6 +105,24 @@ export function softHex(hex, alpha = 0.16) {
   return `${hex}${a}`;
 }
 
+/**
+ * Shared metrics for the small anchored dropdown menus — the top-left
+ * hamburger menu and every popover of the same family (per-category
+ * Edit/Delete gear popovers, empty-box gear popover, Starting screen
+ * selector). Single source of truth so they all render at exactly
+ * the same size: 208 wide, radius 10, 36px rows, 20px icons, 15px
+ * medium text.
+ */
+export const MENU_POPOVER = {
+  width: 208,
+  borderRadius: 10,
+  rowMinHeight: 36,
+  rowBorderRadius: 8,
+  iconSize: 20,
+  textSize: 15,
+  textWeight: '500',
+};
+
 export const spacing = {
   xs: 4,
   sm: 8,

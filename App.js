@@ -26,7 +26,7 @@ import CrossPageDragGhost from './src/components/CrossPageDragGhost';
 import KeyboardDoneAccessory, {
   KEYBOARD_DONE_ACCESSORY_ID,
 } from './src/components/KeyboardDoneAccessory';
-import { DEFAULT_TODO_COLOR, palette, radius, shadow, spacing } from './src/theme';
+import { DEFAULT_TODO_COLOR, MENU_POPOVER, palette, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
   eventsOn,
@@ -2947,8 +2947,8 @@ function AppShell() {
         open={menuOpen}
         anchorRect={menuAnchor}
         onClose={closeMenu}
-        width={208}
-        borderRadius={10}
+        width={MENU_POPOVER.width}
+        borderRadius={MENU_POPOVER.borderRadius}
         contentStyle={styles.menuPopContent}
         solid
         arrowOffset={16}
@@ -2970,7 +2970,7 @@ function AppShell() {
             pressed && styles.menuRowPressed,
           ]}
         >
-          <Ionicons name="settings-outline" size={20} color={palette.text} />
+          <Ionicons name="settings-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
           <Text style={styles.menuRowText}>Settings</Text>
         </Pressable>
         <Pressable
@@ -2990,7 +2990,7 @@ function AppShell() {
             pressed && styles.menuRowPressed,
           ]}
         >
-          <Ionicons name="images-outline" size={20} color={palette.text} />
+          <Ionicons name="images-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
           <Text style={styles.menuRowText}>Restore Data</Text>
         </Pressable>
       </AnchoredPopover>
@@ -3283,10 +3283,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 36,
+    minHeight: MENU_POPOVER.rowMinHeight,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 8,
+    borderRadius: MENU_POPOVER.rowBorderRadius,
   },
   menuRowPressed: {
     backgroundColor: palette.glassStrong,
@@ -3295,8 +3295,8 @@ const styles = StyleSheet.create({
     opacity: 0.42,
   },
   menuRowText: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: MENU_POPOVER.textSize,
+    fontWeight: MENU_POPOVER.textWeight,
     color: palette.text,
   },
   searchOverlay: {

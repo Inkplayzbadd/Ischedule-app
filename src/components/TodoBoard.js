@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
+import { MENU_POPOVER, colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import TodoCard from './TodoCard';
 import AnchoredPopover from './AnchoredPopover';
@@ -331,8 +331,8 @@ export default function TodoBoard({
           open={emptyActionsOpen}
           anchorRect={emptyAnchor}
           onClose={() => setEmptyActionsOpen(false)}
-          width={208}
-          borderRadius={10}
+          width={MENU_POPOVER.width}
+          borderRadius={MENU_POPOVER.borderRadius}
           contentStyle={styles.popContent}
           solid
         >
@@ -345,7 +345,7 @@ export default function TodoBoard({
               pressed && styles.popRowPressed,
             ]}
           >
-            <Ionicons name="pencil-outline" size={20} color={palette.text} />
+            <Ionicons name="pencil-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
             <Text style={styles.actionText}>Edit</Text>
           </Pressable>
           <Pressable
@@ -357,7 +357,7 @@ export default function TodoBoard({
               pressed && styles.popRowPressed,
             ]}
           >
-            <Ionicons name="trash-outline" size={20} color={palette.danger} />
+            <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color={palette.danger} />
             <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
           </Pressable>
         </AnchoredPopover>
@@ -474,17 +474,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 36,
+    minHeight: MENU_POPOVER.rowMinHeight,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 8,
+    borderRadius: MENU_POPOVER.rowBorderRadius,
   },
   popRowPressed: {
     backgroundColor: palette.surface3,
   },
   actionText: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: MENU_POPOVER.textSize,
+    fontWeight: MENU_POPOVER.textWeight,
     color: palette.text,
   },
   actionTextDanger: {

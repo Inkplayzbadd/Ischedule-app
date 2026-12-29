@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { palette, radius, spacing } from '../theme';
+import { MENU_POPOVER, palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
@@ -305,8 +305,8 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           open={startingOpen}
           anchorRect={startingAnchor}
           onClose={() => setStartingOpen(false)}
-          width={208}
-          borderRadius={10}
+          width={MENU_POPOVER.width}
+          borderRadius={MENU_POPOVER.borderRadius}
           contentStyle={styles.popContent}
           solid
           arrowOffset={16}
@@ -333,7 +333,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
               >
                 <Ionicons
                   name={option.icon}
-                  size={20}
+                  size={MENU_POPOVER.iconSize}
                   color={palette.text}
                 />
                 <Text
@@ -349,7 +349,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
                   {selected ? (
                     <Ionicons
                       name="checkmark"
-                      size={20}
+                      size={MENU_POPOVER.iconSize}
                       color={palette.accentText}
                     />
                   ) : null}
@@ -443,17 +443,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
   },
   popOptionRow: {
-    minHeight: 36,
+    minHeight: MENU_POPOVER.rowMinHeight,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 8,
+    borderRadius: MENU_POPOVER.rowBorderRadius,
   },
   popOptionRowPressed: {
     backgroundColor: palette.glassStrong,
   },
   popOptionText: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: MENU_POPOVER.textSize,
+    fontWeight: MENU_POPOVER.textWeight,
   },
   checkSlot: {
     width: 20,

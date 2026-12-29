@@ -3,7 +3,7 @@ import { Animated, Easing, Modal, PanResponder, Pressable, ScrollView, StyleShee
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { EVENT_COLORS, colorFor, palette, radius, spacing } from '../theme';
+import { EVENT_COLORS, MENU_POPOVER, colorFor, palette, radius, spacing } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
 import AccentGlossFill from './AccentGlossFill';
@@ -850,8 +850,8 @@ export default function TodoCard({
         open={actionsOpen}
         anchorRect={gearAnchor}
         onClose={() => setActionsOpen(false)}
-        width={208}
-        borderRadius={10}
+        width={MENU_POPOVER.width}
+        borderRadius={MENU_POPOVER.borderRadius}
         contentStyle={styles.popContent}
         solid
       >
@@ -864,7 +864,7 @@ export default function TodoCard({
             pressed && styles.popRowPressed,
           ]}
         >
-          <Ionicons name="pencil-outline" size={20} color={palette.text} />
+          <Ionicons name="pencil-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
           <Text style={styles.actionText}>Edit</Text>
         </Pressable>
         <Pressable
@@ -876,7 +876,7 @@ export default function TodoCard({
             pressed && styles.popRowPressed,
           ]}
         >
-          <Ionicons name="trash-outline" size={20} color={palette.danger} />
+          <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color={palette.danger} />
           <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
         </Pressable>
       </AnchoredPopover>
@@ -1673,17 +1673,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 36,
+    minHeight: MENU_POPOVER.rowMinHeight,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: 8,
+    borderRadius: MENU_POPOVER.rowBorderRadius,
   },
   popRowPressed: {
     backgroundColor: palette.surface3,
   },
   actionText: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: MENU_POPOVER.textSize,
+    fontWeight: MENU_POPOVER.textWeight,
     color: palette.text,
   },
   actionTextDanger: {

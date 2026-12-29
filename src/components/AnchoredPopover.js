@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { palette, radius, shadow, spacing } from '../theme';
+import { MENU_POPOVER, palette, radius, shadow, spacing } from '../theme';
 import { animateExpand } from '../utils/motion';
 
 /**
@@ -33,8 +33,8 @@ export default function AnchoredPopover({
   open,
   anchorRect,
   onClose,
-  width = 208,
-  borderRadius = radius.md,
+  width = MENU_POPOVER.width,
+  borderRadius = MENU_POPOVER.borderRadius,
   contentStyle,
   solid = false,
   arrowOffset,
