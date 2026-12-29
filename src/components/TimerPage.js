@@ -408,6 +408,13 @@ export default function TimerPage() {
   const bottomPillPanResponder = useMemo(
     () =>
       PanResponder.create({
+        onStartShouldSetPanResponderCapture: () => {
+          setPageDragLocked(true);
+          return false;
+        },
+        onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+          Math.abs(gestureState.dx) > 6 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onMoveShouldSetPanResponder: (_event, gestureState) =>
           Math.abs(gestureState.dx) > 6 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
@@ -627,7 +634,7 @@ export default function TimerPage() {
               accessibilityState={{ selected }}
               style={styles.tabOption}
             >
-              <Ionicons name={option.icon} size={24} color={selected ? palette.accentDeep : palette.textDim} />
+              <Ionicons name={option.icon} size={24} color={selected ? palette.accentText : palette.textDim} />
               <Text style={[styles.tabLabel, selected ? styles.tabLabelSelected : null]} numberOfLines={1}>
                 {option.label}
               </Text>
@@ -832,7 +839,7 @@ function createStyles(palette) {
   // Floating bottom pill pinned to the bottom of the screen
   // (solid, like the Schedule/Tasks toggle - never transparent)
   // with a sliding selected segment in its original colour;
-  // the selected icon + label are dark blue.
+  // the selected icon + label use the brighter accent colour.
   tabBar: {
     position: 'absolute',
     left: 16,
@@ -869,7 +876,7 @@ function createStyles(palette) {
     marginTop: 2,
   },
   tabLabelSelected: {
-    color: palette.accentDeep,
+    color: palette.accentText,
   },
   });
 }
