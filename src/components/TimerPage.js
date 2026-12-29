@@ -17,6 +17,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
+import AccentGlossFill from './AccentGlossFill';
 
 /**
  * The Timer page (third top-level pill, beside Schedule/Tasks),
@@ -1227,7 +1228,10 @@ export default function TimerPage() {
         accessibilityLabel="Add"
         style={[styles.addTimerButton, { bottom: insets.bottom + 88 }]}
       >
-        <Ionicons name="add" size={24} color={palette.text} />
+        <View style={styles.addTimerButtonInner}>
+          <AccentGlossFill />
+          <Ionicons name="add" size={24} color="#FFFFFF" />
+        </View>
       </Pressable>
 
       <View
@@ -1470,12 +1474,20 @@ function createStyles(palette) {
     position: 'absolute',
     right: 16,
     bottom: 88,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: palette.surface2,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.separator,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addTimerButtonInner: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
