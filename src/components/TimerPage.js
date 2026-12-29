@@ -398,15 +398,19 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   const panResponder = useMemo(
     () =>
       PanResponder.create({
+        onStartShouldSetPanResponderCapture: () => true,
+        onStartShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
         onMoveShouldSetPanResponder: (_event, gestureState) =>
           Math.abs(gestureState.dy) > 5 && Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
         onPanResponderGrant: (event, gestureState) => {
           busyRef.current = false;
           offset.stopAnimation();
+          const startY = event?.nativeEvent?.pageY ?? gestureState.moveY;
           dragRef.current = {
-            startY: gestureState.moveY,
+            startY,
             startOffset: offsetValueRef.current,
-            lastY: gestureState.moveY,
+            lastY: startY,
             lastT: Date.now(),
             velocity: 0,
             moved: 0,
@@ -414,16 +418,20 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
             grantY: event?.nativeEvent?.locationY ?? null,
           };
         },
-        onPanResponderMove: (_event, gestureState) => {
+        onPanResponderMove: (event, gestureState) => {
           const d = dragRef.current;
           const now = Date.now();
-          const dyTotal = gestureState.moveY - d.startY;
+          // Content follows the finger 1:1: drag up (dy < 0) moves
+          // the numbers up and the value increases; drag down does
+          // the reverse.
+          const dyTotal = gestureState.dy;
           d.moved = Math.max(d.moved, Math.abs(dyTotal));
+          const currentY = event?.nativeEvent?.pageY ?? gestureState.moveY;
           const dt = (now - d.lastT) / 1000;
-          if (dt > 0.016) {
-            const instVel = -((gestureState.moveY - d.lastY) / dt) / WHEEL_ITEM_H;
+          if (dt > 0.016 && currentY != null && d.lastY != null) {
+            const instVel = -((currentY - d.lastY) / dt) / WHEEL_ITEM_H;
             d.velocity = d.velocity * 0.7 + instVel * 0.3;
-            d.lastY = gestureState.moveY;
+            d.lastY = currentY;
             d.lastT = now;
           }
           offset.setValue(d.startOffset - dyTotal / WHEEL_ITEM_H);
@@ -435,7 +443,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           if (d.moved < 8 && d.grantY != null) {
             target = Math.round(current + (d.grantY - WHEEL_H / 2) / WHEEL_ITEM_H);
           } else {
-            target = Math.round(current + d.velocity * 0.16);
+            target = Math.round(current + Math.max(-40, Math.min(40, d.velocity * 0.22)));
           }
           d.active = false;
           busyRef.current = true;
@@ -545,7 +553,7 @@ export default function TimerPage() {
   const swLastLapRef = useRef(0);
 
   // Timers tab: wheel selection, label/sound, recents, active timer.
-  const [timerHms, setTimerHms] = useState({ h: 0, m: 36, s: 0 });
+  const [timerHms, setTimerHms] = useState({ h: 0, m: 0, s: 0 });
   const [timerLabel, setTimerLabel] = useState('Timer');
   const [timerSoundIdx, setTimerSoundIdx] = useState(0);
   const [recents, setRecents] = useState([]);
