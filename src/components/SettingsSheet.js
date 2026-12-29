@@ -4,6 +4,7 @@ import {
   Easing,
   PanResponder,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -21,6 +22,226 @@ const OPTIONS = [
   { key: 'todos', label: 'Tasks', icon: 'list-outline' },
 ];
 
+const COLUMN_OPTIONS = [
+  { key: 'one', label: 'One column', icon: 'square-outline' },
+  { key: 'two', label: 'Two columns', icon: 'grid-outline' },
+  { key: 'three', label: 'Three columns', icon: 'grid-outline' },
+];
+
+const TEXT_SIZE_OPTIONS = [
+  { key: 'small', label: 'Small', icon: 'text-outline' },
+  { key: 'default', label: 'Default', icon: 'text-outline' },
+  { key: 'large', label: 'Large', icon: 'text-outline' },
+  { key: 'xlarge', label: 'Extra large', icon: 'text-outline' },
+];
+
+/** iOS-style green switch (visual only - the row around it owns
+ *  the press, so a tap anywhere on the row toggles it). */
+function SettingsSwitch({ value }) {
+  const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: value ? 1 : 0,
+      duration: 150,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [value, anim]);
+  return (
+    <Animated.View
+      style={[
+        styles.switchTrack,
+        {
+          backgroundColor: anim.interpolate({
+            inputRange: [0, 1],
+            outputRange: ['rgba(120, 120, 128, 0.32)', '#34C759'],
+          }),
+        },
+      ]}
+    >
+      <Animated.View
+        style={[
+          styles.switchKnob,
+          {
+            transform: [
+              {
+                translateX: anim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [2, 22],
+                }),
+              },
+            ],
+          },
+        ]}
+      />
+    </Animated.View>
+  );
+}
+
+/** One switch row in the settings card: icon, label, switch. */
+function SettingRow({ icon, label, checked, onPress, children }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: Boolean(checked) }}
+      style={({ pressed }) => [
+        styles.settingRow,
+        pressed && styles.settingRowPressed,
+      ]}
+    >
+      <Ionicons
+        name={icon}
+        size={23}
+        color={palette.text}
+        style={styles.settingRowIcon}
+      />
+      <Text style={styles.settingRowLabel} numberOfLines={1}>
+        {label}
+      </Text>
+      {children}
+    </Pressable>
+  );
+}
+
+/** One value-selector row: icon, label, current value + chevron,
+ *  opening the shared anchored popover (same metrics as the
+ *  Starting screen selector). Opens on the press from the
+ *  layout-cached trigger rect, then refines it. */
+function SelectorRow({ icon, label, options, value, onSelect }) {
+  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState(null);
+  const triggerRef = useRef(null);
+  const anchorRef = useRef(null);
+  const chevronAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    animateExpand(chevronAnim, open ? 1 : 0).start();
+  }, [open, chevronAnim]);
+
+  const toggle = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    if (anchorRef.current) setAnchor(anchorRef.current);
+    setOpen(true);
+    triggerRef.current?.measureInWindow?.((px, py, w, h) => {
+      if (w > 0 && h > 0) {
+        const rect = { x: px, y: py, width: w, height: h };
+        anchorRef.current = rect;
+        setAnchor(rect);
+      }
+    });
+  };
+  const rowPress = useInstantPress(toggle);
+  const current = options.find((o) => o.key === value) || options[0];
+
+  return (
+    <>
+      <Pressable
+        ref={triggerRef}
+        {...rowPress}
+        onLayout={() => {
+          triggerRef.current?.measureInWindow?.((px, py, w, h) => {
+            if (w > 0 && h > 0) {
+              anchorRef.current = { x: px, y: py, width: w, height: h };
+            }
+          });
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${current.label}`}
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => [
+          styles.settingRow,
+          pressed && styles.settingRowPressed,
+        ]}
+      >
+        <Ionicons
+          name={icon}
+          size={23}
+          color={palette.text}
+          style={styles.settingRowIcon}
+        />
+        <Text style={styles.settingRowLabel} numberOfLines={1}>
+          {label}
+        </Text>
+        <Text style={styles.selectorValue} numberOfLines={1}>
+          {current.label}
+        </Text>
+        <Animated.View
+          style={{
+            transform: [
+              {
+                rotate: chevronAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: ['0deg', '180deg'],
+                }),
+              },
+            ],
+          }}
+        >
+          <Ionicons name="chevron-down" size={17} color={palette.textFaint} />
+        </Animated.View>
+      </Pressable>
+      <AnchoredPopover
+        open={open}
+        anchorRect={anchor}
+        onClose={() => setOpen(false)}
+        width={MENU_POPOVER.width}
+        borderRadius={MENU_POPOVER.borderRadius}
+        contentStyle={styles.popContent}
+        solid
+      >
+        {options.map((option) => {
+          const selected = option.key === value;
+          return (
+            <Pressable
+              key={option.key}
+              onPress={() => {
+                onSelect(option.key);
+                setOpen(false);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`${label}: ${option.label}`}
+              accessibilityState={{ selected }}
+              style={({ pressed }) => [
+                styles.optionRow,
+                styles.popOptionRow,
+                pressed && styles.popOptionRowPressed,
+              ]}
+            >
+              <Ionicons
+                name={option.icon}
+                size={MENU_POPOVER.iconSize}
+                color={palette.text}
+              />
+              <Text
+                style={[
+                  styles.optionText,
+                  styles.optionTextSelected,
+                  styles.popOptionText,
+                ]}
+              >
+                {option.label}
+              </Text>
+              <View style={styles.checkSlot}>
+                {selected ? (
+                  <Ionicons
+                    name="checkmark"
+                    size={MENU_POPOVER.iconSize}
+                    color={palette.accentText}
+                  />
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </AnchoredPopover>
+    </>
+  );
+}
+
 
 
 /**
@@ -34,8 +255,14 @@ const OPTIONS = [
  * a different option only stages it - a dark-blue "Apply changes"
  * label appears beside the selector, and pressing it commits the
  * choice (persisted + layout swapped immediately) and closes.
+ *
+ * Above it sits the behaviour card (checked items below, add items
+ * to the top, board columns, text size, delete confirmations, Dark
+ * Mode): switches and selectors there commit immediately via
+ * `onToggleSetting(key, value)` so the board behind the sheet
+ * updates live, and App persists every change.
  */
-export default function SettingsSheet({ visible, origin, startView, onSelect, onClose }) {
+export default function SettingsSheet({ visible, origin, startView, settings = {}, onToggleSetting = () => {}, onSelect, onClose }) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const progress = useRef(new Animated.Value(0)).current;
@@ -179,6 +406,10 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
     height: 0,
   };
   const currentOption = OPTIONS.find((o) => o.key === pendingView) || OPTIONS[0];
+  const showCheckedBelow = settings.showCheckedBelow !== false;
+  const addItemsToTop = settings.addItemsToTop !== false;
+  const confirmDelete = settings.confirmDelete !== false;
+  const darkMode = settings.darkMode !== false;
   const morph = (from, to) =>
     progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
 
@@ -235,6 +466,65 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           >
             <Ionicons name="close" size={25} color={palette.textDim} />
           </Pressable>
+        </View>
+
+        <ScrollView
+          style={styles.body}
+          contentContainerStyle={styles.bodyContent}
+          showsVerticalScrollIndicator
+        >
+        <View style={styles.settingsCard}>
+          <SettingRow
+            icon="checkmark-circle-outline"
+            label="Show checked items below"
+            checked={showCheckedBelow}
+            onPress={() => onToggleSetting('showCheckedBelow', !showCheckedBelow)}
+          >
+            <SettingsSwitch value={showCheckedBelow} />
+          </SettingRow>
+          <View style={styles.rowSeparator} />
+          <SettingRow
+            icon="add-circle-outline"
+            label="Add items to the top"
+            checked={addItemsToTop}
+            onPress={() => onToggleSetting('addItemsToTop', !addItemsToTop)}
+          >
+            <SettingsSwitch value={addItemsToTop} />
+          </SettingRow>
+          <View style={styles.rowSeparator} />
+          <SelectorRow
+            icon="grid-outline"
+            label="Number of columns"
+            options={COLUMN_OPTIONS}
+            value={settings.columns || 'two'}
+            onSelect={(key) => onToggleSetting('columns', key)}
+          />
+          <View style={styles.rowSeparator} />
+          <SelectorRow
+            icon="text-outline"
+            label="Text size"
+            options={TEXT_SIZE_OPTIONS}
+            value={settings.textSize || 'default'}
+            onSelect={(key) => onToggleSetting('textSize', key)}
+          />
+          <View style={styles.rowSeparator} />
+          <SettingRow
+            icon="trash-outline"
+            label="Show confirmation message when deleting"
+            checked={confirmDelete}
+            onPress={() => onToggleSetting('confirmDelete', !confirmDelete)}
+          >
+            <SettingsSwitch value={confirmDelete} />
+          </SettingRow>
+          <View style={styles.rowSeparator} />
+          <SettingRow
+            icon="moon-outline"
+            label="Dark Mode"
+            checked={darkMode}
+            onPress={() => onToggleSetting('darkMode', !darkMode)}
+          >
+            <SettingsSwitch value={darkMode} />
+          </SettingRow>
         </View>
 
         <Text style={styles.label}>Starting screen</Text>
@@ -301,6 +591,7 @@ export default function SettingsSheet({ visible, origin, startView, onSelect, on
           </Pressable>
         ) : null}
         </View>
+        </ScrollView>
         <AnchoredPopover
           open={startingOpen}
           anchorRect={startingAnchor}
@@ -468,5 +759,64 @@ const styles = StyleSheet.create({
   },
   optionTextSelected: {
     color: palette.text,
+  },
+  body: {
+    flex: 1,
+  },
+  bodyContent: {
+    paddingBottom: spacing.xl,
+  },
+  settingsCard: {
+    borderRadius: radius.lg,
+    backgroundColor: palette.surface2,
+    overflow: 'hidden',
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 54,
+    paddingHorizontal: spacing.md,
+  },
+  settingRowPressed: {
+    opacity: 0.65,
+  },
+  settingRowIcon: {
+    width: 24,
+    textAlign: 'center',
+  },
+  settingRowLabel: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '500',
+    color: palette.text,
+  },
+  selectorValue: {
+    fontSize: 15,
+    color: palette.textFaint,
+  },
+  rowSeparator: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    marginLeft: 50,
+  },
+  switchTrack: {
+    width: 51,
+    height: 31,
+    borderRadius: 15.5,
+  },
+  switchKnob: {
+    position: 'absolute',
+    left: 0,
+    top: 2,
+    width: 27,
+    height: 27,
+    borderRadius: 13.5,
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000000',
+    shadowOpacity: 0.18,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
   },
 });

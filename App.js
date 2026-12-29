@@ -26,7 +26,7 @@ import CrossPageDragGhost from './src/components/CrossPageDragGhost';
 import KeyboardDoneAccessory, {
   KEYBOARD_DONE_ACCESSORY_ID,
 } from './src/components/KeyboardDoneAccessory';
-import { DEFAULT_TODO_COLOR, MENU_POPOVER, palette, radius, shadow, spacing } from './src/theme';
+import { DEFAULT_TODO_COLOR, MENU_POPOVER, TEXT_SCALES, palette, paletteLight, radius, shadow, spacing } from './src/theme';
 import {
   addDays,
   eventsOn,
@@ -55,7 +55,7 @@ import {
   subscribeTodoDragSession,
 } from './src/utils/todoDragSession';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
-import { readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
+import { DEFAULT_APP_SETTINGS, readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked } from './src/utils/pageDragLock';
 import useInstantPress from './src/utils/useInstantPress';
 import {
@@ -74,6 +74,7 @@ import TodoEditor from './src/components/TodoEditor';
 import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
+import ConfirmDialog from './src/components/ConfirmDialog';
 import AnchoredPopover from './src/components/AnchoredPopover';
 import RestoreSourcePopover from './src/components/RestoreSourcePopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
@@ -168,6 +169,31 @@ function AppShell() {
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
   const [startView, setStartView] = useState('schedule');
+  // Main Settings behaviour (checked-below ordering, add-to-top,
+  // board columns, text size, delete confirmations, Dark Mode).
+  // Loaded with startView at startup; the ref mirrors it for
+  // callbacks that must read the latest value when they fire.
+  const [appSettings, setAppSettings] = useState(DEFAULT_APP_SETTINGS);
+  const appSettingsRef = useRef(DEFAULT_APP_SETTINGS);
+  // Pending delete confirmation (null = no dialog showing).
+  const [confirmState, setConfirmState] = useState(null);
+  // Delete gate for the "Show confirmation message when deleting"
+  // setting: resolves true at once when the setting is off,
+  // otherwise waits for the ConfirmDialog answer.
+  const confirmDelete = useCallback((request) => {
+    if (appSettingsRef.current.confirmDelete === false) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      setConfirmState({ ...request, resolve });
+    });
+  }, []);
+  const settleConfirm = useCallback((answer) => {
+    setConfirmState((prev) => {
+      if (prev) prev.resolve(answer);
+      return null;
+    });
+  }, []);
   // Page order follows the starting-screen choice: Schedule-first
   // (default) puts Schedule on the left and Tasks on the right;
   // choosing Tasks in Main Settings swaps them. The ref mirrors it
@@ -508,6 +534,8 @@ function AppShell() {
       if (!cancelled) {
         const pref = saved.startView === 'todos' ? 'todos' : 'schedule';
         setStartView(pref);
+        appSettingsRef.current = saved;
+        setAppSettings(saved);
         if (pref === 'todos') {
           // Tasks-first layout: flip the order ref synchronously so
           // the resting offset computed below is already correct
@@ -1695,6 +1723,12 @@ function AppShell() {
 
   const handleDeleteEvent = useCallback(
     async (event) => {
+      const confirmed = await confirmDelete({
+        title: 'Delete event?',
+        message: event?.title || 'This event will be removed.',
+        confirmLabel: 'Delete',
+      });
+      if (!confirmed) return;
       try {
         await removeEventGroup(event);
         closeEventEditor();
@@ -1703,7 +1737,7 @@ function AppShell() {
         showToast(describeError(error));
       }
     },
-    [removeEventGroup, closeEventEditor, showToast],
+    [removeEventGroup, closeEventEditor, showToast, confirmDelete],
   );
 
   /* ---------------- todo actions ---------------- */
@@ -1746,6 +1780,31 @@ function AppShell() {
   // from the blank-state box's + (no category exists yet there),
   // so editingTodo stays null.
 
+  // "Add items to the top" placement: todos are kept sorted by
+  // creation time, so the manual per-category order is what puts a
+  // fresh item first - prepend its id there (the unchecked-first
+  // partition in groupTodos then keeps it at the very top).
+  const prependToTodoOrder = useCallback((categoryKeyValue, todoId) => {
+    const id = String(todoId);
+    setTodoOrder((prev) => ({
+      ...prev,
+      [categoryKeyValue]: [
+        id,
+        ...(prev[categoryKeyValue] || []).filter((savedId) => String(savedId) !== id),
+      ],
+    }));
+  }, []);
+  const addTodoWithPlacement = useCallback(
+    async (input) => {
+      const created = await addTodo(input);
+      if (created && appSettingsRef.current.addItemsToTop !== false) {
+        prependToTodoOrder(categoryKey(created.category), created.id);
+      }
+      return created;
+    },
+    [addTodo, prependToTodoOrder],
+  );
+
   const closeTodoEditor = useCallback(() => {
     setTodoEditorOpen(false);
     setEditingTodo(null);
@@ -1767,7 +1826,7 @@ function AppShell() {
           setEditingTodo(null);
           showToast('Assignment updated');
         } else {
-          await addTodo(payloadWithColor);
+          await addTodoWithPlacement(payloadWithColor);
           setTodoEditorOpen(false);
           setAssignmentAddedNonce((n) => n + 1);
         }
@@ -1777,7 +1836,7 @@ function AppShell() {
         showToast(describeTodoError(error));
       }
     },
-    [addTodo, editTodo, editingTodo, todoCategories, showToast],
+    [addTodoWithPlacement, editTodo, editingTodo, todoCategories, showToast],
   );
 
   // Restore Data save: the reviewed photo extraction becomes real
@@ -1874,13 +1933,19 @@ function AppShell() {
   );
 
   const handleDeleteEmptyCategory = useCallback(
-    (group) => {
+    async (group) => {
+      const confirmed = await confirmDelete({
+        title: 'Delete category?',
+        message: `"${group.category}" will be removed from Tasks.`,
+        confirmLabel: 'Delete',
+      });
+      if (!confirmed) return;
       setSavedCategories((prev) => prev.filter((item) => item.key !== group.key));
       setScopedDeleteKey(null);
       setDeleteMode(false);
       showToast('Category deleted');
     },
-    [showToast],
+    [confirmDelete, showToast],
   );
 
   // Rename a category from edit mode (pencil beside its name): every
@@ -1989,7 +2054,7 @@ function AppShell() {
       if (!title) return 'Give the assignment a name first.';
       if (!group?.category) return 'Category not found.';
       try {
-        await addTodo({
+        await addTodoWithPlacement({
           title,
           category: group.category,
           color: group.colorKey || DEFAULT_TODO_COLOR,
@@ -2002,7 +2067,7 @@ function AppShell() {
       setAssignmentAddedNonce((n) => n + 1);
       return true;
     },
-    [addTodo, showToast],
+    [addTodoWithPlacement, showToast],
   );
 
   /* ---------------- shared-in from other apps (iOS share extension) ---------------- */
@@ -2112,17 +2177,27 @@ function AppShell() {
     switchViewRef.current?.(pref);
   }, []);
 
+  // Behaviour settings from Main Settings (switches/selectors)
+  // commit immediately: state first (the sheet and board behind it
+  // re-render live), then persist.
+  const handleToggleSetting = useCallback((key, value) => {
+    const next = { ...appSettingsRef.current, [key]: value };
+    appSettingsRef.current = next;
+    setAppSettings(next);
+    writeAppSettings(next);
+  }, []);
+
   const handleQuickAddTodo = useCallback(
     async (payload) => {
       try {
-        await addTodo(payload);
+        await addTodoWithPlacement(payload);
         return true;
       } catch (error) {
         showToast(describeTodoError(error));
         return false;
       }
     },
-    [addTodo, showToast],
+    [addTodoWithPlacement, showToast],
   );
 
   const handleReorderTodos = useCallback((categoryKeyValue, orderedIds) => {
@@ -2200,6 +2275,12 @@ function AppShell() {
 
   const handleDeleteTodo = useCallback(
     async (todo) => {
+      const confirmed = await confirmDelete({
+        title: 'Delete assignment?',
+        message: todo?.title || 'This assignment will be removed.',
+        confirmLabel: 'Delete',
+      });
+      if (!confirmed) return;
       try {
         await removeTodo(todo.id);
         showToast('Assignment deleted');
@@ -2207,7 +2288,7 @@ function AppShell() {
         showToast(describeTodoError(error));
       }
     },
-    [removeTodo, showToast],
+    [removeTodo, showToast, confirmDelete],
   );
 
   const openCreateForActiveView = useCallback(() => {
@@ -2284,7 +2365,11 @@ function AppShell() {
   // Compiled assignments overview (share button): categories in board
   // order with only their open (unchecked) items.
   const overviewGroups = useMemo(() => {
-    const grouped = groupTodos(todos, todoOrder);
+    const grouped = groupTodos(
+      todos,
+      todoOrder,
+      appSettings.showCheckedBelow !== false,
+    );
     const byKey = new Map(grouped.map((group) => [group.key, group]));
     const ordered = [];
     for (const saved of savedCategories) {
@@ -2306,7 +2391,7 @@ function AppShell() {
         items: group.items.filter((todo) => !todo.completed),
       }))
       .filter((group) => group.items.length > 0);
-  }, [todos, todoOrder, savedCategories]);
+  }, [todos, todoOrder, savedCategories, appSettings.showCheckedBelow]);
 
   const shareBtnRef = useRef(null);
   const [shareOrigin, setShareOrigin] = useState(null);
@@ -2511,13 +2596,18 @@ function AppShell() {
     transform: [{ translateX: dragX }],
   };
 
+  // Dark Mode off swaps the page backdrop (and status bar icons)
+  // to the light palette; cards/sheets keep their own surfaces.
+  const lightTheme = appSettings.darkMode === false;
+  const rootBgStyle = lightTheme ? { backgroundColor: paletteLight.bg } : null;
+
   if (!startupViewLoaded) {
-    return <View style={styles.root} />;
+    return <View style={[styles.root, rootBgStyle]} />;
   }
 
   return (
-    <View style={styles.root}>
-      <StatusBar style="light" />
+    <View style={[styles.root, rootBgStyle]}>
+      <StatusBar style={lightTheme ? 'dark' : 'light'} />
 
       {/* ---------- top bar (fixed OUTSIDE the scroll content:
           it never moves up/down with either page) ---------- */}
@@ -2724,7 +2814,7 @@ function AppShell() {
           lets only the day-events list (Schedule) and the board
           (Tasks, when it overflows) scroll. */}
       <ScrollView
-        style={styles.scroll}
+        style={[styles.scroll, rootBgStyle]}
         contentContainerStyle={[
           styles.content,
           { width: contentWidth, alignSelf: 'center', flexGrow: 1 },
@@ -3004,6 +3094,9 @@ function AppShell() {
                 todos={filteredTodos}
                 deleteMode={deleteMode}
                 editMode={editMode}
+                showCheckedBelow={appSettings.showCheckedBelow !== false}
+                columns={appSettings.columns || 'two'}
+                textScale={TEXT_SCALES[appSettings.textSize] || 1}
                 searchQuery={searchQuery}
                 onToggle={handleToggleTodo}
                 onRenameTodo={handleRenameTodo}
@@ -3172,8 +3265,20 @@ function AppShell() {
         visible={settingsOpen}
         origin={settingsOrigin}
         startView={startView}
+        settings={appSettings}
+        onToggleSetting={handleToggleSetting}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <ConfirmDialog
+        visible={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel || 'Delete'}
+        light={appSettings.darkMode === false}
+        onConfirm={() => settleConfirm(true)}
+        onCancel={() => settleConfirm(false)}
       />
 
       <RestoreDataSheet

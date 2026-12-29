@@ -49,6 +49,64 @@ export const palette = {
 };
 
 /**
+ * Light-mode counterpart of `palette` (Main Settings "Dark Mode"
+ * off): same keys, iOS light values. The app's glassy surfaces keep
+ * working in light mode mainly through `surface`/`text` swaps.
+ */
+export const paletteLight = {
+  systemBackground: '#F2F2F7',
+  secondarySystemBackground: '#FFFFFF',
+  tertiarySystemBackground: '#F2F2F7',
+  quaternarySystemBackground: '#E5E5EA',
+  label: '#1C1C1E',
+  secondaryLabel: '#3A3A3C',
+  tertiaryLabel: '#6E6E73',
+  separator: 'rgba(60, 60, 67, 0.15)',
+
+  bg: '#F2F2F7',
+  bgElevated: '#FFFFFF',
+  surface: '#FFFFFF',
+  surface2: '#F2F2F7',
+  surface3: '#E5E5EA',
+  border: '#C6C6C8',
+  borderStrong: '#AEAEB2',
+  text: '#1C1C1E',
+  textDim: '#3A3A3C',
+  textFaint: '#8E8E93',
+
+  accent: '#2563EB',
+  accentDeep: '#1E40AF',
+  accentText: '#2563EB',
+  onAccent: '#FFFFFF',
+
+  glass: 'rgba(60, 60, 67, 0.10)',
+  glassStrong: 'rgba(60, 60, 67, 0.18)',
+  glassBorder: '#C6C6C8',
+  sheetGlass: '#F2F2F7',
+  sheetGlassSoft: '#FFFFFF',
+
+  material: 'rgba(242, 242, 247, 0.82)',
+  materialStrong: 'rgba(255, 255, 255, 0.88)',
+
+  danger: '#FF3B30',
+  dangerSoft: 'rgba(255, 59, 48, 0.14)',
+  success: '#34C759',
+  warning: '#FF9500',
+};
+
+/**
+ * Font-size multipliers for the Main Settings "Text size" choice.
+ * Applied to the Tasks board's category names and assignment titles
+ * (the app's main reading text).
+ */
+export const TEXT_SCALES = {
+  small: 0.88,
+  default: 1,
+  large: 1.16,
+  xlarge: 1.32,
+};
+
+/**
  * Glossy vertical gradient for the primary blue surfaces (selected-day
  * circle, Schedule toggle pill, blue + buttons): light top shading into
  * the accent and deep accent. Gloss comes from the gradient shading

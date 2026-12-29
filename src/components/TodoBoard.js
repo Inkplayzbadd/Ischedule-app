@@ -12,9 +12,11 @@ import useInstantPress from '../utils/useInstantPress';
  * Groups todos by category while preserving first-appearance order.
  * Inside each category, unchecked assignments come first and checked
  * ones are pushed to the bottom of the same group - checking an item
- * never moves it into a separate container.
+ * never moves it into a separate container. When `showCheckedBelow`
+ * is off (Main Settings), items keep their order with checked ones
+ * staying in place.
  */
-export function groupTodos(todos, todoOrder = null) {
+export function groupTodos(todos, todoOrder = null, showCheckedBelow = true) {
   const groups = new Map();
 
   for (const todo of todos) {
@@ -55,27 +57,34 @@ export function groupTodos(todos, todoOrder = null) {
     }
     return {
       ...group,
-      items: [
-        ...ordered.filter((todo) => !todo.completed),
-        ...ordered.filter((todo) => todo.completed),
-      ],
+      items: showCheckedBelow
+        ? [
+            ...ordered.filter((todo) => !todo.completed),
+            ...ordered.filter((todo) => todo.completed),
+          ]
+        : ordered,
     };
   });
 }
 
-/** Chunks groups into rows of two in creation order: a newly created
+/** Category boxes per grid row (Main Settings "Number of columns"). */
+export const TODO_COLUMNS_PER_ROW = { one: 1, two: 2, three: 3 };
+
+/** Chunks groups into rows of `perRow` in creation order: a newly created
  *  box always lands beside the previous one, or starts the next row when
  *  the current row is full. */
-function chunkRows(groups) {
+function chunkRows(groups, perRow = 2) {
+  const size = Math.max(1, perRow || 2);
   const rows = [];
-  for (let i = 0; i < groups.length; i += 2) {
-    rows.push(groups.slice(i, i + 2));
+  for (let i = 0; i < groups.length; i += size) {
+    rows.push(groups.slice(i, i + size));
   }
   return rows;
 }
 
-function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onRenameTodo, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAddTodoToCategory, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
-  const rows = useMemo(() => chunkRows(groups), [groups]);
+function GroupGrid({ groups, columns = 'two', textScale = 1, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onRenameTodo, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAddTodoToCategory, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
+  const perRow = TODO_COLUMNS_PER_ROW[columns] || 2;
+  const rows = useMemo(() => chunkRows(groups, perRow), [groups, perRow]);
 
   return (
     <View style={[styles.grid, !noTopMargin && styles.gridTopMargin]}>
@@ -104,10 +113,13 @@ function GroupGrid({ groups, deleteMode, editMode, editCategoryKey, deleteCatego
                 onMoveTodoToCategory={onMoveTodoToCategory}
                 highlightedTodoId={highlightedTodoId}
                 highlighted={group.key === highlightedCategoryKey}
+                textScale={textScale}
               />
             </View>
           ))}
-          {row.length === 1 ? <View style={styles.gridCell} /> : null}
+          {Array.from({ length: Math.max(0, perRow - row.length) }).map((_, fillerIndex) => (
+            <View key={`filler-${fillerIndex}`} style={styles.gridCell} />
+          ))}
         </View>
       ))}
     </View>
@@ -144,6 +156,9 @@ export default function TodoBoard({
   onAddTodoToCategory,
   highlightedTodoId = null,
   highlightedCategoryKey = null,
+  showCheckedBelow = true,
+  columns = 'two',
+  textScale = 1,
 }) {
   // Edit/delete mode bars render above the board (in App); when one
   // is showing, the board sits right under it with no extra top gap.
@@ -152,8 +167,8 @@ export default function TodoBoard({
   );
 
   const allGroups = useMemo(
-    () => groupTodos(todos, todoOrder),
-    [todos, todoOrder],
+    () => groupTodos(todos, todoOrder, showCheckedBelow),
+    [todos, todoOrder, showCheckedBelow],
   );
 
   // Empty-box settings (gear beside the + on top): anchored Edit/Delete
@@ -255,7 +270,13 @@ export default function TodoBoard({
                 { backgroundColor: colorFor(DEFAULT_TODO_COLOR).hex },
               ]}
             />
-            <Text style={styles.emptyCategory} numberOfLines={1}>
+            <Text
+              style={[
+                styles.emptyCategory,
+                { fontSize: Math.round(16 * textScale) },
+              ]}
+              numberOfLines={1}
+            >
               Assignments
             </Text>
           </View>
@@ -372,6 +393,8 @@ export default function TodoBoard({
   return (
     <GroupGrid
       groups={groupsWithEmpty}
+      columns={columns}
+      textScale={textScale}
       deleteMode={deleteMode}
       editMode={editMode}
       onToggle={onToggle}

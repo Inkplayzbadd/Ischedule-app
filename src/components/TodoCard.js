@@ -52,6 +52,7 @@ export default function TodoCard({
   onMoveTodoToCategory,
   highlightedTodoId = null,
   highlighted = false,
+  textScale = 1,
 }) {
   const color = colorFor(group.colorKey);
 
@@ -750,7 +751,13 @@ export default function TodoCard({
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={[styles.dot, { backgroundColor: color.hex }]} />
-          <Text style={styles.category} numberOfLines={1}>
+          <Text
+            style={[
+              styles.category,
+              { fontSize: Math.round(16 * textScale) },
+            ]}
+            numberOfLines={1}
+          >
             {group.category}
           </Text>
           {editMode ? (
@@ -904,6 +911,7 @@ export default function TodoCard({
             onDragMove={handleDragMove}
             onDragEnd={handleDragEnd}
             highlighted={String(todo.id) === String(highlightedTodoId)}
+            textScale={textScale}
           />
         ))}
       </View>
@@ -1342,6 +1350,7 @@ function TodoRow({
   onDragMove,
   onDragEnd,
   highlighted = false,
+  textScale = 1,
 }) {
   const completed = Boolean(todo.completed);
 
@@ -1523,6 +1532,10 @@ function TodoRow({
         styles.title,
         completed && styles.titleCompleted,
         todo._pending && styles.titlePending,
+        {
+          fontSize: Math.round(19 * textScale),
+          lineHeight: Math.round(25 * textScale),
+        },
       ]}
     >
       {todo.title}
