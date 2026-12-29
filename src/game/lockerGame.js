@@ -96,8 +96,8 @@ export const UPGRADES = {
   rarity: {
     key: 'rarity',
     label: 'Rarity Shift',
-    icon: 'sparkles-outline',
-    tint: '#B26BF5',
+    icon: 'diamond-outline',
+    tint: '#A87FE0',
     blurb: 'Better odds of higher tiers',
     baseCost: 250,
     growth: 2.15,
@@ -107,7 +107,7 @@ export const UPGRADES = {
     key: 'multi',
     label: 'Multi-Open',
     icon: 'copy-outline',
-    tint: '#2D7CCC',
+    tint: '#5E9CC4',
     blurb: 'Open extra lockers per tap',
     baseCost: 1500,
     growth: 3.4,
@@ -117,7 +117,7 @@ export const UPGRADES = {
     key: 'crit',
     label: 'Crit Chance',
     icon: 'flash-outline',
-    tint: '#FF6B4A',
+    tint: '#E07A5F',
     blurb: 'Drops can pay out 5x',
     baseCost: 400,
     growth: 2.0,
@@ -146,22 +146,22 @@ export function upgradeEffectText(key, level = 0) {
   switch (key) {
     case 'base':
       return {
-        current: `x${baseMultiplier(currentLevel).toFixed(1)} value`,
+        current: `x${baseMultiplier(currentLevel).toFixed(1)}`,
         next: `x${baseMultiplier(currentLevel + 1).toFixed(1)}`,
       };
     case 'rarity':
       return {
-        current: `${Math.round(rarePlusChance(currentLevel) * 100)}% Rare+`,
+        current: `${Math.round(rarePlusChance(currentLevel) * 100)}%`,
         next: `${Math.round(rarePlusChance(currentLevel + 1) * 100)}%`,
       };
     case 'multi':
       return {
-        current: `Open ${multiOpenCount(currentLevel)} at once`,
-        next: `Open ${multiOpenCount(currentLevel + 1)}`,
+        current: `${multiOpenCount(currentLevel)}`,
+        next: `${multiOpenCount(currentLevel + 1)}`,
       };
     case 'crit':
       return {
-        current: `${Math.round(critChance(currentLevel) * 100)}% crit (5x)`,
+        current: `${Math.round(critChance(currentLevel) * 100)}%`,
         next: `${Math.round(critChance(currentLevel + 1) * 100)}%`,
       };
     default:

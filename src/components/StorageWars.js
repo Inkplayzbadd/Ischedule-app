@@ -32,7 +32,6 @@ import {
   UPGRADE_ORDER,
   UPGRADES,
   baseMultiplier,
-  critChance,
   formatMoney,
   generateLockers,
   isRarePlus,
@@ -494,45 +493,87 @@ function AnimatedMoney({ value, style }) {
 
 /* ---------------- upgrade rows ---------------- */
 
-function UpgradeRow({ meta, level, money, onBuy }) {
+function UpgradeRow({ meta, level, money, onBuy, style }) {
   const maxed = isUpgradeMaxed(meta.key, level);
   const cost = upgradeCost(meta.key, level);
   const affordable = !maxed && money >= cost;
   const effect = upgradeEffectText(meta.key, level);
-  const showPips = meta.maxLevel !== null && meta.maxLevel <= 8;
+  // Segmented progression: one segment per level (uncapped Base
+  // Value shows a 10-segment track that stays full once passed).
+  const segmentTotal = meta.maxLevel !== null ? meta.maxLevel : 10;
+  const segmentsFilled = Math.min(level, segmentTotal);
+
+  // Purchase confirmation: when the level goes up, the panel pops
+  // and the buy button briefly swaps its arrow for a check.
+  const popAnim = useRef(new Animated.Value(1)).current;
+  const prevLevelRef = useRef(level);
+  const [justBought, setJustBought] = useState(false);
+  useEffect(() => {
+    const prev = prevLevelRef.current;
+    prevLevelRef.current = level;
+    if (level <= prev) return undefined;
+    setJustBought(true);
+    popAnim.setValue(0.95);
+    Animated.spring(popAnim, {
+      toValue: 1,
+      stiffness: 320,
+      damping: 17,
+      mass: 0.7,
+      useNativeDriver: true,
+    }).start();
+    const timer = setTimeout(() => setJustBought(false), 750);
+    return () => clearTimeout(timer);
+  }, [level, popAnim]);
+
+  const buttonIconColor = affordable && !maxed ? '#1A1206' : '#9BA1A9';
 
   return (
-    <View style={styles.upgradeRow}>
-      <View style={styles.upgradeIcon}>
-        <Ionicons name={meta.icon} size={20} color={meta.tint} />
+    <Animated.View
+      style={[styles.upgradePanel, style, { transform: [{ scale: popAnim }] }]}
+    >
+      <View style={[styles.panelAccent, { backgroundColor: meta.tint }]} />
+      <View style={styles.panelHead}>
+        <View style={styles.upgradeIcon}>
+          <Ionicons name={meta.icon} size={19} color={meta.tint} />
+        </View>
+        <View style={styles.panelHeadTexts}>
+          <Text style={styles.upgradeName} numberOfLines={1}>
+            {meta.label}
+          </Text>
+          <Text style={styles.upgradeLevel} numberOfLines={1}>
+            Level {level}
+            {!maxed ? (
+              <Text style={{ color: meta.tint }}> → {level + 1}</Text>
+            ) : null}
+          </Text>
+        </View>
       </View>
-      <View style={styles.upgradeTexts}>
-        <Text style={styles.upgradeName} numberOfLines={1}>
-          {meta.label}
-        </Text>
-        <Text style={styles.upgradeEffect} numberOfLines={1}>
+      <View style={styles.statLine}>
+        <Text style={styles.statCurrent} numberOfLines={1}>
           {effect.current}
-          {!maxed ? (
-            <Text style={styles.upgradeEffectNext}> → {effect.next}</Text>
-          ) : null}
         </Text>
-        {showPips ? (
-          <View style={styles.pips}>
-            {Array.from({ length: meta.maxLevel }).map((_, i) => (
-              <View
-                key={i}
-                style={[
-                  styles.pip,
-                  i < level
-                    ? { backgroundColor: meta.tint }
-                    : styles.pipEmpty,
-                ]}
-              />
-            ))}
-          </View>
-        ) : (
-          <Text style={styles.upgradeLevel}>Level {level}</Text>
-        )}
+        {!maxed ? (
+          <>
+            <Ionicons name="arrow-forward" size={13} color="#7A8089" />
+            <Text
+              style={[styles.statNext, { color: meta.tint }]}
+              numberOfLines={1}
+            >
+              {effect.next}
+            </Text>
+          </>
+        ) : null}
+      </View>
+      <View style={styles.segments}>
+        {Array.from({ length: segmentTotal }).map((_, i) => (
+          <View
+            key={i}
+            style={[
+              styles.segment,
+              i < segmentsFilled && { backgroundColor: meta.tint },
+            ]}
+          />
+        ))}
       </View>
       <Pressable
         disabled={maxed || !affordable}
@@ -549,14 +590,18 @@ function UpgradeRow({ meta, level, money, onBuy }) {
       >
         {affordable && !maxed ? (
           <LinearGradient
-            colors={['#FFD34D', '#F2A93B']}
+            colors={['#F5B83D', '#E09A1F']}
             style={StyleSheet.absoluteFill}
           />
         ) : null}
-        {maxed ? (
-          <Ionicons name="checkmark" size={15} color={palette.textFaint} />
+        {maxed || justBought ? (
+          <Ionicons
+            name="checkmark"
+            size={16}
+            color={maxed ? '#767C86' : buttonIconColor}
+          />
         ) : (
-          <View style={[styles.coinDot, affordable && styles.coinDotLit]} />
+          <Ionicons name="arrow-up-outline" size={15} color={buttonIconColor} />
         )}
         <Text
           style={[
@@ -567,7 +612,7 @@ function UpgradeRow({ meta, level, money, onBuy }) {
           {maxed ? 'MAX' : formatMoney(cost)}
         </Text>
       </Pressable>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -626,6 +671,9 @@ export default function StorageWars({ visible, onClose }) {
   /* compact locker sizing from the actual screen width */
   const cellWidth = Math.floor((windowWidth - 24 - 8) / 2);
   const cellHeight = Math.round(cellWidth * 1.12);
+  // Upgrade shop: two compact panels per row on wider screens,
+  // one stacked panel per row on narrow phones.
+  const shopColumns = windowWidth >= 380 ? 2 : 1;
 
   /* load saved game once, the first time the screen opens */
   useEffect(() => {
@@ -1162,12 +1210,6 @@ export default function StorageWars({ visible, onClose }) {
                     <AnimatedMoney value={money} style={styles.sheetMoneyText} />
                   </View>
                 </View>
-                <Text style={styles.sheetHint}>
-                  Spending:{' '}
-                  {`base x${baseMultiplier(upgrades.base).toFixed(1)} · crit ${Math.round(
-                    critChance(upgrades.crit) * 100,
-                  )}% x5 · open ${multiOpenCount(upgrades.multi)} at once`}
-                </Text>
               </View>
               <ScrollView
                 style={styles.sheetScroll}
@@ -1176,15 +1218,20 @@ export default function StorageWars({ visible, onClose }) {
                   paddingBottom: insets.bottom + spacing.md,
                 }}
               >
-                {UPGRADE_ORDER.map((key) => (
-                  <UpgradeRow
-                    key={key}
-                    meta={UPGRADES[key]}
-                    level={upgrades[key] || 0}
-                    money={money}
-                    onBuy={handleBuyUpgrade}
-                  />
-                ))}
+                <View style={styles.shopGrid}>
+                  {UPGRADE_ORDER.map((key) => (
+                    <UpgradeRow
+                      key={key}
+                      meta={UPGRADES[key]}
+                      level={upgrades[key] || 0}
+                      money={money}
+                      onBuy={handleBuyUpgrade}
+                      style={
+                        shopColumns === 2 ? styles.panelHalf : styles.panelFull
+                      }
+                    />
+                  ))}
+                </View>
               </ScrollView>
             </Animated.View>
           </View>
@@ -1683,92 +1730,122 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     color: '#FFC93C',
   },
-  sheetHint: {
-    fontSize: 11.5,
-    color: '#7A8089',
-    marginTop: 3,
-    marginBottom: spacing.xs,
+  shopGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  panelHalf: {
+    flexBasis: '47%',
+    flexGrow: 1,
+  },
+  panelFull: {
+    flexBasis: '100%',
   },
   sheetScroll: {
     flex: 1,
   },
-  upgradeRow: {
+  upgradePanel: {
+    backgroundColor: '#16181D',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 12,
+    overflow: 'hidden',
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 12,
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  panelAccent: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+  },
+  panelHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 13,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
+    gap: 9,
+    marginTop: 2,
   },
   upgradeIcon: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1D2026',
+    backgroundColor: '#1F2229',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
   },
-  upgradeTexts: {
+  panelHeadTexts: {
     flex: 1,
   },
   upgradeName: {
-    fontWeight: '600',
-    fontSize: 15,
-    letterSpacing: 0.4,
-    color: '#EDEFF2',
-  },
-  upgradeEffect: {
-    fontSize: 12.5,
-    color: '#9BA1A9',
-    marginTop: 1,
-  },
-  upgradeEffectNext: {
-    fontWeight: '600',
-    color: '#FFC93C',
+    fontWeight: '700',
+    fontSize: 14.5,
+    color: '#F2F4F7',
   },
   upgradeLevel: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
-    color: '#7A8089',
-    marginTop: 4,
+    color: '#8A9099',
+    marginTop: 1,
   },
-  pips: {
+  statLine: {
     flexDirection: 'row',
-    gap: 4,
-    marginTop: 6,
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
   },
-  pip: {
-    width: 13,
-    height: 4,
+  statCurrent: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#F2F4F7',
+  },
+  statNext: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  segments: {
+    flexDirection: 'row',
+    gap: 2,
+    marginTop: 8,
+  },
+  segment: {
+    flex: 1,
+    height: 6,
     borderRadius: 2,
-  },
-  pipEmpty: {
-    backgroundColor: '#26292F',
+    backgroundColor: '#262A31',
   },
   buyButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minWidth: 94,
-    minHeight: 42,
-    paddingHorizontal: 12,
-    borderRadius: 8,
+    height: 40,
+    marginTop: 12,
+    borderRadius: 9,
     overflow: 'hidden',
     backgroundColor: '#1E2127',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
   },
   buyButtonPressed: {
-    transform: [{ scale: 0.95 }],
+    transform: [{ scale: 0.97 }],
+    opacity: 0.94,
   },
   buyButtonText: {
     fontWeight: '600',
     fontSize: 14.5,
-    letterSpacing: 0.3,
-    color: '#6E747E',
+    color: '#767C86',
   },
   buyButtonTextAffordable: {
     fontWeight: '700',
@@ -1781,9 +1858,5 @@ const styles = StyleSheet.create({
     backgroundColor: '#3A3E45',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.14)',
-  },
-  coinDotLit: {
-    backgroundColor: 'rgba(138,90,0,0.35)',
-    borderColor: '#8A5A00',
   },
 });
