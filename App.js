@@ -3719,13 +3719,13 @@ function createStyles(palette) {
     marginBottom: spacing.md,
   },
   dayTitle: {
-    fontSize: 19,
+    fontSize: 26,
     fontWeight: '700',
     letterSpacing: -0.3,
     color: palette.text,
   },
   dayCount: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textDim,
     marginTop: 2,
   },
