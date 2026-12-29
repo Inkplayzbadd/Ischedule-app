@@ -135,7 +135,7 @@ export const UPGRADES = {
     blurb: 'Multiplier on all drops',
     baseCost: 100,
     growth: 1.9,
-    maxLevel: null, // uncapped
+    maxLevel: 10,
   },
   rarity: {
     key: 'rarity',
@@ -165,7 +165,7 @@ export const UPGRADES = {
     blurb: 'Drops can pay out 5x',
     baseCost: 400,
     growth: 2.0,
-    maxLevel: null, // uncapped: +1% per buy, formula caps at 80%
+    maxLevel: 10,
   },
 };
 

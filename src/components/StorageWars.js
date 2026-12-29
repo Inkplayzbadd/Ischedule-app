@@ -555,7 +555,7 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
           </Text>
         </View>
         <Text style={styles.upgradeCount} numberOfLines={1}>
-          {meta.maxLevel !== null ? `(${level}/${meta.maxLevel})` : `(${level})`}
+          {meta.maxLevel !== null ? `(${Math.min(level, meta.maxLevel)}/${meta.maxLevel})` : `(${level})`}
         </Text>
       </View>
       <View style={styles.statLine}>

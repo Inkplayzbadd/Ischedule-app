@@ -594,8 +594,13 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
       return;
     }
     const start = wheelTargetRef.current ?? offsetValueRef.current;
-    const next = clampOffset(start - dy / WHEEL_ITEM_H);
-    const target = clamp ? clampIndex(Math.round(next)) : Math.round(next);
+    // One wheel event moves exactly one item, however large the
+    // reported delta is — a mouse-wheel notch reports ~100px,
+    // which at item height used to jump 2-3 numbers at once.
+    const step = dy < 0 ? 1 : -1;
+    let next = Math.round(start) + step;
+    if (clamp) next = clampIndex(next);
+    const target = next;
     wheelTargetRef.current = next;
     busyRef.current = true;
     onInteractionRef.current?.(true);
@@ -1503,6 +1508,75 @@ export default function TimerPage() {
     setAlarmEditor((prev) => (prev ? { ...prev, ...patch } : prev));
   }, []);
 
+  // Repeat-day drag-paint (like Add Event's date drag-select):
+  // swiping across the day circles paints every day touched with
+  // the toggled state of the day the swipe started on — grab an
+  // off day and drag to switch a run on, grab a lit day and drag
+  // to switch a run off. A plain tap still toggles just that day
+  // via the circle's own onPress; this responder only claims
+  // once the gesture is clearly a horizontal drag (which
+  // terminates the child's press, so no double-toggle). Day
+  // rects are cached from measureInWindow as the circles lay out.
+  const alarmRepeatDaysRef = useRef(null);
+  const dayRectsRef = useRef({});
+  const dayPaintRef = useRef(null);
+  const dayIndexAtX = (x) => {
+    const rects = dayRectsRef.current;
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < 7; i += 1) {
+      const r = rects[i];
+      if (!r) continue;
+      if (x >= r.x && x <= r.x + r.width) return i;
+      const dist = Math.abs(x - (r.x + r.width / 2));
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  };
+  const paintRepeatDays = (from, to, value) => {
+    const days = alarmRepeatDaysRef.current;
+    if (!days) return;
+    const lo = Math.min(from, to);
+    const hi = Math.max(from, to);
+    const next = days.map((day, i) => (i >= lo && i <= hi ? value : day));
+    if (next.every((day, i) => day === days[i])) return;
+    alarmRepeatDaysRef.current = next;
+    updateAlarmDraft({ repeatDays: next });
+  };
+  const repeatDayRowPan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderGrant: (_event, gesture) => {
+          const startIndex = dayIndexAtX(gesture.x0);
+          const days = alarmRepeatDaysRef.current;
+          if (startIndex < 0 || !days) return;
+          const value = !days[startIndex];
+          dayPaintRef.current = { startIndex, value };
+          paintRepeatDays(startIndex, startIndex, value);
+        },
+        onPanResponderMove: (_event, gesture) => {
+          const paint = dayPaintRef.current;
+          if (!paint) return;
+          const index = dayIndexAtX(gesture.moveX);
+          if (index >= 0) paintRepeatDays(paint.startIndex, index, paint.value);
+        },
+        onPanResponderRelease: () => {
+          dayPaintRef.current = null;
+        },
+        onPanResponderTerminate: () => {
+          dayPaintRef.current = null;
+        },
+      }),
+    // Refs + stable updateAlarmDraft only; safe to capture once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   const saveAlarmEditor = async () => {
     const draft = alarmEditorRef.current;
     if (!draft) return;
@@ -1571,6 +1645,7 @@ export default function TimerPage() {
   const renderAlarmEditorSheet = () => {
     const draft = alarmEditor;
     if (!draft) return null;
+    alarmRepeatDaysRef.current = draft.repeatDays;
     const isEdit = draft.mode === 'edit';
     return (
       <Modal visible transparent animationType="none" onRequestClose={closeAlarmEditor} statusBarTranslucent>
@@ -1628,12 +1703,21 @@ export default function TimerPage() {
                   <Text style={styles.alarmCardValue}>{repeatSummary(draft.repeatDays)}</Text>
                 </View>
                 <View style={styles.alarmDivider} />
-                <View style={styles.alarmDayRow}>
+                <View style={styles.alarmDayRow} {...repeatDayRowPan.panHandlers}>
                   {WEEKDAY_LETTERS.map((letter, index) => {
                     const selected = draft.repeatDays[index];
                     return (
                       <Pressable
                         key={index}
+                        ref={(node) => {
+                          if (node) {
+                            node.measureInWindow?.((x, y, width, height) => {
+                              if (width > 0 && height > 0) {
+                                dayRectsRef.current[index] = { x, y, width, height };
+                              }
+                            });
+                          }
+                        }}
                         onPress={() =>
                           updateAlarmDraft({
                             repeatDays: draft.repeatDays.map((d, i) => (i === index ? !d : d)),
