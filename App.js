@@ -465,6 +465,8 @@ function AppShell() {
   const newCategoryOpenRef = useRef(false);
   const settingsRowRef = useRef(null);
   const menuRestoreRowRef = useRef(null);
+  const menuRestoreAnchorRef = useRef(null);
+  const restorePickingRef = useRef(false);
   eventEditorOpenRef.current = eventEditorOpen;
   editModeRef.current = editMode;
   scopedEditKeyRef.current = scopedEditKey;
@@ -643,17 +645,22 @@ function AppShell() {
   // Restore Data row in the hamburger popover: cascade into the same
   // source popover Main Settings uses, anchored to this row.
   const handlePressRestoreMenuRow = useCallback(() => {
-    const openRestore = (rect) => {
-      setMenuRestoreAnchor(rect);
-      closeMenu();
-      setMenuRestoreOpen(true);
-    };
-    const node = menuRestoreRowRef.current;
-    if (node?.measureInWindow) {
-      node.measureInWindow((x, y, width, height) => openRestore({ x, y, width, height }));
-    } else {
-      openRestore({ x: 22, y: 120, width: 208, height: 36 });
-    }
+    // Open on the press itself from known geometry, then refine
+    // the anchor when measureInWindow answers. Waiting only on
+    // the measurement left the row dead on iOS (bridgeless),
+    // where the callback may never fire.
+    setMenuRestoreAnchor(
+      menuRestoreAnchorRef.current || { x: 22, y: 120, width: 208, height: 36 },
+    );
+    closeMenu();
+    setMenuRestoreOpen(true);
+    menuRestoreRowRef.current?.measureInWindow?.((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        const rect = { x, y, width, height };
+        menuRestoreAnchorRef.current = rect;
+        setMenuRestoreAnchor(rect);
+      }
+    });
   }, [closeMenu]);
   const restoreRowPress = useInstantPress(handlePressRestoreMenuRow);
 
@@ -1774,7 +1781,15 @@ function AppShell() {
   // (cancelling the picker opens nothing), then present the sheet.
   const handleRestoreSource = useCallback(
     async (kind) => {
+      if (restorePickingRef.current) return;
+      restorePickingRef.current = true;
       try {
+        // Let the source popover's dismissal finish before
+        // presenting the system picker: launching while its modal
+        // is still dismissing hangs the presentation on iOS (the
+        // picker never appears and the await never resolves - the
+        // app looks frozen). The guard stops double-picks.
+        await new Promise((resolve) => setTimeout(resolve, 450));
         const picker =
           kind === 'camera'
             ? pickFromCamera
@@ -1788,6 +1803,8 @@ function AppShell() {
         setRestoreOpen(true);
       } catch (error) {
         showToast(error?.message || 'Could not open that photo source.');
+      } finally {
+        restorePickingRef.current = false;
       }
     },
     [showToast],
@@ -2953,6 +2970,13 @@ function AppShell() {
         <Pressable
           ref={menuRestoreRowRef}
           {...restoreRowPress}
+          onLayout={() => {
+            menuRestoreRowRef.current?.measureInWindow?.((x, y, width, height) => {
+              if (width > 0 && height > 0) {
+                menuRestoreAnchorRef.current = { x, y, width, height };
+              }
+            });
+          }}
           accessibilityRole="button"
           accessibilityLabel="Restore Data"
           style={({ pressed }) => [
