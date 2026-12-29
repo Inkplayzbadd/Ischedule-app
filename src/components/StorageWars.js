@@ -54,7 +54,7 @@ const FONT_BOLD = 'Oswald_700';
 
 const STORAGE_KEY = '@ischedule/storagewars/v1';
 const COLUMNS = 2;
-const DOOR_OPEN_DEG = 78;
+const DOOR_OPEN_DEG = 80;
 
 function hapticTick() {
   try {
@@ -217,28 +217,78 @@ function FloatingAmount({ amount, crit, color }) {
  * A charcoal steel door over a dark cavity. Rarity lives in the
  * accents only: the top edge light, the identification plate and
  * a restrained glow. Opening swings the door on its left hinges
- * (rotateY + hinge compensation) with an unlatch shake and a
- * metallic glow flash; the payout plate sits inside the cavity. */
+ * with an unlatch shake and a metallic glow flash; the payout
+ * plate sits inside the cavity. */
 
-function VentSlots({ count, color, width = 30 }) {
+// Two worn-steel gradient flavours, picked per locker by hash so
+// no two doors reflect light in quite the same way.
+const DOOR_GRADIENTS = [
+  ['#3D4046', '#2E3138', '#24272E', '#1F2228'],
+  ['#3C3F3C', '#2C2F2C', '#232523', '#1E201E'],
+];
+
+// Dark enough to read as stamped text on the light steel plate.
+const TIER_TEXT_DARK = {
+  common: '#565D64',
+  uncommon: '#1E7A34',
+  rare: '#1D5FA8',
+  epic: '#7C3FB8',
+  legendary: '#8A5A00',
+};
+
+function hashString(value) {
+  const str = String(value || '');
+  let h = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    h = (h * 31 + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+/** Perforated ventilation field: a tight grid of punched holes,
+ *  like the pressed-steel patterns on real locker doors. */
+function Perforations({ cols = 5, rows = 4 }) {
   return (
     <View>
-      {Array.from({ length: count }).map((_, i) => (
-        <View key={i} style={styles.ventSlot}>
-          <View
-            style={[
-              styles.ventDark,
-              { width, backgroundColor: color },
-            ]}
-          />
-          <View style={styles.ventHighlight} />
+      {Array.from({ length: rows }).map((_, rowIndex) => (
+        <View key={rowIndex} style={styles.perfRow}>
+          {Array.from({ length: cols }).map((_, colIndex) => (
+            <View key={colIndex} style={styles.perfDot} />
+          ))}
         </View>
       ))}
     </View>
   );
 }
 
-function LockerCell({ locker, serial, stencil, width, height, onOpen }) {
+function LockerCell({ locker, serial, width, height, onOpen }) {
+  // Per-locker wear: sheen placement/strength, scratch lines and a
+  // scuff mark derived from the locker id, so every door looks
+  // individually aged instead of stamped from one template.
+  const wear = useMemo(() => {
+    const h = hashString(locker.id);
+    return {
+      gradient: DOOR_GRADIENTS[h % DOOR_GRADIENTS.length],
+      sheenLeft: `${16 + (h % 5) * 6}%`,
+      sheenOpacity: 0.03 + (h % 3) * 0.012,
+      scratches: [
+        {
+          left: `${12 + (h % 38)}%`,
+          top: `${30 + ((h >> 3) % 42)}%`,
+          width: 22 + (h % 3) * 9,
+          rotate: `${-7 + (h % 5) * 3}deg`,
+        },
+        {
+          left: `${46 + ((h >> 5) % 34)}%`,
+          top: `${18 + ((h >> 7) % 30)}%`,
+          width: 16 + ((h >> 2) % 3) * 8,
+          rotate: `${5 - (h % 4) * 3}deg`,
+        },
+      ],
+      scuffLeft: `${52 + ((h >> 4) % 30)}%`,
+      scuffTop: `${60 + ((h >> 6) % 24)}%`,
+    };
+  }, [locker.id]);
   const doorAnim = useRef(new Animated.Value(locker.opened ? 1 : 0)).current;
   const glowAnim = useRef(new Animated.Value(0)).current;
   const shakeAnim = useRef(new Animated.Value(0)).current;
@@ -262,8 +312,8 @@ function LockerCell({ locker, serial, stencil, width, height, onOpen }) {
       }).start();
       Animated.spring(doorAnim, {
         toValue: 1,
-        stiffness: 190,
-        damping: 17,
+        stiffness: 200,
+        damping: 19,
         mass: 0.85,
         useNativeDriver: true,
       }).start();
@@ -293,18 +343,15 @@ function LockerCell({ locker, serial, stencil, width, height, onOpen }) {
   const opened = locker.opened;
   const idleGlow =
     locker.tier === 'legendary'
-      ? 0.38
+      ? 0.3
       : locker.tier === 'epic'
-        ? 0.2
+        ? 0.17
         : locker.tier === 'rare'
-          ? 0.12
-          : 0.05;
-  const idleEdge = locker.tier === 'common' ? 0.4 : 0.62;
-
-  // Hinge compensation: keep the door's left edge planted on the
-  // hinge line while rotateY (around the centre) swings it open.
-  const hingeShift =
-    -(width / 2) * (1 - Math.cos((DOOR_OPEN_DEG * Math.PI) / 180));
+          ? 0.11
+          : locker.tier === 'uncommon'
+            ? 0.06
+            : 0.03;
+  const idleEdge = locker.tier === 'common' ? 0.35 : 0.55;
 
   return (
     <Pressable
@@ -352,18 +399,28 @@ function LockerCell({ locker, serial, stencil, width, height, onOpen }) {
           ) : null}
         </View>
 
-        {/* the swinging steel door */}
+        {/*
+          Hinge rig: the animated pivot is a door-sized box shifted
+          half its width left of the cell, so the pivot's CENTRE -
+          the point rotateY turns around - sits exactly on the
+          hinge line at the door's left edge. The door face is
+          offset back inside it by the same half width. Rotating
+          the pivot therefore swings the door around its true
+          hinge edge at every angle: the hinge stays planted on
+          the frame and the door can never detach or drift. (This
+          avoids transformOrigin entirely: iOS Fabric drops string
+          origins during Animated shadow-tree updates, which is
+          exactly the failure this rig is immune to.)
+        */}
         <Animated.View
           style={[
-            styles.door,
+            styles.doorPivot,
             {
-              shadowColor: tier.color,
-              shadowOpacity: glowAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [idleGlow, 0.85],
-              }),
+              width,
+              height,
+              left: -width / 2,
               transform: [
-                { perspective: 680 },
+                { perspective: 800 },
                 {
                   rotateY: doorAnim.interpolate({
                     inputRange: [0, 1],
@@ -371,79 +428,126 @@ function LockerCell({ locker, serial, stencil, width, height, onOpen }) {
                   }),
                 },
                 {
-                  translateX: Animated.add(
-                    doorAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0, hingeShift],
-                    }),
-                    shakeAnim.interpolate({
-                      inputRange: [0, 0.3, 0.6, 1],
-                      outputRange: [0, -2, 1.5, 0],
-                    }),
-                  ),
+                  translateX: shakeAnim.interpolate({
+                    inputRange: [0, 0.3, 0.6, 1],
+                    outputRange: [0, -1.5, 1, 0],
+                  }),
                 },
               ],
             },
           ]}
+          pointerEvents="none"
         >
-          <LinearGradient
-            colors={['#3B4047', '#2C3037', '#23262D', '#1D2026']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0.18, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.sheen} />
-          <View style={styles.doorShadeLeft} />
-          <View style={styles.doorShadeRight} />
-          <Animated.View
+          <View
             style={[
-              styles.edgeLight,
+              styles.doorFace,
               {
-                backgroundColor: tier.color,
-                opacity: glowAnim.interpolate({
+                width,
+                height,
+                left: width / 2,
+                shadowColor: tier.color,
+                shadowOpacity: glowAnim.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [idleEdge, 1],
+                  outputRange: [idleGlow, 0.7],
                 }),
               },
             ]}
-          />
-          <View style={styles.doorTopLeft}>
-            <VentSlots count={3} color="rgba(0,0,0,0.55)" />
-          </View>
-          <View style={styles.idPlate}>
-            <View
-              style={[styles.idPlateBar, { backgroundColor: tier.color }]}
+          >
+            <LinearGradient
+              colors={wear.gradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0.18, y: 1 }}
+              style={StyleSheet.absoluteFill}
             />
-            <View style={styles.idPlateTexts}>
-              <Text style={styles.idPlateSerial} numberOfLines={1}>
-                {serial}
-              </Text>
-              <Text
-                style={[styles.idPlateTier, { color: tier.color }]}
-                numberOfLines={1}
-              >
-                {tier.label.toUpperCase()}
-              </Text>
+            <View
+              style={[
+                styles.sheen,
+                { left: wear.sheenLeft, opacity: wear.sheenOpacity },
+              ]}
+            />
+            {wear.scratches.map((scratch, i) => (
+              <View
+                key={i}
+                style={[
+                  styles.scratch,
+                  {
+                    left: scratch.left,
+                    top: scratch.top,
+                    width: scratch.width,
+                    transform: [{ rotate: scratch.rotate }],
+                  },
+                ]}
+              />
+            ))}
+            <View
+              style={[
+                styles.scuff,
+                { left: wear.scuffLeft, top: wear.scuffTop },
+              ]}
+            />
+            <View style={styles.doorShadeLeft} />
+            <View style={styles.doorShadeRight} />
+            <Animated.View
+              style={[
+                styles.edgeLight,
+                {
+                  backgroundColor: tier.color,
+                  opacity: glowAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [idleEdge, 1],
+                  }),
+                },
+              ]}
+            />
+            <View style={styles.doorPerfTop}>
+              <Perforations cols={5} rows={4} />
             </View>
-            <View style={[styles.rivet, styles.rivetTop]} />
-            <View style={[styles.rivet, styles.rivetBottom]} />
-          </View>
-          <Text style={styles.stencil} pointerEvents="none">
-            {stencil}
-          </Text>
-          <View style={styles.handleWrap}>
-            <View style={styles.handleRecess}>
+            <View style={styles.idPlate}>
               <LinearGradient
-                colors={['#4B515A', '#2E333B']}
+                colors={['#9AA1A9', '#767D86', '#60666E']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0.3, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <View
+                style={[styles.idPlateBar, { backgroundColor: tier.color }]}
+              />
+              <View style={styles.idPlateTexts}>
+                <Text style={styles.idPlateSerial} numberOfLines={1}>
+                  {serial}
+                </Text>
+                <Text
+                  style={[
+                    styles.idPlateTier,
+                    { color: TIER_TEXT_DARK[locker.tier] || tier.color },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {tier.label.toUpperCase()}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.handleCup}>
+              <LinearGradient
+                colors={['#0E1013', '#1B1D21', '#0B0C0E']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.handleCupShade} />
+              <LinearGradient
+                colors={['#5D646E', '#33373E']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.handleGrip}
               />
+              <View style={styles.lockHousing}>
+                <View style={styles.lockKeyhole} />
+              </View>
             </View>
-            <View style={styles.latch} />
-          </View>
-          <View style={styles.doorBottomVents}>
-            <VentSlots count={2} color="rgba(0,0,0,0.45)" width={26} />
+            <View style={styles.doorPerfBottom}>
+              <Perforations cols={5} rows={3} />
+            </View>
           </View>
         </Animated.View>
 
@@ -962,7 +1066,6 @@ export default function StorageWars({ visible, onClose }) {
                     key={locker.id}
                     locker={locker}
                     serial={serial}
-                    stencil={String(rowIndex + 1).padStart(2, '0')}
                     width={cellWidth}
                     height={cellHeight}
                     onOpen={handleOpenLocker}
@@ -1294,29 +1397,41 @@ const styles = StyleSheet.create({
     fontSize: 13,
     letterSpacing: 0.4,
   },
-  door: {
+  doorPivot: {
     position: 'absolute',
-    left: 0,
-    right: 0,
     top: 0,
-    bottom: 0,
+  },
+  doorFace: {
+    position: 'absolute',
+    top: 0,
     borderRadius: 10,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.09)',
     borderBottomColor: 'rgba(0,0,0,0.55)',
-    shadowRadius: 16,
+    shadowRadius: 14,
     shadowOffset: { width: 0, height: 3 },
-    elevation: 6,
+    elevation: 5,
   },
   sheen: {
     position: 'absolute',
-    left: '16%',
     top: '-20%',
     width: 44,
     height: '150%',
-    backgroundColor: 'rgba(255,255,255,0.045)',
+    backgroundColor: '#FFFFFF',
     transform: [{ rotate: '16deg' }],
+  },
+  scratch: {
+    position: 'absolute',
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  scuff: {
+    position: 'absolute',
+    width: 22,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: 'rgba(0,0,0,0.14)',
   },
   doorShadeLeft: {
     position: 'absolute',
@@ -1342,22 +1457,28 @@ const styles = StyleSheet.create({
     height: 2,
     borderRadius: 1,
   },
-  doorTopLeft: {
+  doorPerfTop: {
     position: 'absolute',
-    top: 12,
+    top: 11,
     left: 12,
   },
-  ventSlot: {
-    marginBottom: 6,
+  doorPerfBottom: {
+    position: 'absolute',
+    left: 12,
+    bottom: 11,
   },
-  ventDark: {
-    height: 4,
-    borderRadius: 2,
+  perfRow: {
+    flexDirection: 'row',
+    marginBottom: 5,
   },
-  ventHighlight: {
-    height: 1,
-    marginTop: 1,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+  perfDot: {
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    marginRight: 5,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderTopWidth: 0.5,
+    borderTopColor: 'rgba(255,255,255,0.1)',
   },
   idPlate: {
     position: 'absolute',
@@ -1365,11 +1486,9 @@ const styles = StyleSheet.create({
     right: 10,
     flexDirection: 'row',
     alignItems: 'stretch',
-    backgroundColor: '#14161A',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(0,0,0,0.35)',
     borderRadius: 4,
-    paddingLeft: 6,
     paddingRight: 8,
     paddingVertical: 4,
     overflow: 'hidden',
@@ -1377,6 +1496,7 @@ const styles = StyleSheet.create({
   idPlateBar: {
     width: 3,
     borderRadius: 1.5,
+    marginLeft: 6,
     marginRight: 6,
   },
   idPlateTexts: {
@@ -1386,7 +1506,7 @@ const styles = StyleSheet.create({
     fontFamily: FONT_BOLD,
     fontSize: 13,
     letterSpacing: 1,
-    color: '#E8ECF1',
+    color: '#14161A',
     lineHeight: 15,
   },
   idPlateTier: {
@@ -1395,64 +1515,45 @@ const styles = StyleSheet.create({
     letterSpacing: 1.6,
     lineHeight: 9,
   },
-  rivet: {
+  handleCup: {
     position: 'absolute',
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: 'rgba(255,255,255,0.28)',
-  },
-  rivetTop: {
-    top: 3,
-    right: 3,
-  },
-  rivetBottom: {
-    bottom: 3,
-    right: 3,
-  },
-  stencil: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: '36%',
-    fontFamily: FONT_BOLD,
-    fontSize: 34,
-    letterSpacing: 2,
-    color: 'rgba(255,255,255,0.055)',
-  },
-  handleWrap: {
-    position: 'absolute',
-    right: 11,
-    top: '38%',
+    right: 10,
+    top: '34%',
+    width: 38,
+    height: 64,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.13)',
     alignItems: 'center',
   },
-  handleRecess: {
-    width: 16,
-    height: 52,
-    borderRadius: 8,
+  handleCupShade: {
+    height: 9,
+    alignSelf: 'stretch',
     backgroundColor: 'rgba(0,0,0,0.5)',
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+  },
+  handleGrip: {
+    width: 7,
+    height: 26,
+    borderRadius: 3.5,
+    marginTop: 3,
+  },
+  lockHousing: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    marginTop: 5,
+    backgroundColor: '#26292F',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  handleGrip: {
-    width: 6,
-    height: 34,
-    borderRadius: 3,
-  },
-  latch: {
-    width: 10,
-    height: 10,
-    borderRadius: 2,
-    marginTop: 6,
-    backgroundColor: '#3A3E45',
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.4)',
-  },
-  doorBottomVents: {
-    position: 'absolute',
-    left: 12,
-    bottom: 10,
+  lockKeyhole: {
+    width: 3.5,
+    height: 3.5,
+    borderRadius: 1.75,
+    backgroundColor: '#050607',
   },
   frame: {
     position: 'absolute',
