@@ -332,9 +332,8 @@ export default function EventEditor({
               },
             ]}
           >
-          <Pressable
+          <View
             style={styles.sheet}
-            onPress={() => dismissKeyboardIfOpen()}
           >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
@@ -549,7 +548,7 @@ export default function EventEditor({
                 </Text>
               </Pressable>
             </View>
-          </Pressable>
+          </View>
           </Animated.View>
         </KeyboardAvoidingView>
       </Pressable>

@@ -983,10 +983,7 @@ export default function TodoCard({
             pointerEvents="none"
           />
           <View style={styles.renameCenter} pointerEvents="box-none">
-            <Pressable
-              onPress={() => dismissKeyboardIfOpen()}
-              accessibilityRole="button"
-              accessibilityLabel={`Rename ${group.category}`}
+            <View
               style={styles.renamePanelWrap}
             >
               <Animated.View
@@ -1125,7 +1122,7 @@ export default function TodoCard({
                   </Pressable>
                 </View>
               </Animated.View>
-            </Pressable>
+            </View>
           </View>
         </Pressable>
       </Modal>
@@ -1151,12 +1148,7 @@ export default function TodoCard({
             pointerEvents="none"
           />
           <View style={styles.renameCenter} pointerEvents="box-none">
-            <Pressable
-              onPress={() => dismissKeyboardIfOpen()}
-              accessibilityRole="button"
-              accessibilityLabel={
-                itemRenameTodo ? `Rename ${itemRenameTodo.title}` : 'Rename assignment'
-              }
+            <View
               style={styles.renamePanelWrap}
             >
               <Animated.View
@@ -1231,7 +1223,7 @@ export default function TodoCard({
                   </Pressable>
                 </View>
               </Animated.View>
-            </Pressable>
+            </View>
           </View>
         </Pressable>
       </Modal>
@@ -1257,10 +1249,7 @@ export default function TodoCard({
             pointerEvents="none"
           />
           <View style={styles.renameCenter} pointerEvents="box-none">
-            <Pressable
-              onPress={() => dismissKeyboardIfOpen()}
-              accessibilityRole="button"
-              accessibilityLabel={`Add assignment to ${group.category}`}
+            <View
               style={styles.renamePanelWrap}
             >
               <Animated.View
@@ -1334,7 +1323,7 @@ export default function TodoCard({
                   </Pressable>
                 </View>
               </Animated.View>
-            </Pressable>
+            </View>
           </View>
         </Pressable>
       </Modal>
