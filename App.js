@@ -995,17 +995,17 @@ function AppShell() {
     `;
     document.head.appendChild(style);
 
+    // No right-click anywhere in the app (Storage Wars included):
+    // capture phase so nothing can claim the event first, and no
+    // exemptions - not even text inputs.
     const onContextMenu = (event) => {
-      const target = event.target;
-      const tag = target && target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return; // keep paste menu in your own inputs
       event.preventDefault();
     };
-    document.addEventListener('contextmenu', onContextMenu);
+    document.addEventListener('contextmenu', onContextMenu, true);
 
     return () => {
       style.remove();
-      document.removeEventListener('contextmenu', onContextMenu);
+      document.removeEventListener('contextmenu', onContextMenu, true);
     };
   }, []);
 
