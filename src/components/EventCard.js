@@ -94,7 +94,6 @@ function createStyles(palette) {
     alignItems: 'center',
     borderRadius: 10,
     backgroundColor: palette.surface,
-    paddingVertical: spacing.md,
     paddingRight: spacing.md,
     overflow: 'hidden',
   },
@@ -105,14 +104,16 @@ function createStyles(palette) {
     backgroundColor: palette.surface2,
   },
   bar: {
-    width: 4,
+    // Thick colour line running the card's full height, flush
+    // with both ends (the card's overflow clips the corners).
+    width: 9,
     alignSelf: 'stretch',
     marginRight: spacing.md,
-    borderRadius: 2,
   },
   body: {
     flex: 1,
     minWidth: 0,
+    paddingVertical: spacing.md,
   },
   title: {
     fontSize: 15,
