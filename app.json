@@ -35,6 +35,17 @@
           "photosPermission": "Allow Schedule to access your photos so you can restore a list from a picture.",
           "cameraPermission": "Allow Schedule to use the camera so you can photograph a list and restore it."
         }
+      ],
+      [
+        "expo-share-extension",
+        {
+          "activationRules": [
+            { "type": "text" },
+            { "type": "url", "max": 1 }
+          ],
+          "backgroundColor": { "red": 28, "green": 28, "blue": 30, "alpha": 255 },
+          "height": 420
+        }
       ]
     ]
   }

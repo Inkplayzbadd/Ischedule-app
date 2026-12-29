@@ -2005,6 +2005,102 @@ function AppShell() {
     [addTodo, showToast],
   );
 
+  /* ---------------- shared-in from other apps (iOS share extension) ---------------- */
+
+  // The share extension confirms shared text/URLs in its own sheet,
+  // then opens this app at ischedule://share?text=... (see
+  // src/components/ShareExtension.js). Each non-empty line becomes
+  // an assignment in the To-do category (bullet/number markers from
+  // the source app are stripped), then we land on Tasks. The
+  // extension's native query parsing percent-encodes once more on
+  // the way out, so the text is decoded again here (best-effort).
+  const lastSharedRef = useRef({ url: '', at: 0 });
+  const importSharedText = useCallback(
+    async (rawText) => {
+      let text = String(rawText || '');
+      try {
+        text = decodeURIComponent(text);
+      } catch (e) {
+        // Already-decoded text with a stray "%" — use as-is.
+      }
+      const lines = text
+        .split(/\r\n|\r|\n/)
+        .map((line) =>
+          line
+            .replace(/^\s*(?:[-*•·▪○◦►>]\s+|\d+[.)]\s+)/, '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        )
+        .filter(Boolean)
+        .slice(0, 50)
+        .map((line) => line.slice(0, 120));
+      if (lines.length === 0) return;
+      const target =
+        todoCategories.find(
+          (item) => categoryKey(item.category) === categoryKey('To-do'),
+        ) ||
+        todoCategories[0] || { category: 'To-do', colorKey: DEFAULT_TODO_COLOR };
+      activateTodos();
+      let added = 0;
+      for (const title of lines) {
+        try {
+          await addTodo({
+            title,
+            category: target.category,
+            color: target.colorKey || DEFAULT_TODO_COLOR,
+            completed: false,
+          });
+          added += 1;
+        } catch (error) {
+          // Keep importing the remaining lines.
+        }
+      }
+      if (added > 0) {
+        switchView('todos');
+        setAssignmentAddedNonce((n) => n + 1);
+        showToast(
+          added === 1 ? 'Assignment added' : `Added ${added} assignments`,
+        );
+      }
+    },
+    [addTodo, todoCategories, activateTodos, switchView, showToast],
+  );
+  const importSharedTextRef = useRef(importSharedText);
+  importSharedTextRef.current = importSharedText;
+
+  useEffect(() => {
+    let cancelled = false;
+    const handleUrl = async ({ url }) => {
+      if (!url) return;
+      const now = Date.now();
+      if (
+        url === lastSharedRef.current.url &&
+        now - lastSharedRef.current.at < 10000
+      ) {
+        return; // cold-start + listener double delivery of one share
+      }
+      lastSharedRef.current = { url, at: now };
+      try {
+        const parsed = Linking.parse(url);
+        const params = parsed.queryParams || {};
+        const raw = params.text || params.url || params.sharedText || '';
+        if (raw) await importSharedTextRef.current(String(raw));
+      } catch (e) {
+        // Not a share link (or malformed) — ignore.
+      }
+    };
+    Linking.getInitialURL()
+      .then((url) => {
+        if (!cancelled && url) handleUrl({ url });
+      })
+      .catch(() => {});
+    const subscription = Linking.addEventListener('url', handleUrl);
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
+  }, []);
+
   const handleSelectStartView = useCallback((view) => {
     const pref = view === 'todos' ? 'todos' : 'schedule';
     setStartView(pref);
