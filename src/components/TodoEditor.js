@@ -15,9 +15,12 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
+  syncAccessoryColor,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
+import useRecentColors from '../hooks/useRecentColors';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, palette, radius, spacing } from '../theme';
@@ -45,6 +48,15 @@ export default function TodoEditor({
   const [error, setError] = useState('');
   const isEditing = Boolean(initialTodo);
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
+  const { record: recordColor } = useRecentColors();
+
+  // Colour picks from the keyboard bar's dots: same recent-colour
+  // memory as the picker's preset taps, plus the bar highlight sync.
+  const handleColorPick = (key) => {
+    recordColor(key, { immediate: true });
+    setColor(key);
+    syncAccessoryColor(key);
+  };
 
   // Seed synchronously on open (during render) — an effect seed
   // flashed the previous values for a frame on open.
@@ -67,7 +79,10 @@ export default function TodoEditor({
 
   const selectCategory = (item) => {
     setCategory(item.category);
-    if (item.colorKey) setColor(item.colorKey);
+    if (item.colorKey) {
+      setColor(item.colorKey);
+      syncAccessoryColor(item.colorKey);
+    }
     if (error) setError('');
   };
 
@@ -77,7 +92,10 @@ export default function TodoEditor({
     const match = categories.find(
       (item) => categoryKey(item.category) === categoryKey(text),
     );
-    if (match?.colorKey) setColor(match.colorKey);
+    if (match?.colorKey) {
+      setColor(match.colorKey);
+      syncAccessoryColor(match.colorKey);
+    }
   };
 
   const handleSave = () => {
@@ -102,7 +120,12 @@ export default function TodoEditor({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        style={styles.backdrop}
+        onPress={() => {
+          if (!dismissKeyboardIfOpen()) onClose();
+        }}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
@@ -136,7 +159,10 @@ export default function TodoEditor({
               },
             ]}
           >
-          <Pressable style={styles.sheet} onPress={() => {}}>
+          <Pressable
+            style={styles.sheet}
+            onPress={() => dismissKeyboardIfOpen()}
+          >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
@@ -181,6 +207,7 @@ export default function TodoEditor({
                     },
                     title,
                     120,
+                    { color, onColorChange: handleColorPick },
                   )
                 }
                 onBlur={blurAccessoryTarget}
@@ -199,7 +226,10 @@ export default function TodoEditor({
                   syncAccessoryFromField(text);
                 }}
                 onFocus={() =>
-                  focusAccessoryTarget(handleCategoryChange, category, 40)
+                  focusAccessoryTarget(handleCategoryChange, category, 40, {
+                    color,
+                    onColorChange: handleColorPick,
+                  })
                 }
                 onBlur={blurAccessoryTarget}
                 placeholder="To-do LIST"

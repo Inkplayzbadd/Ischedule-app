@@ -15,7 +15,9 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
+  syncAccessoryColor,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -52,12 +54,16 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const handleDotPress = (key) => {
     record(key, { immediate: true });
     setColor(key);
+    // Keep the keyboard bar's colour dots in sync (bar picks arrive
+    // through here too).
+    syncAccessoryColor(key);
   };
 
   const handleHsvChange = (next) => {
     // HSV drags fire continuously — remember only the settled colour.
     record(next);
     setColor(next);
+    syncAccessoryColor(next);
   };
 
   useEffect(() => {
@@ -89,7 +95,12 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        style={styles.backdrop}
+        onPress={() => {
+          if (!dismissKeyboardIfOpen()) onClose();
+        }}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
@@ -125,7 +136,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
           >
           <Pressable
             style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
-            onPress={() => {}}
+            onPress={() => dismissKeyboardIfOpen()}
           >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
@@ -218,6 +229,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                     },
                     name,
                     40,
+                    { color, onColorChange: handleDotPress },
                   )
                 }
                 onBlur={blurAccessoryTarget}

@@ -11,10 +11,11 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { BlurView } from 'expo-blur';
-import { palette } from '../theme';
+import { EVENT_COLORS, colorFor, isHexColor, palette } from '../theme';
 import {
   applyAccessoryText,
   getAccessoryText,
+  setAccessoryColor,
   setAccessoryEditing,
   subscribeAccessory,
 } from '../utils/keyboardAccessoryStore';
@@ -29,8 +30,10 @@ import {
  * shows the field's text, typing in either place updates the other
  * in real time (see keyboardAccessoryStore), and Paste / Copy / Cut
  * operate on that shared text. Every TextInput opts in via
- * inputAccessoryViewID. Renders nothing on Android/web (InputAccessoryView
- * is iOS-only in React Native).
+ * inputAccessoryViewID. When the focused field registered a colour
+ * context, a row of preset colour dots sits above the bar so the
+ * category colour can be picked without dismissing the keyboard.
+ * Renders nothing on Android/web (InputAccessoryView is iOS-only).
  */
 export const KEYBOARD_DONE_ACCESSORY_ID = 'ischedule-keyboard-done';
 
@@ -38,6 +41,8 @@ export default function KeyboardDoneAccessory() {
   const [snapshot, setSnapshot] = useState({
     text: getAccessoryText(),
     maxLength: undefined,
+    color: undefined,
+    hasColor: false,
   });
   const selectionRef = useRef({ start: 0, end: 0 });
 
@@ -45,7 +50,7 @@ export default function KeyboardDoneAccessory() {
 
   if (Platform.OS !== 'ios' || !InputAccessoryView) return null;
 
-  const { text, maxLength } = snapshot;
+  const { text, maxLength, color, hasColor } = snapshot;
 
   const handlePaste = async () => {
     let clip = '';
@@ -89,6 +94,45 @@ export default function KeyboardDoneAccessory() {
           style={StyleSheet.absoluteFill}
           pointerEvents="none"
         />
+        {hasColor ? (
+          <View style={styles.colorRow}>
+            {EVENT_COLORS.map((item) => {
+              const isSelected = color === item.key;
+              return (
+                <Pressable
+                  key={item.key}
+                  hitSlop={6}
+                  onPress={() => setAccessoryColor(item.key)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.label} colour`}
+                  accessibilityState={{ selected: isSelected }}
+                  style={({ pressed }) => [
+                    styles.colorDot,
+                    { backgroundColor: item.hex },
+                    isSelected && styles.colorDotSelected,
+                    pressed && styles.colorDotPressed,
+                  ]}
+                />
+              );
+            })}
+            {isHexColor(color) ? (
+              <Pressable
+                hitSlop={6}
+                onPress={() => setAccessoryColor(color)}
+                accessibilityRole="button"
+                accessibilityLabel={`Custom colour ${colorFor(color).label}`}
+                accessibilityState={{ selected: true }}
+                style={({ pressed }) => [
+                  styles.colorDot,
+                  styles.colorDotSelected,
+                  { backgroundColor: color },
+                  pressed && styles.colorDotPressed,
+                ]}
+              />
+            ) : null}
+          </View>
+        ) : null}
+        <View style={styles.barRow}>
         <TextInput keyboardAppearance="dark"
           inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
           value={text}
@@ -141,6 +185,7 @@ export default function KeyboardDoneAccessory() {
         >
           <Text style={styles.done}>Done</Text>
         </Pressable>
+        </View>
       </View>
     </InputAccessoryView>
   );
@@ -152,14 +197,39 @@ export default function KeyboardDoneAccessory() {
 // semibold Done at the right end.
 const styles = StyleSheet.create({
   bar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 4,
     backgroundColor: 'rgba(28, 28, 30, 0.55)',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(255, 255, 255, 0.15)',
+  },
+  barRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  // Preset colour dots, shown only while a colour-capable field
+  // (a category name field) is focused — the category's colour can
+  // be changed right here, without leaving the keyboard.
+  colorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  colorDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  colorDotSelected: {
+    borderColor: '#FFFFFF',
+  },
+  colorDotPressed: {
+    opacity: 0.8,
   },
   mirrorInput: {
     flex: 1,

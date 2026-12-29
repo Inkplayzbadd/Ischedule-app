@@ -25,6 +25,7 @@ import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
@@ -487,7 +488,13 @@ export default function RestoreDataSheet({ visible, imageAsset, assetNonce, onCl
       >
         <View style={styles.root}>
           <Animated.View style={[styles.backdrop, { opacity: backdropAnim }]}>
-            <Pressable style={styles.flex} onPress={animateClose} accessibilityLabel="Dismiss" />
+            <Pressable
+              style={styles.flex}
+              onPress={() => {
+                if (!dismissKeyboardIfOpen()) animateClose();
+              }}
+              accessibilityLabel="Dismiss"
+            />
           </Animated.View>
 
           <Animated.View

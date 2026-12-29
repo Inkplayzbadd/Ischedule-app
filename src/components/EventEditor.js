@@ -15,6 +15,7 @@ import {
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
@@ -286,7 +287,12 @@ export default function EventEditor({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        style={styles.backdrop}
+        onPress={() => {
+          if (!dismissKeyboardIfOpen()) onClose();
+        }}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
@@ -323,7 +329,10 @@ export default function EventEditor({
               },
             ]}
           >
-          <Pressable style={styles.sheet} onPress={() => {}}>
+          <Pressable
+            style={styles.sheet}
+            onPress={() => dismissKeyboardIfOpen()}
+          >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />

@@ -13,7 +13,9 @@ import useRecentColors from '../hooks/useRecentColors';
 import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboardIfOpen,
   focusAccessoryTarget,
+  syncAccessoryColor,
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
 import {
@@ -94,9 +96,9 @@ export default function TodoCard({
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [renameError, setRenameError] = useState('');
-  // Category colour is edited from this same panel (the category
-  // pencil is the only place colour changes; item pencils offer a
-  // name-only panel). Seeded from the group when the panel opens.
+  // Category colour is edited from this same panel (item pencils
+  // stay name-only) and from the keyboard bar's colour dots while
+  // its name field is focused. Seeded from the group on open.
   const [renameColorDraft, setRenameColorDraft] = useState(group.colorKey);
   // Colour picking mirrors the new-category creator exactly: preset/
   // recent dots record immediately, HSV drags record once settled.
@@ -105,10 +107,14 @@ export default function TodoCard({
   const handleRenameDotPress = (key) => {
     recordRenameColor(key, { immediate: true });
     setRenameColorDraft(key);
+    // Keep the keyboard bar's colour dots in sync when the pick
+    // comes from this panel (bar picks arrive through here too).
+    syncAccessoryColor(key);
   };
   const handleRenameHsvChange = (next) => {
     recordRenameColor(next);
     setRenameColorDraft(next);
+    syncAccessoryColor(next);
   };
   const [pencilAnchor, setPencilAnchor] = useState(null);
   const pencilRef = useRef(null);
@@ -946,7 +952,9 @@ export default function TodoCard({
       >
         <Pressable
           style={styles.renameBackdrop}
-          onPress={closeRename}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) closeRename();
+          }}
           accessibilityRole="button"
           accessibilityLabel="Cancel renaming category"
         >
@@ -958,7 +966,7 @@ export default function TodoCard({
           />
           <View style={styles.renameCenter} pointerEvents="box-none">
             <Pressable
-              onPress={() => {}}
+              onPress={() => dismissKeyboardIfOpen()}
               accessibilityRole="button"
               accessibilityLabel={`Rename ${group.category}`}
               style={styles.renamePanelWrap}
@@ -1053,6 +1061,11 @@ export default function TodoCard({
                         setRenameError('');
                       },
                       renameDraft,
+                      undefined,
+                      {
+                        color: renameColorDraft,
+                        onColorChange: handleRenameDotPress,
+                      },
                     )
                   }
                   onBlur={blurAccessoryTarget}
@@ -1107,7 +1120,9 @@ export default function TodoCard({
       >
         <Pressable
           style={styles.renameBackdrop}
-          onPress={closeItemRename}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) closeItemRename();
+          }}
           accessibilityRole="button"
           accessibilityLabel="Cancel renaming assignment"
         >
@@ -1119,7 +1134,7 @@ export default function TodoCard({
           />
           <View style={styles.renameCenter} pointerEvents="box-none">
             <Pressable
-              onPress={() => {}}
+              onPress={() => dismissKeyboardIfOpen()}
               accessibilityRole="button"
               accessibilityLabel={
                 itemRenameTodo ? `Rename ${itemRenameTodo.title}` : 'Rename assignment'
@@ -1211,7 +1226,9 @@ export default function TodoCard({
       >
         <Pressable
           style={styles.renameBackdrop}
-          onPress={closeAddItem}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) closeAddItem();
+          }}
           accessibilityRole="button"
           accessibilityLabel="Cancel adding assignment"
         >
@@ -1223,7 +1240,7 @@ export default function TodoCard({
           />
           <View style={styles.renameCenter} pointerEvents="box-none">
             <Pressable
-              onPress={() => {}}
+              onPress={() => dismissKeyboardIfOpen()}
               accessibilityRole="button"
               accessibilityLabel={`Add assignment to ${group.category}`}
               style={styles.renamePanelWrap}

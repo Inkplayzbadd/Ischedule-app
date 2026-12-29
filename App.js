@@ -60,6 +60,7 @@ import { isPageDragLocked } from './src/utils/pageDragLock';
 import useInstantPress from './src/utils/useInstantPress';
 import {
   blurAccessoryTarget,
+  dismissKeyboard,
   focusAccessoryTarget,
   syncAccessoryFromField,
 } from './src/utils/keyboardAccessoryStore';
@@ -712,6 +713,9 @@ function AppShell() {
 
   const toggleSearch = useCallback(() => {
     if (searchOpen) {
+      // Closing search (X, search icon, or a tap on the page behind
+      // it) also closes the keyboard with the field.
+      dismissKeyboard();
       setSearchQuery('');
       setSearchOpen(false);
       Animated.timing(searchAnim, {
