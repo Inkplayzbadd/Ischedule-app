@@ -477,8 +477,8 @@ function createStyles(palette) {
   eventLineSelected: {
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
   },
-  // Big upside-down triangle under today's number: a 14x10
-  // filled triangle (CSS borders).
+  // Big normal (upright) triangle under today's number, pointing
+  // up at it: a 14x10 filled triangle (CSS borders).
   todayTriangle: {
     position: 'absolute',
     top: 36,
@@ -488,10 +488,10 @@ function createStyles(palette) {
     height: 0,
     borderLeftWidth: 7,
     borderRightWidth: 7,
-    borderTopWidth: 10,
+    borderBottomWidth: 10,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
-    borderTopColor: palette.accentText,
+    borderBottomColor: palette.accentText,
     zIndex: 2,
     elevation: 4,
   },
