@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  KeyboardAvoidingView,
+  Easing,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -42,6 +43,45 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   const [title, setTitle] = useState('');
   const [selectedKey, setSelectedKey] = useState(null);
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
+  const kbAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      const viewport = typeof window !== 'undefined' ? window.visualViewport : null;
+      if (!viewport) return undefined;
+      const update = () =>
+        kbAnim.setValue(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+      viewport.addEventListener('resize', update);
+      viewport.addEventListener('scroll', update);
+      update();
+      return () => {
+        viewport.removeEventListener('resize', update);
+        viewport.removeEventListener('scroll', update);
+      };
+    }
+    const show = (e) => {
+      Animated.timing(kbAnim, {
+        toValue: e?.endCoordinates?.height || 0,
+        duration: e?.duration ?? 250,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
+    };
+    const hide = (e) => {
+      Animated.timing(kbAnim, {
+        toValue: 0,
+        duration: e?.duration ?? 250,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
+    };
+    const subs = [
+      Keyboard.addListener('keyboardWillShow', show),
+      Keyboard.addListener('keyboardDidShow', show),
+      Keyboard.addListener('keyboardWillHide', hide),
+      Keyboard.addListener('keyboardDidHide', hide),
+    ];
+    return () => subs.forEach((sub) => sub?.remove?.());
+  }, [kbAnim]);
 
   // Reset synchronously on open (during render) — an effect reset
   // flashed the previous input/selection for a frame on open.
@@ -55,11 +95,6 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   }
 
   const selected = categories.find((item) => item.key === selectedKey) || null;
-  // The close X takes the selected category's colour, like the
-  // chips take their own (blue fallback when nothing is selected).
-  const selectedHex = colorFor(
-    selected?.colorKey || DEFAULT_TODO_COLOR,
-  ).hex;
   const canAdd = Boolean(title.trim());
 
   const handleAdd = async () => {
@@ -85,15 +120,20 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable
-        style={styles.backdrop}
-        onPress={() => {
-          if (!dismissKeyboardIfOpen()) onClose();
-        }}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.sheetWrap}
+      <View style={styles.backdropWrap}>
+        <Pressable
+          style={styles.backdropFill}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) onClose();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss quick add"
+        />
+        <Animated.View
+          style={[
+            styles.kbSpacer,
+            { paddingBottom: Animated.add(kbAnim, insets.bottom) },
+          ]}
         >
           <Animated.View
             style={[
@@ -124,9 +164,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
               },
             ]}
           >
-          <View
-            style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
-          >
+          <View style={styles.sheet}>
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
@@ -181,11 +219,10 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
                 accessibilityLabel="Close quick add"
                 style={({ pressed }) => [
                   styles.closeButton,
-                  { backgroundColor: selectedHex },
                   pressed && styles.closeButtonPressed,
                 ]}
               >
-                <Ionicons name="close" size={25} color="#FFFFFF" />
+                <Ionicons name="close" size={24} color={palette.text} />
               </Pressable>
             </View>
 
@@ -222,23 +259,32 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
             </View>
           </View>
           </Animated.View>
-        </KeyboardAvoidingView>
-      </Pressable>
+        </Animated.View>
+      </View>
     </Modal>
   );
 }
 
 function createStyles(palette) {
+  const isDark = palette !== paletteLight;
   return StyleSheet.create({
-  backdrop: {
+  backdropWrap: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
     justifyContent: 'flex-end',
   },
-  sheetWrap: {
+  backdropFill: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  // Bottom edge of the sheet rides the top of the keyboard (the
+  // animated keyboard height is added via paddingBottom in JSX).
+  kbSpacer: {
     width: '100%',
     alignItems: 'center',
-    justifyContent: 'flex-end',
   },
   sheetBlur: {
     position: 'absolute',
@@ -246,21 +292,22 @@ function createStyles(palette) {
     right: 0,
     bottom: 0,
     left: 0,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
     overflow: 'hidden',
     backgroundColor: palette.material,
   },
   sheet: {
     width: '100%',
     maxWidth: 640,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: palette.separator,
-    backgroundColor: palette.material,
+    borderTopColor: isDark ? '#2C2C2E' : palette.separator,
+    backgroundColor: isDark ? '#1C1C1E' : palette.material,
     paddingTop: spacing.xs,
     paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.lg,
   },
   sheetAnimated: {
     width: '100%',
@@ -286,14 +333,14 @@ function createStyles(palette) {
     flex: 1,
   },
   closeButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   closeButtonPressed: {
-    opacity: 0.8,
+    opacity: 0.7,
     transform: [{ scale: 0.92 }],
   },
   chipsScroller: {
@@ -343,18 +390,20 @@ function createStyles(palette) {
     flex: 1,
     minWidth: 0,
     height: 48,
-    borderRadius: radius.lg,
-    backgroundColor: '#000000',
+    borderRadius: 8,
+    backgroundColor: isDark ? '#121214' : '#000000',
+    borderWidth: isDark ? 1 : 0,
+    borderColor: '#2C2C2E',
     paddingHorizontal: spacing.md,
     fontSize: 15,
-    color: palette.text,
+    color: isDark ? '#FFFFFF' : palette.text,
     userSelect: 'auto',
   },
   addButton: {
     height: 48,
     paddingHorizontal: spacing.lg,
-    borderRadius: radius.lg,
-    backgroundColor: palette.accent,
+    borderRadius: 8,
+    backgroundColor: isDark ? '#242426' : palette.accent,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -363,12 +412,13 @@ function createStyles(palette) {
     opacity: 0.45,
   },
   addButtonPressed: {
-    backgroundColor: palette.accentDeep,
+    backgroundColor: isDark ? '#2C2C2E' : palette.accentDeep,
+    opacity: isDark ? 0.85 : 1,
   },
   addButtonText: {
     fontSize: 16,
     fontWeight: '700',
-    color: palette.onAccent,
+    color: isDark ? '#FFFFFF' : palette.onAccent,
   },
   });
 }
