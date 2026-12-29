@@ -1,0 +1,90 @@
+import { Platform } from 'react-native';
+
+// AlarmKit (iOS 26+) bridge. On iOS 26+ alarm scheduling prefers a
+// real system AlarmKit alarm — full-screen alert that rings
+// through Silent mode and Focus and survives force-quit/reboot.
+// Everywhere else (older iOS, Android, web, or a build without
+// the native module) this resolves null/false and callers fall
+// back to scheduled local notifications.
+let cachedModule = null;
+let moduleLookupDone = false;
+let cachedAvailable = null;
+
+export function getAlarmKitModule() {
+  if (Platform.OS !== 'ios') return null;
+  if (!moduleLookupDone) {
+    moduleLookupDone = true;
+    try {
+      // eslint-disable-next-line global-require
+      cachedModule = require('expo-modules-core').requireNativeModule('ExpoAlarmKit');
+    } catch (e) {
+      cachedModule = null;
+    }
+  }
+  return cachedModule || null;
+}
+
+export function makeUuid() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export async function isAlarmKitAvailable() {
+  const mod = getAlarmKitModule();
+  if (!mod) return false;
+  if (cachedAvailable !== null) return cachedAvailable;
+  try {
+    cachedAvailable = !!(await mod.isAvailable());
+  } catch (e) {
+    cachedAvailable = false;
+  }
+  return cachedAvailable;
+}
+
+// Schedules an AlarmKit alarm; resolves to its UUID string on
+// success, or null when unavailable / not authorized / failed
+// (callers then fall back to local notifications). Pass
+// fixedTimestampMs for an exact one-shot instant (snooze);
+// otherwise hour24/minute + weekdays (1=Sunday..7=Saturday,
+// empty = next occurrence of that time).
+export async function scheduleAlarmKitAlarm({
+  id,
+  hour24,
+  minute,
+  weekdays,
+  title,
+  fixedTimestampMs,
+}) {
+  const mod = getAlarmKitModule();
+  if (!mod) return null;
+  try {
+    if (!(await isAlarmKitAvailable())) return null;
+    const auth = await mod.requestAuthorization();
+    if (auth !== 'authorized') return null;
+    const alarmKitId = id || makeUuid();
+    const result = await mod.scheduleAlarm({
+      id: alarmKitId,
+      hour: hour24,
+      minute,
+      weekdays: weekdays || [],
+      title: title || 'Alarm',
+      fixedTimestampMs: fixedTimestampMs || 0,
+    });
+    return result || alarmKitId;
+  } catch (e) {
+    return null;
+  }
+}
+
+export async function cancelAlarmKitAlarm(alarmKitId) {
+  const mod = getAlarmKitModule();
+  if (!mod || !alarmKitId) return;
+  try {
+    await mod.cancelAlarm(alarmKitId);
+  } catch (e) {
+    // Already fired or gone; nothing to cancel.
+  }
+}

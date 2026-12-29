@@ -21,6 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
+import { scheduleAlarmKitAlarm } from './src/utils/alarmKit';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -163,9 +164,18 @@ function AppShell() {
   const scheduleSnooze = useCallback(async (fired) => {
     if (!fired) return;
     setFiredAlarm(null);
+    const minutes = Math.max(1, fired.snoozeMinutes || 5);
+    const when = new Date(Date.now() + minutes * 60000);
+    const alarmKitId = await scheduleAlarmKitAlarm({
+      id: null,
+      fixedTimestampMs: when.getTime(),
+      hour24: when.getHours(),
+      minute: when.getMinutes(),
+      weekdays: [],
+      title: fired.label || 'Alarm',
+    });
+    if (alarmKitId) return;
     try {
-      const minutes = Math.max(1, fired.snoozeMinutes || 5);
-      const when = new Date(Date.now() + minutes * 60000);
       await Notifications.scheduleNotificationAsync({
         content: {
           title: fired.label || 'Alarm',

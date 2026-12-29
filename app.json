@@ -12,6 +12,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.ischedule.app",
       "deploymentTarget": "17.0",
+      "infoPlist": {
+        "NSAlarmKitUsageDescription": "Schedule uses alarms to ring at the times you set, even when your phone is on silent or in a Focus mode."
+      },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
           {

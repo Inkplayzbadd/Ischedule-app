@@ -18,6 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
+import { cancelAlarmKitAlarm, scheduleAlarmKitAlarm } from '../utils/alarmKit';
 import AccentGlossFill from './AccentGlossFill';
 
 /**
@@ -181,9 +182,25 @@ function alarmTriggerSpecs(alarm) {
 
 async function scheduleAlarm(alarm) {
   try {
+    // iOS 26+: prefer a real AlarmKit system alarm (rings through
+    // Silent mode + Focus, full-screen alert, survives force-quit).
+    // Falls back to a scheduled local notification everywhere else.
+    const hour24ForAlarmKit = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+    const daysForAlarmKit =
+      Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+        ? alarm.repeatDays
+        : derivedRepeatFromLabel(alarm.label);
+    const alarmKitId = await scheduleAlarmKitAlarm({
+      id: alarm.alarmKitId || null,
+      hour24: hour24ForAlarmKit,
+      minute: alarm.minute,
+      weekdays: daysForAlarmKit.map((d, i) => (d ? i + 1 : null)).filter(Boolean),
+      title: alarm.label || 'Alarm',
+    });
+    if (alarmKitId) return { ids: [], alarmKitId };
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
-    if (!status.granted) return [];
+    if (!status.granted) return { ids: [], alarmKitId: alarm.alarmKitId ?? null };
     try {
       await Notifications.setNotificationChannelAsync('alarms', {
         name: 'Alarms',
@@ -218,13 +235,14 @@ async function scheduleAlarm(alarm) {
       });
       if (id) ids.push(id);
     }
-    return ids;
+    return { ids, alarmKitId: alarm.alarmKitId ?? null };
   } catch (e) {
-    return [];
+    return { ids: [], alarmKitId: alarm.alarmKitId ?? null };
   }
 }
 
 async function cancelAlarm(alarm) {
+  if (alarm.alarmKitId) await cancelAlarmKitAlarm(alarm.alarmKitId);
   const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
   for (const id of [...new Set(ids)]) {
     try {
@@ -801,6 +819,7 @@ export default function TimerPage() {
               ...a,
               notifId: a.notifId ?? null,
               notifIds: Array.isArray(a.notifIds) ? a.notifIds : [],
+              alarmKitId: a.alarmKitId ?? null,
               repeatDays:
                 Array.isArray(a.repeatDays) && a.repeatDays.length === 7
                   ? a.repeatDays
@@ -813,11 +832,18 @@ export default function TimerPage() {
             for (const alarm of restored) {
               if (!alarm.on) continue;
               await cancelAlarm(alarm);
-              const notifIds = await scheduleAlarm(alarm);
-              if (notifIds.length > 0 && !cancelled) {
+              const scheduled = await scheduleAlarm(alarm);
+              if ((scheduled.ids.length > 0 || scheduled.alarmKitId) && !cancelled) {
                 setAlarms((prev) =>
                   prev.map((a) =>
-                    a.id === alarm.id ? { ...a, notifIds, notifId: notifIds[0] || null } : a,
+                    a.id === alarm.id
+                      ? {
+                          ...a,
+                          notifIds: scheduled.ids,
+                          notifId: scheduled.ids[0] || null,
+                          alarmKitId: scheduled.alarmKitId ?? a.alarmKitId ?? null,
+                        }
+                      : a,
                   ),
                 );
               }
@@ -848,10 +874,18 @@ export default function TimerPage() {
       return;
     }
     // Schedule first so the state we persist carries the id.
-    const notifIds = await scheduleAlarm(alarm);
+    const scheduled = await scheduleAlarm(alarm);
     setAlarms((prev) =>
       prev.map((a) =>
-        a.id === alarm.id ? { ...a, on: true, notifIds, notifId: notifIds[0] || null } : a,
+        a.id === alarm.id
+          ? {
+              ...a,
+              on: true,
+              notifIds: scheduled.ids,
+              notifId: scheduled.ids[0] || null,
+              alarmKitId: scheduled.alarmKitId ?? a.alarmKitId ?? null,
+            }
+          : a,
       ),
     );
   };
@@ -1388,6 +1422,7 @@ export default function TimerPage() {
           on: false,
           notifId: null,
           notifIds: [],
+          alarmKitId: null,
           repeatDays: draft.repeatDays,
           soundIdx: draft.soundIdx,
           snoozeOn: draft.snoozeOn,
@@ -1415,8 +1450,13 @@ export default function TimerPage() {
     };
     if (existing.on) {
       await cancelAlarm(existing);
-      const notifIds = await scheduleAlarm(updated);
-      updated = { ...updated, notifIds, notifId: notifIds[0] || null };
+      const scheduled = await scheduleAlarm(updated);
+      updated = {
+        ...updated,
+        notifIds: scheduled.ids,
+        notifId: scheduled.ids[0] || null,
+        alarmKitId: scheduled.alarmKitId ?? updated.alarmKitId ?? null,
+      };
     }
     setAlarms((prev) => prev.map((a) => (a.id === draft.alarmId ? updated : a)));
     closeAlarmEditor();
