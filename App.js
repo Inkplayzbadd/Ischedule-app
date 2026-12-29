@@ -233,6 +233,23 @@ function AppShell() {
           { identifier: 'DISMISS_ALARM', title: 'Dismiss', options: [] },
         ]);
         if (categoryPromise?.catch) categoryPromise.catch(() => {});
+        const timerCategoryPromise = Notifications.setNotificationCategoryAsync('timer', [
+          { identifier: 'DISMISS_TIMER', title: 'Dismiss', options: [] },
+        ]);
+        if (timerCategoryPromise?.catch) timerCategoryPromise.catch(() => {});
+        // Drop stale placeholder notifications scheduled by older
+        // builds (blank 'Schedule' / 'Notification' banners).
+        (async () => {
+          try {
+            const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+            for (const entry of scheduled || []) {
+              const content = entry?.content || {};
+              if (content.title === 'Schedule' && content.body === 'Notification') {
+                await Notifications.cancelScheduledNotificationAsync(entry.identifier);
+              }
+            }
+          } catch (e) {}
+        })();
       } catch (e) {
         // Category actions are iOS-only; ignore elsewhere.
       }
@@ -255,6 +272,13 @@ function AppShell() {
         if (fired) setFiredAlarm(fired);
       });
       responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+        if (response?.actionIdentifier === 'DISMISS_TIMER') {
+          try {
+            const reqId = response.notification?.request?.identifier;
+            if (reqId) Notifications.dismissNotificationAsync(reqId)?.catch?.(() => {});
+          } catch (e) {}
+          return;
+        }
         const fired = toFiredAlarm(response?.notification);
         if (!fired) return;
         if (response?.actionIdentifier === 'RESTART_ALARM') {
@@ -3254,7 +3278,7 @@ function AppShell() {
                 showsVerticalScrollIndicator
                 indicatorStyle="white"
                 style={styles.boardScroll}
-                contentContainerStyle={styles.fabClearance}
+                contentContainerStyle={[styles.fabClearance, { flexGrow: 1 }]}
               >
               <TodoBoard
                 todos={filteredTodos}
