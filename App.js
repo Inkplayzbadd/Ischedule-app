@@ -3338,6 +3338,11 @@ function AppShell() {
                   position: 'absolute',
                   top: 0,
                   bottom: 0,
+                  // Extend through the shared content bottom
+                  // padding (styles.content: spacing.xxxl + 84) so
+                  // the Timer page's floating bottom pill anchors
+                  // to the true screen bottom, not the padded edge.
+                  marginBottom: -(spacing.xxxl + 84),
                   // Timer is always the last page on the right,
                   // whichever way Schedule/Tasks are ordered.
                   left: pageInnerWidth * 2,
