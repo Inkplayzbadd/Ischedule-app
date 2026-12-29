@@ -351,6 +351,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   const [winStart, setWinStart] = useState(value - 8);
   const dragRef = useRef({ startY: 0, startOffset: value, lastY: 0, lastT: 0, velocity: 0, moved: 0, grantY: null, active: false });
   const busyRef = useRef(false);
+  const wheelTargetRef = useRef(null);
 
   const mod = (n) => ((n % count) + count) % count;
 
@@ -395,6 +396,28 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, count, offset]);
 
+  const handleWheel = (event) => {
+    const dy = event?.nativeEvent?.deltaY;
+    if (!dy) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    const start = wheelTargetRef.current ?? offsetValueRef.current;
+    const target = Math.round(start - dy / WHEEL_ITEM_H);
+    wheelTargetRef.current = target;
+    busyRef.current = true;
+    offset.stopAnimation();
+    Animated.spring(offset, {
+      toValue: target,
+      stiffness: 170,
+      damping: 22,
+      mass: 0.7,
+      useNativeDriver: false,
+    }).start(() => {
+      busyRef.current = false;
+      wheelTargetRef.current = null;
+    });
+  };
+
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -405,6 +428,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           Math.abs(gestureState.dy) > 5 && Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
         onPanResponderGrant: (event, gestureState) => {
           busyRef.current = false;
+          wheelTargetRef.current = null;
           offset.stopAnimation();
           const startY = event?.nativeEvent?.pageY ?? gestureState.moveY;
           dragRef.current = {
@@ -478,15 +502,15 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   for (let k = winStart; k < winStart + 17; k++) items.push(k);
 
   return (
-    <View style={{ flex: 1, height: WHEEL_H }} {...panResponder.panHandlers}>
+    <View style={{ flex: 1, height: WHEEL_H }} onWheel={handleWheel} {...panResponder.panHandlers}>
       {items.map((k) => {
         const translateY = offset.interpolate({
           inputRange: [k - 1, k, k + 1],
-          outputRange: [-WHEEL_ITEM_H, 0, WHEEL_ITEM_H],
+          outputRange: [WHEEL_ITEM_H, 0, -WHEEL_ITEM_H],
         });
         const rotateX = offset.interpolate({
           inputRange: [k - 2.5, k - 1, k, k + 1, k + 2.5],
-          outputRange: ['30deg', '12deg', '0deg', '-12deg', '-30deg'],
+          outputRange: ['-30deg', '-12deg', '0deg', '12deg', '30deg'],
         });
         const scale = offset.interpolate({
           inputRange: [k - 2, k, k + 2],
@@ -825,7 +849,6 @@ export default function TimerPage() {
         if (!cancelled && raw) {
           const data = JSON.parse(raw);
           if (Array.isArray(data.recents)) setRecents(data.recents);
-          if (data.hms) setTimerHms(data.hms);
           if (typeof data.label === 'string') setTimerLabel(data.label);
           if (typeof data.soundIdx === 'number') setTimerSoundIdx(data.soundIdx);
           if (data.activeTimer) {
@@ -1183,7 +1206,7 @@ export default function TimerPage() {
               accessibilityState={{ selected }}
               style={styles.tabOption}
             >
-              <Ionicons name={option.icon} size={24} color={selected ? palette.accentText : palette.textDim} />
+              <Ionicons name={option.icon} size={30} color={selected ? palette.accentText : palette.textDim} />
               <Text style={[styles.tabLabel, selected ? styles.tabLabelSelected : null]} numberOfLines={1}>
                 {option.label}
               </Text>
