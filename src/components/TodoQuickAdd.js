@@ -124,9 +124,8 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
               },
             ]}
           >
-          <Pressable
+          <View
             style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
-            onPress={() => dismissKeyboardIfOpen()}
           >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
@@ -221,7 +220,7 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
                 <Text style={styles.addButtonText}>Add</Text>
               </Pressable>
             </View>
-          </Pressable>
+          </View>
           </Animated.View>
         </KeyboardAvoidingView>
       </Pressable>
@@ -269,7 +268,7 @@ function createStyles(palette) {
   },
   handleWrap: {
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 12,
   },
   handle: {
     width: 42,

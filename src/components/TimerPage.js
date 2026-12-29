@@ -1,0 +1,2318 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Modal,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Notifications from 'expo-notifications';
+import { LinearGradient } from 'expo-linear-gradient';
+import { palette, paletteLight, shadow, useTheme } from '../theme';
+import { setPageDragLocked } from '../utils/pageDragLock';
+import AccentGlossFill from './AccentGlossFill';
+
+/**
+ * The Timer page (third top-level pill, beside Schedule/Tasks),
+ * laid out after the iOS Clock app: a centred heading with an
+ * Edit pill up top, big-time rows with a label underneath and a
+ * toggle on the right, and a solid floating bottom pill pinned to
+ * the bottom of the screen switching between Timers / Stopwatch /
+ * Alarms (in that left-to-right order). The selected segment of
+ * the bottom pill is dark blue for every option, like the top
+ * Schedule/Tasks/Timer toggle's blue pill. The blue + FAB from
+ * the other pages is hidden while this page is active (App).
+ *
+ * The Timers option carries the iOS drum wheel picker (see
+ * WheelColumn below) with Label/Sound and Recents;
+ * Alarms is fully intact - and rings: switching an alarm on
+ * schedules a real iOS local notification (weekly when the label
+ * says "Every <weekday>", otherwise the next occurrence) with the
+ * default sound, persisted across relaunches. iOS has no API for
+ * reading Focus/Do Not Disturb state, so banner/sound suppression
+ * follows the system's own Focus rules (shown/sounded normally
+ * when Focus is off; Focus may silence banners per its settings).
+ */
+
+const SUBTABS = [
+  { id: 'timers', label: 'Timers', icon: 'timer-outline' },
+  { id: 'stopwatch', label: 'Stopwatch', icon: 'stopwatch-outline' },
+  { id: 'alarms', label: 'Alarms', icon: 'alarm-outline' },
+];
+const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
+
+const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
+const ALARM_SOUNDS = ['Unfold', 'Radar', 'Alerts', 'Timeless', 'iPhone Round N Round'];
+const SNOOZE_OPTIONS = [5, 10, 15, 20];
+const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WEEKDAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// Snap any saved snooze duration (older versions offered 14 etc.)
+// to the nearest current option.
+function snapSnoozeMinutes(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return SNOOZE_OPTIONS[0];
+  return SNOOZE_OPTIONS.reduce(
+    (best, option) => (Math.abs(option - value) < Math.abs(best - value) ? option : best),
+    SNOOZE_OPTIONS[0],
+  );
+}
+
+const INITIAL_ALARMS = [
+  { id: 1, hour: 5, minute: 35, period: 'AM', label: 'Alarm', on: false, notifId: null },
+  { id: 2, hour: 5, minute: 45, period: 'AM', label: 'WAKE X2', on: false, notifId: null },
+  { id: 3, hour: 6, minute: 20, period: 'AM', label: 'get rdy go out • Every Monday', on: false, notifId: null },
+  { id: 4, hour: 6, minute: 30, period: 'AM', label: 'Every Thursday', on: false, notifId: null },
+  { id: 5, hour: 6, minute: 45, period: 'AM', label: 'wake • Every Thursday', on: false, notifId: null },
+  { id: 6, hour: 7, minute: 0, period: 'AM', label: 'bathe get rdy go out', on: false, notifId: null },
+  { id: 7, hour: 7, minute: 25, period: 'AM', label: 'out', on: false, notifId: null },
+];
+
+const RED = '#FF453A';
+const GREEN = '#30D158';
+const ORANGE = '#FF9F0A';
+
+// Foreground presentation: AppShell pops its own alarm banner
+// (time + label, restart/dismiss buttons) when an alarm fires
+// while the app is open, so the system banner is suppressed here
+// to avoid a duplicate — but the default sound still plays.
+// (Guarded: the web stub may not support a handler.)
+try {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: false,
+      shouldShowList: false,
+      shouldShowAlert: false,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+} catch (e) {
+  // Notifications unavailable on this platform; scheduling below
+  // is likewise best-effort.
+}
+
+const WEEKDAY_BY_LABEL = {
+  Sunday: 1,
+  Monday: 2,
+  Tuesday: 3,
+  Wednesday: 4,
+  Thursday: 5,
+  Friday: 6,
+  Saturday: 7,
+};
+
+// Repeat days (index 0 = Sunday .. 6 = Saturday). Legacy alarms
+// encoded a single weekly repeat in their label text
+// ("... • Every Monday"); newer alarms carry repeatDays directly.
+function derivedRepeatFromLabel(label) {
+  const text = String(label || '');
+  const days = [false, false, false, false, false, false, false];
+  if (/Every day/i.test(text)) return days.fill(true);
+  const every = /Every (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)/i.exec(text);
+  if (every) {
+    const idx = WEEKDAY_FULL.findIndex((d) => d.toLowerCase() === every[1].toLowerCase());
+    if (idx >= 0) days[idx] = true;
+    return days;
+  }
+  if (/Weekdays/i.test(text)) [1, 2, 3, 4, 5].forEach((i) => { days[i] = true; });
+  else if (/Weekends/i.test(text)) { days[0] = true; days[6] = true; }
+  return days;
+}
+
+function baseLabelFromLabel(label) {
+  const text = String(label || '').trim();
+  if (/^Every (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)$/i.test(text)) return '';
+  return text
+    .replace(/\s*•\s*(Every day|Weekdays|Weekends|Every (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday))\s*$/i, '')
+    .trim();
+}
+
+function repeatSummary(days) {
+  if (!Array.isArray(days) || !days.some(Boolean)) return 'Never';
+  if (days.every(Boolean)) return 'Every day';
+  const isWeekdays = days[1] && days[2] && days[3] && days[4] && days[5] && !days[0] && !days[6];
+  if (isWeekdays) return 'Weekdays';
+  if (days[0] && days[6] && days.filter(Boolean).length === 2) return 'Weekends';
+  const selected = days.map((d, i) => (d ? WEEKDAY_FULL[i] : null)).filter(Boolean);
+  return selected.length === 1
+    ? `Every ${selected[0]}`
+    : selected.map((n) => n.slice(0, 3)).join(', ');
+}
+
+function buildAlarmLabel(baseLabel, days) {
+  const base = String(baseLabel || '').trim() || 'Alarm';
+  if (!Array.isArray(days) || !days.some(Boolean)) return base;
+  if (days.every(Boolean)) return `${base} • Every day`;
+  const isWeekdays = days[1] && days[2] && days[3] && days[4] && days[5] && !days[0] && !days[6];
+  if (isWeekdays) return `${base} • Weekdays`;
+  if (days[0] && days[6] && days.filter(Boolean).length === 2) return `${base} • Weekends`;
+  const selected = days.map((d, i) => (d ? WEEKDAY_FULL[i] : null)).filter(Boolean);
+  return selected.length === 1
+    ? `${base} • Every ${selected[0]}`
+    : `${base} • ${selected.map((n) => n.slice(0, 3)).join(', ')}`;
+}
+
+function alarmTriggerSpecs(alarm) {
+  const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+  const days = Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+    ? alarm.repeatDays
+    : derivedRepeatFromLabel(alarm.label);
+  if (days.some(Boolean)) {
+    return days
+      .map((selected, index) =>
+        selected
+          ? { type: 'weekly', weekday: index + 1, hour: hour24, minute: alarm.minute, channelId: 'alarms' }
+          : null,
+      )
+      .filter(Boolean);
+  }
+  const next = new Date();
+  next.setHours(hour24, alarm.minute, 0, 0);
+  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+  return [{ type: 'date', date: next, channelId: 'alarms' }];
+}
+
+async function scheduleAlarm(alarm) {
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
+    if (!status.granted) return [];
+    try {
+      await Notifications.setNotificationChannelAsync('alarms', {
+        name: 'Alarms',
+        importance: Notifications.AndroidImportance.MAX,
+        sound: 'default',
+        vibrationPattern: [0, 250, 250, 250],
+        enableVibrate: true,
+      });
+    } catch (e) {
+      // Android-only; harmless on iOS.
+    }
+    const ids = [];
+    for (const trigger of alarmTriggerSpecs(alarm)) {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: alarm.label || 'Alarm',
+          body: `${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period} alarm`,
+          sound: true,
+          categoryId: 'alarm',
+          data: {
+            kind: 'alarm',
+            alarmId: alarm.id,
+            hour: alarm.hour,
+            minute: alarm.minute,
+            period: alarm.period,
+            label: alarm.label || 'Alarm',
+            snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
+            snoozeOn: alarm.snoozeOn !== false,
+          },
+        },
+        trigger,
+      });
+      if (id) ids.push(id);
+    }
+    return ids;
+  } catch (e) {
+    return [];
+  }
+}
+
+async function cancelAlarm(alarm) {
+  const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
+  for (const id of [...new Set(ids)]) {
+    try {
+      await Notifications.cancelScheduledNotificationAsync(id);
+    } catch (e) {
+      // Already fired or gone; nothing to cancel.
+    }
+  }
+}
+
+
+function formatTimerDuration(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(sec).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${m}:${ss}`;
+}
+
+function timerSublabel(totalSeconds, label) {
+  if (label && label !== 'Timer') return label;
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  if (h > 0) return m > 0 ? `${h} hr ${m} min` : `${h} hr`;
+  if (m > 0) return s > 0 ? `${m} min ${s} sec` : `${m} min`;
+  return `${s} sec`;
+}
+
+async function scheduleTimerEnd(endsAt, label, totalSeconds) {
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
+    if (!status.granted) return null;
+    try {
+      await Notifications.setNotificationChannelAsync('alarms', {
+        name: 'Alarms',
+        importance: Notifications.AndroidImportance.MAX,
+        sound: 'default',
+        vibrationPattern: [0, 250, 250, 250],
+        enableVibrate: true,
+      });
+    } catch (e) {
+      // Android-only; harmless on iOS.
+    }
+    return await Notifications.scheduleNotificationAsync({
+      content: {
+        title: label || 'Timer',
+        body: `${formatTimerDuration(totalSeconds)} timer finished`,
+        sound: true,
+        data: { kind: 'timer' },
+      },
+      trigger: { type: 'date', date: new Date(endsAt), channelId: 'alarms' },
+    });
+  } catch (e) {
+    return null;
+  }
+}
+
+async function cancelTimerNotif(notifId) {
+  if (!notifId) return;
+  try {
+    await Notifications.cancelScheduledNotificationAsync(notifId);
+  } catch (e) {
+    // Already fired or gone; nothing to cancel.
+  }
+}
+
+function formatStopwatch(ms) {
+  const totalCs = Math.floor(ms / 10);
+  const cs = totalCs % 100;
+  const totalSec = Math.floor(totalCs / 100);
+  const sec = totalSec % 60;
+  const min = Math.floor(totalSec / 60);
+  return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function SwipeableRow({ rowId, isLast, styles, onReveal, onHide, children }) {
+  const revealTimerRef = useRef(null);
+  useEffect(
+    () => () => {
+      if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+    },
+    [],
+  );
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderMove: (_event, gesture) => {
+          if (gesture.dx < -28) {
+            // Swiped left and still holding: the red delete circle
+            // pops out after a 0.2s delay (releasing earlier cancels).
+            if (!revealTimerRef.current) {
+              revealTimerRef.current = setTimeout(() => {
+                revealTimerRef.current = null;
+                onReveal(rowId);
+              }, 200);
+            }
+          } else if (gesture.dx > 28) {
+            if (revealTimerRef.current) {
+              clearTimeout(revealTimerRef.current);
+              revealTimerRef.current = null;
+            }
+            onHide(rowId);
+          }
+        },
+        onPanResponderRelease: () => {
+          if (revealTimerRef.current) {
+            clearTimeout(revealTimerRef.current);
+            revealTimerRef.current = null;
+          }
+        },
+        onPanResponderTerminate: () => {
+          if (revealTimerRef.current) {
+            clearTimeout(revealTimerRef.current);
+            revealTimerRef.current = null;
+          }
+        },
+      }),
+    [onHide, onReveal, rowId],
+  );
+  return (
+    <View {...panResponder.panHandlers} style={[styles.row, isLast && styles.rowLast]}>
+      {children}
+    </View>
+  );
+}
+
+function SwitchToggle({ on, onPress, accessibilityLabel, styles, onStyle }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={accessibilityLabel}
+      hitSlop={6}
+      style={[styles.switchTrack, on && (onStyle || styles.switchTrackOn)]}
+    >
+      <View style={[styles.switchThumb, on && styles.switchThumbOn]} />
+    </Pressable>
+  );
+}
+
+
+const TIMERS_STORAGE_KEY = '@ischedule/timers/v1';
+const SOUND_NAMES = ['iPhone Round N Round', 'Radar', 'Alerts', 'Timeless'];
+const WHEEL_ITEM_H = 46;
+const WHEEL_H = WHEEL_ITEM_H * 5;
+// Centre-row geometry: the scrolling number lives in a fixed-width
+// slot (text right-aligned), then a gap, then the static unit
+// label's slot. Items and the unit overlay build the identical
+// centred row, so number + label stay registered at all times and
+// the whole group sits centred in its column.
+const WHEEL_NUMBER_SLOT_W = 38;
+const WHEEL_UNIT_GAP = 6;
+
+const wheelStyles = StyleSheet.create({
+  item: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: WHEEL_ITEM_H,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  numberSlot: {
+    width: WHEEL_NUMBER_SLOT_W,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  text: {
+    fontSize: 24,
+    fontWeight: '600',
+  },
+  unitWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: WHEEL_ITEM_H,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unit: {
+    fontSize: 20,
+    fontWeight: '600',
+  },
+});
+
+// One drum-wheel column of the Timers picker. The offset (in items,
+// float) lives in an Animated.Value; each rendered item tilts back
+// (rotateX), scales down, greys out and fades with its distance
+// from the centre, like a cylinder wrapped around the pill row.
+// The rendered window follows the offset so the column loops
+// forever. Dragging throws with momentum and springs to the
+// nearest whole item; tapping an off-centre item scrolls it to
+// the centre. The unit label stays fixed next to the number.
+function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null, clamp = false }) {
+  const offset = useRef(new Animated.Value(value)).current;
+  const offsetValueRef = useRef(value);
+  const lastReportedRef = useRef(value);
+  const propValueRef = useRef(value);
+  const onChangeRef = useRef(onChange);
+  const onInteractionRef = useRef(onInteractionChange);
+  onChangeRef.current = onChange;
+  onInteractionRef.current = onInteractionChange;
+
+  // Never leave the page locked if this column unmounts mid-gesture.
+  useEffect(() => () => {
+    onInteractionRef.current?.(false);
+  }, []);
+  const [winStart, setWinStart] = useState(value - 8);
+  const dragRef = useRef({ startY: 0, startOffset: value, lastY: 0, lastT: 0, velocity: 0, moved: 0, grantY: null, active: false });
+  const busyRef = useRef(false);
+  const wheelTargetRef = useRef(null);
+  const columnRef = useRef(null);
+
+  const mod = (n) => ((n % count) + count) % count;
+  const clampIndex = (n) => Math.max(0, Math.min(count - 1, n));
+  const clampOffset = (v) => (clamp ? Math.max(-0.45, Math.min(count - 1 + 0.45, v)) : v);
+
+  useEffect(() => {
+    const id = offset.addListener(({ value: v }) => {
+      offsetValueRef.current = v;
+      const center = Math.round(v);
+      setWinStart((ws) => (center < ws + 5 || center > ws + 11 ? center - 8 : ws));
+      const m = clamp ? clampIndex(center) : mod(center);
+      if (m !== lastReportedRef.current) {
+        lastReportedRef.current = m;
+        onChangeRef.current?.(m);
+      }
+    });
+    return () => offset.removeListener(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offset, count]);
+
+  // External changes (recent replay, X reset): spring to the
+  // nearest position congruent to the new value.
+  useEffect(() => {
+    if (propValueRef.current === value) return;
+    propValueRef.current = value;
+    if (dragRef.current.active || busyRef.current) return;
+    const currentAbs = Math.round(offsetValueRef.current);
+    if (clamp) {
+      if (clampIndex(currentAbs) === value) return;
+      offset.stopAnimation();
+      busyRef.current = true;
+      Animated.spring(offset, {
+        toValue: value,
+        stiffness: 170,
+        damping: 22,
+        mass: 0.7,
+        useNativeDriver: false,
+      }).start(() => {
+        busyRef.current = false;
+      });
+      return;
+    }
+    const currentMod = mod(currentAbs);
+    if (currentMod === value) return;
+    let delta = value - currentMod;
+    if (delta > count / 2) delta -= count;
+    if (delta < -count / 2) delta += count;
+    offset.stopAnimation();
+    busyRef.current = true;
+    Animated.spring(offset, {
+      toValue: currentAbs + delta,
+      stiffness: 170,
+      damping: 22,
+      mass: 0.7,
+      useNativeDriver: false,
+    }).start(() => {
+      busyRef.current = false;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, count, offset]);
+
+  const scrollByWheelDelta = (dy) => {
+    if (!dy) return;
+    const start = wheelTargetRef.current ?? offsetValueRef.current;
+    const next = clampOffset(start - dy / WHEEL_ITEM_H);
+    const target = clamp ? clampIndex(Math.round(next)) : Math.round(next);
+    wheelTargetRef.current = next;
+    busyRef.current = true;
+    onInteractionRef.current?.(true);
+    offset.stopAnimation();
+    Animated.spring(offset, {
+      toValue: target,
+      stiffness: 170,
+      damping: 22,
+      mass: 0.7,
+      useNativeDriver: false,
+    }).start(({ finished }) => {
+      if (finished) {
+        busyRef.current = false;
+        wheelTargetRef.current = null;
+        onInteractionRef.current?.(false);
+      }
+    });
+  };
+
+  // Web: non-passive native wheel listener on the column node so
+  // wheeling over a column moves only this wheel — the page behind
+  // it cannot scroll (preventDefault on a passive listener would
+  // be ignored by the browser).
+  useEffect(() => {
+    const node = columnRef.current;
+    if (!node || typeof node.addEventListener !== 'function') return undefined;
+    const handler = (nativeEvent) => {
+      if (!nativeEvent.deltaY) return;
+      nativeEvent.preventDefault();
+      nativeEvent.stopPropagation();
+      const modeScale =
+        nativeEvent.deltaMode === 1 ? 16 : nativeEvent.deltaMode === 2 ? WHEEL_ITEM_H * 5 : 1;
+      scrollByWheelDelta(nativeEvent.deltaY * modeScale);
+    };
+    node.addEventListener('wheel', handler, { passive: false });
+    return () => node.removeEventListener('wheel', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponderCapture: () => true,
+        onStartShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
+        onMoveShouldSetPanResponder: (_event, gestureState) =>
+          Math.abs(gestureState.dy) > 5 && Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
+        onPanResponderGrant: (event, gestureState) => {
+          busyRef.current = false;
+          wheelTargetRef.current = null;
+          onInteractionRef.current?.(true);
+          setPageDragLocked(true);
+          offset.stopAnimation();
+          const startY = event?.nativeEvent?.pageY ?? gestureState.moveY;
+          dragRef.current = {
+            startY,
+            startOffset: offsetValueRef.current,
+            lastY: startY,
+            lastT: Date.now(),
+            velocity: 0,
+            moved: 0,
+            active: true,
+            grantY: event?.nativeEvent?.locationY ?? null,
+          };
+        },
+        onPanResponderMove: (event, gestureState) => {
+          const d = dragRef.current;
+          const now = Date.now();
+          // Content follows the finger 1:1: drag up (dy < 0) moves
+          // the numbers up and the value increases; drag down does
+          // the reverse.
+          const dyTotal = gestureState.dy;
+          d.moved = Math.max(d.moved, Math.abs(dyTotal));
+          const currentY = event?.nativeEvent?.pageY ?? gestureState.moveY;
+          const dt = (now - d.lastT) / 1000;
+          if (dt > 0.016 && currentY != null && d.lastY != null) {
+            const instVel = -((currentY - d.lastY) / dt) / WHEEL_ITEM_H;
+            d.velocity = d.velocity * 0.7 + instVel * 0.3;
+            d.lastY = currentY;
+            d.lastT = now;
+          }
+          offset.setValue(clampOffset(d.startOffset - dyTotal / WHEEL_ITEM_H));
+        },
+        onPanResponderRelease: () => {
+          const d = dragRef.current;
+          const current = offsetValueRef.current;
+          let target;
+          if (d.moved < 8 && d.grantY != null) {
+            target = Math.round(current + (d.grantY - WHEEL_H / 2) / WHEEL_ITEM_H);
+          } else {
+            target = Math.round(current + Math.max(-40, Math.min(40, d.velocity * 0.22)));
+          }
+          if (clamp) target = clampIndex(target);
+          d.active = false;
+          busyRef.current = true;
+          Animated.spring(offset, {
+            toValue: target,
+            stiffness: 160,
+            damping: 21,
+            mass: 0.55,
+            useNativeDriver: false,
+          }).start(({ finished }) => {
+            if (finished) {
+              busyRef.current = false;
+              onInteractionRef.current?.(false);
+            }
+          });
+        },
+        onPanResponderTerminate: () => {
+          dragRef.current.active = false;
+          busyRef.current = true;
+          Animated.spring(offset, {
+            toValue: clamp ? clampIndex(Math.round(offsetValueRef.current)) : Math.round(offsetValueRef.current),
+            stiffness: 160,
+            damping: 21,
+            mass: 0.55,
+            useNativeDriver: false,
+          }).start(({ finished }) => {
+            if (finished) {
+              busyRef.current = false;
+              onInteractionRef.current?.(false);
+            }
+          });
+        },
+      }),
+    [offset],
+  );
+
+  const items = [];
+  for (let k = winStart; k < winStart + 17; k++) items.push(k);
+
+  return (
+    <View ref={columnRef} style={{ flex: 1, height: WHEEL_H }} {...panResponder.panHandlers}>
+      {items.map((k) => {
+        const translateY = offset.interpolate({
+          inputRange: [k - 1, k, k + 1],
+          outputRange: [WHEEL_ITEM_H, 0, -WHEEL_ITEM_H],
+        });
+        const rotateX = offset.interpolate({
+          inputRange: [k - 2.5, k - 1, k, k + 1, k + 2.5],
+          outputRange: ['-30deg', '-12deg', '0deg', '12deg', '30deg'],
+        });
+        const scale = offset.interpolate({
+          inputRange: [k - 2, k, k + 2],
+          outputRange: [0.74, 1, 0.74],
+        });
+        const opacity = offset.interpolate({
+          inputRange: [k - 2.6, k - 1.4, k, k + 1.4, k + 2.6],
+          outputRange: [0, 0.55, 1, 0.55, 0],
+        });
+        const color = offset.interpolate({
+          inputRange: [k - 1, k, k + 1],
+          outputRange: [sideColor, centerColor, sideColor],
+        });
+        return (
+          <Animated.View
+            key={k}
+            pointerEvents="none"
+            style={[
+              wheelStyles.item,
+              {
+                top: WHEEL_H / 2 - WHEEL_ITEM_H / 2,
+                transform: [{ perspective: 700 }, { translateY }, { rotateX }, { scale }],
+              },
+            ]}
+          >
+            <View style={wheelStyles.numberSlot}>
+              <Animated.Text style={[wheelStyles.text, { color, opacity }]}>
+                {clamp && (k < 0 || k >= count) ? '' : labels ? labels[clamp ? k : mod(k)] : pad ? String(mod(k) + labelOffset).padStart(2, '0') : mod(k) + labelOffset}
+              </Animated.Text>
+            </View>
+            <View style={{ width: WHEEL_UNIT_GAP + unitBoxW }} />
+          </Animated.View>
+        );
+      })}
+      <View pointerEvents="none" style={[wheelStyles.unitWrap, { top: WHEEL_H / 2 - WHEEL_ITEM_H / 2 }]}>
+        <View style={{ width: WHEEL_NUMBER_SLOT_W }} />
+        <Text numberOfLines={1} style={[wheelStyles.unit, { color: centerColor, width: unitBoxW, marginLeft: WHEEL_UNIT_GAP }]}>
+          {unit}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+export default function TimerPage() {
+  const palette = useTheme();
+  const styles = palette === paletteLight ? stylesLight : stylesDark;
+  const insets = useSafeAreaInsets();
+  const [tabIndex, setTabIndex] = useState(DEFAULT_TAB_INDEX);
+  const [editing, setEditing] = useState(false);
+  const [alarms, setAlarms] = useState(INITIAL_ALARMS);
+  const [alarmsLoaded, setAlarmsLoaded] = useState(false);
+  const [swipeDeleteId, setSwipeDeleteId] = useState(null);
+  const revealSwipeDelete = useCallback((id) => setSwipeDeleteId(id), []);
+  const hideSwipeDelete = useCallback(
+    (id) => setSwipeDeleteId((prev) => (prev === id ? null : prev)),
+    [],
+  );
+
+  // Stopwatch state (refs keep the interval math exact).
+  const [swRunning, setSwRunning] = useState(false);
+  const [swElapsed, setSwElapsed] = useState(0);
+  const [swLaps, setSwLaps] = useState([]);
+  const swStartRef = useRef(0);
+  const swAccumRef = useRef(0);
+  const swLastLapRef = useRef(0);
+
+  // Timers tab: wheel selection, label/sound, recents, active timer.
+  const [timerHms, setTimerHms] = useState({ h: 0, m: 0, s: 0 });
+  const [timerLabel, setTimerLabel] = useState('Timer');
+  const [timerSoundIdx, setTimerSoundIdx] = useState(0);
+  const [recents, setRecents] = useState([]);
+  const [activeTimer, setActiveTimer] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [wheelActive, setWheelActive] = useState(false);
+  const handleWheelInteraction = useCallback((active) => {
+    setWheelActive(active);
+    setPageDragLocked(active);
+  }, []);
+  const timersLoadedRef = useRef(false);
+
+  // Bottom pill slide + squash (same motion as the top toggle).
+  const [barWidth, setBarWidth] = useState(0);
+  const progress = useRef(new Animated.Value(DEFAULT_TAB_INDEX)).current;
+  const squash = useRef(new Animated.Value(0)).current;
+  const progressValueRef = useRef(DEFAULT_TAB_INDEX);
+  const dragStartProgressRef = useRef(0);
+  const tapStartXRef = useRef(null);
+  const tapMaxDxRef = useRef(0);
+  const squashHeldRef = useRef(false);
+  const segmentWidth = Math.max(0, (barWidth - 8) / SUBTABS.length);
+  const pillTranslateX = progress.interpolate({
+    inputRange: SUBTABS.map((_, i) => i),
+    outputRange: SUBTABS.map((_, i) => i * segmentWidth),
+  });
+  const pillScaleX = squash.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.94, 1, 1.12] });
+  const pillScaleY = squash.interpolate({ inputRange: [-1, 0, 1], outputRange: [1.06, 1, 0.87] });
+
+  const pulseSquash = () => {
+    squash.stopAnimation();
+    squashHeldRef.current = false;
+    Animated.sequence([
+      Animated.timing(squash, { toValue: 1, duration: 110, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(squash, { toValue: -0.5, duration: 130, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(squash, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+    ]).start();
+  };
+
+  useEffect(() => () => setPageDragLocked(false), []);
+
+  useEffect(() => {
+    const listenerId = progress.addListener(({ value: nextValue }) => {
+      progressValueRef.current = nextValue;
+    });
+    return () => progress.removeListener(listenerId);
+  }, [progress]);
+
+  // Same motion as the top Schedule/Tasks/Timer toggle: eased
+  // slide plus squash-and-stretch pulse whenever the tab changes.
+  useEffect(() => {
+    Animated.timing(progress, {
+      toValue: tabIndex,
+      duration: 300,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+    pulseSquash();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress, squash, tabIndex]);
+
+  const tab = SUBTABS[tabIndex];
+
+  // Restore persisted alarms once, then persist every change.
+  // Switched-on alarms are (re)scheduled on load so their
+  // notifications survive relaunches and missed triggers.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(ALARMS_STORAGE_KEY);
+        if (!cancelled && raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const restored = parsed.map((a) => ({
+              ...a,
+              notifId: a.notifId ?? null,
+              notifIds: Array.isArray(a.notifIds) ? a.notifIds : [],
+              repeatDays:
+                Array.isArray(a.repeatDays) && a.repeatDays.length === 7
+                  ? a.repeatDays
+                  : derivedRepeatFromLabel(a.label),
+              soundIdx: typeof a.soundIdx === 'number' ? a.soundIdx : 0,
+              snoozeOn: a.snoozeOn !== false,
+              snoozeMinutes: snapSnoozeMinutes(a.snoozeMinutes),
+            }));
+            setAlarms(restored);
+            for (const alarm of restored) {
+              if (!alarm.on) continue;
+              await cancelAlarm(alarm);
+              const notifIds = await scheduleAlarm(alarm);
+              if (notifIds.length > 0 && !cancelled) {
+                setAlarms((prev) =>
+                  prev.map((a) =>
+                    a.id === alarm.id ? { ...a, notifIds, notifId: notifIds[0] || null } : a,
+                  ),
+                );
+              }
+            }
+          }
+        }
+      } catch (e) {
+        // Storage unavailable; keep the seeded alarms.
+      }
+      if (!cancelled) setAlarmsLoaded(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!alarmsLoaded) return;
+    AsyncStorage.setItem(ALARMS_STORAGE_KEY, JSON.stringify(alarms)).catch(() => {});
+  }, [alarms, alarmsLoaded]);
+
+  const toggleAlarm = async (alarm) => {
+    if (alarm.on) {
+      await cancelAlarm(alarm);
+      setAlarms((prev) =>
+        prev.map((a) => (a.id === alarm.id ? { ...a, on: false, notifId: null, notifIds: [] } : a)),
+      );
+      return;
+    }
+    // Schedule first so the state we persist carries the id.
+    const notifIds = await scheduleAlarm(alarm);
+    setAlarms((prev) =>
+      prev.map((a) =>
+        a.id === alarm.id ? { ...a, on: true, notifIds, notifId: notifIds[0] || null } : a,
+      ),
+    );
+  };
+
+  // Stopwatch ticker.
+  useEffect(() => {
+    if (!swRunning) return undefined;
+    const id = setInterval(() => setSwElapsed(Date.now() - swStartRef.current), 33);
+    return () => clearInterval(id);
+  }, [swRunning]);
+
+  const selectTab = (index) => {
+    setTabIndex(index);
+    setEditing(false);
+    setWheelActive(false);
+  };
+
+  const settleBottomPill = () => {
+    const targetIndex = Math.max(
+      0,
+      Math.min(SUBTABS.length - 1, Math.round(progressValueRef.current)),
+    );
+    Animated.timing(progress, {
+      toValue: targetIndex,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+    pulseSquash();
+    selectTab(targetIndex);
+  };
+
+  // A tap that drifted just past the drag threshold loses its
+  // press when this PanResponder claims the touch, so fall back
+  // to selecting whichever segment the touch started on. Also
+  // releases the page-drag lock taken on pill touch-start.
+  const handleBottomPillRelease = () => {
+    setPageDragLocked(false);
+    const tappedX = tapStartXRef.current;
+    if (tapMaxDxRef.current < 10 && tappedX != null && segmentWidth > 0) {
+      const targetIndex = Math.max(
+        0,
+        Math.min(
+          SUBTABS.length - 1,
+          Math.floor((tappedX - 4) / segmentWidth),
+        ),
+      );
+      progress.stopAnimation();
+      selectTab(targetIndex);
+      pulseSquash();
+      return;
+    }
+    settleBottomPill();
+  };
+
+  // Hold-and-drag the bottom pill exactly like the top toggle:
+  // the segment follows the finger (squashed while held) and
+  // snaps to the nearest tab on release.
+  const bottomPillPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponderCapture: () => {
+          setPageDragLocked(true);
+          return false;
+        },
+        onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
+          Math.abs(gestureState.dx) > 6 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
+        onMoveShouldSetPanResponder: (_event, gestureState) =>
+          Math.abs(gestureState.dx) > 6 &&
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
+        onPanResponderGrant: (event) => {
+          tapStartXRef.current = event?.nativeEvent?.locationX ?? null;
+          tapMaxDxRef.current = 0;
+          setPageDragLocked(true);
+          progress.stopAnimation();
+          dragStartProgressRef.current = progressValueRef.current;
+          squash.stopAnimation();
+          squashHeldRef.current = true;
+          Animated.timing(squash, {
+            toValue: 1,
+            duration: 110,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }).start();
+        },
+        onPanResponderMove: (_event, gestureState) => {
+          tapMaxDxRef.current = Math.max(
+            tapMaxDxRef.current,
+            Math.abs(gestureState.dx),
+          );
+          if (segmentWidth <= 0) return;
+          const next = Math.max(
+            0,
+            Math.min(
+              SUBTABS.length - 1,
+              dragStartProgressRef.current + gestureState.dx / segmentWidth,
+            ),
+          );
+          progress.setValue(next);
+          if (squashHeldRef.current) {
+            squash.stopAnimation();
+            squashHeldRef.current = false;
+          }
+          const travel = Math.min(1, Math.abs(gestureState.dx) / segmentWidth);
+          squash.setValue(0.7 + travel * 0.3);
+        },
+        onPanResponderRelease: handleBottomPillRelease,
+        onPanResponderTerminate: handleBottomPillRelease,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [progress, segmentWidth],
+  );
+
+  const toggleStopwatch = () => {
+    if (swRunning) {
+      swAccumRef.current = Date.now() - swStartRef.current;
+      setSwRunning(false);
+    } else {
+      swStartRef.current = Date.now() - swAccumRef.current;
+      setSwRunning(true);
+    }
+  };
+
+  const pressStopwatchLeft = () => {
+    if (swRunning) {
+      const lapMs = swElapsed - swLastLapRef.current;
+      swLastLapRef.current = swElapsed;
+      setSwLaps((prev) => [...prev, { id: prev.length + 1, ms: lapMs }]);
+    } else {
+      swAccumRef.current = 0;
+      swLastLapRef.current = 0;
+      setSwElapsed(0);
+      setSwLaps([]);
+    }
+  };
+
+  const renderDeleteButton = (onDelete, label) => (
+    <Pressable
+      onPress={onDelete}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={styles.deleteButton}
+    >
+      <Ionicons name="remove" size={15} color="#FFFFFF" />
+    </Pressable>
+  );
+
+  // ---- Timers tab logic ----
+  const activeTimerRef = useRef(null);
+  useEffect(() => {
+    activeTimerRef.current = activeTimer;
+  }, [activeTimer]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(TIMERS_STORAGE_KEY);
+        if (!cancelled && raw) {
+          const data = JSON.parse(raw);
+          if (Array.isArray(data.recents)) setRecents(data.recents);
+          if (typeof data.label === 'string') setTimerLabel(data.label);
+          if (typeof data.soundIdx === 'number') setTimerSoundIdx(data.soundIdx);
+          if (data.activeTimer) {
+            const at = data.activeTimer;
+            if (at.endsAt && at.endsAt <= Date.now()) {
+              setActiveTimer(null);
+            } else {
+              setActiveTimer(at);
+              if (at.endsAt && !at.notifId) {
+                scheduleTimerEnd(at.endsAt, at.label, at.totalSeconds).then((id) => {
+                  if (id) {
+                    setActiveTimer((prev) =>
+                      prev && prev.endsAt === at.endsAt ? { ...prev, notifId: id } : prev,
+                    );
+                  }
+                });
+              }
+            }
+          }
+        }
+      } catch (e) {
+        // Corrupt save: fall back to defaults.
+      }
+      if (!cancelled) timersLoadedRef.current = true;
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!timersLoadedRef.current) return;
+    AsyncStorage.setItem(
+      TIMERS_STORAGE_KEY,
+      JSON.stringify({
+        recents,
+        hms: timerHms,
+        label: timerLabel,
+        soundIdx: timerSoundIdx,
+        activeTimer,
+      }),
+    ).catch(() => {});
+  }, [recents, timerHms, timerLabel, timerSoundIdx, activeTimer]);
+
+  const activeEndsAt = activeTimer?.endsAt || null;
+  useEffect(() => {
+    if (!activeEndsAt) return undefined;
+    const iv = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (activeEndsAt <= now) setActiveTimer(null);
+    }, 200);
+    return () => clearInterval(iv);
+  }, [activeEndsAt]);
+
+  const startTimerFromPicker = async () => {
+    const totalSeconds = timerHms.h * 3600 + timerHms.m * 60 + timerHms.s;
+    if (totalSeconds <= 0) return;
+    const labelText = timerLabel.trim() || 'Timer';
+    const recentId = `${totalSeconds}|${labelText}`;
+    setRecents((prev) => {
+      const existing = prev.find((r) => r.totalSeconds === totalSeconds && r.label === labelText);
+      const entry = existing || { id: recentId, totalSeconds, label: labelText };
+      return [entry, ...prev.filter((r) => r.id !== entry.id)].slice(0, 20);
+    });
+    const previous = activeTimerRef.current;
+    if (previous?.notifId) cancelTimerNotif(previous.notifId);
+    const endsAt = Date.now() + totalSeconds * 1000;
+    const notifId = await scheduleTimerEnd(endsAt, labelText, totalSeconds);
+    setActiveTimer({ recentId, label: labelText, totalSeconds, endsAt, remainingMs: null, notifId });
+    setNowMs(Date.now());
+  };
+
+  const pauseTimer = () => {
+    const at = activeTimerRef.current;
+    if (!at?.endsAt) return;
+    const remainingMs = Math.max(0, at.endsAt - Date.now());
+    cancelTimerNotif(at.notifId);
+    setActiveTimer({ ...at, endsAt: null, remainingMs, notifId: null });
+  };
+
+  const resumeTimer = async () => {
+    const at = activeTimerRef.current;
+    if (!at || at.endsAt || at.remainingMs == null) return;
+    const endsAt = Date.now() + at.remainingMs;
+    const notifId = await scheduleTimerEnd(endsAt, at.label, at.totalSeconds);
+    setActiveTimer({ ...at, endsAt, remainingMs: null, notifId });
+    setNowMs(Date.now());
+  };
+
+  const cancelActiveTimer = () => {
+    const at = activeTimerRef.current;
+    if (at?.notifId) cancelTimerNotif(at.notifId);
+    setActiveTimer(null);
+    setTimerHms({ h: 0, m: 0, s: 0 });
+  };
+
+  const mainTimerPress = () => {
+    const at = activeTimerRef.current;
+    if (at?.endsAt) pauseTimer();
+    else if (at) resumeTimer();
+    else startTimerFromPicker();
+  };
+
+  const playRecent = async (recent) => {
+    setTimerHms({
+      h: Math.floor(recent.totalSeconds / 3600),
+      m: Math.floor((recent.totalSeconds % 3600) / 60),
+      s: recent.totalSeconds % 60,
+    });
+    setTimerLabel(recent.label || 'Timer');
+    const at = activeTimerRef.current;
+    if (at?.notifId) cancelTimerNotif(at.notifId);
+    const endsAt = Date.now() + recent.totalSeconds * 1000;
+    const notifId = await scheduleTimerEnd(endsAt, recent.label, recent.totalSeconds);
+    setActiveTimer({
+      recentId: recent.id,
+      label: recent.label,
+      totalSeconds: recent.totalSeconds,
+      endsAt,
+      remainingMs: null,
+      notifId,
+    });
+    setNowMs(Date.now());
+  };
+
+  const deleteRecent = (recent) => {
+    setRecents((prev) => prev.filter((r) => r.id !== recent.id));
+    const at = activeTimerRef.current;
+    if (at && at.recentId === recent.id) {
+      if (at.notifId) cancelTimerNotif(at.notifId);
+      setActiveTimer(null);
+    }
+  };
+
+  const renderTimers = () => {
+    const isLight = palette === paletteLight;
+    const centerPillBg = isLight ? '#E7E7EC' : '#1C1C1E';
+    const centerText = isLight ? '#1C1C1E' : '#FFFFFF';
+    const fadeColor = palette.bg;
+    const running = Boolean(activeTimer?.endsAt);
+    const activeRemainingMs = activeTimer
+      ? activeTimer.endsAt
+        ? Math.max(0, activeTimer.endsAt - nowMs)
+        : activeTimer.remainingMs || 0
+      : 0;
+    return (
+      <View>
+        <View style={styles.wheelWrap}>
+          <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
+          <View style={styles.wheelRow}>
+            <WheelColumn count={24} value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, h: v }))} />
+            <WheelColumn count={60} value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, m: v }))} />
+            <WheelColumn count={60} value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, s: v }))} />
+          </View>
+          <LinearGradient colors={[fadeColor, 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
+          <LinearGradient colors={['transparent', fadeColor]} style={styles.wheelFadeBottom} pointerEvents="none" />
+        </View>
+        {activeTimer ? (
+          <Text style={styles.timerStatus}>
+            {formatTimerDuration(Math.ceil(activeRemainingMs / 1000))} remaining
+          </Text>
+        ) : null}
+        <View style={styles.timerButtonsRow}>
+          <Pressable onPress={cancelActiveTimer} accessibilityRole="button" accessibilityLabel="Cancel timer" style={styles.timerCircleBtn}>
+            <Ionicons name="close" size={30} color="#8E8E93" />
+          </Pressable>
+          <Pressable onPress={mainTimerPress} accessibilityRole="button" accessibilityLabel={running ? 'Pause timer' : 'Start timer'} style={[styles.timerCircleBtn, styles.timerPlayBtn]}>
+            <Ionicons name={running ? 'pause' : 'play'} size={32} color={GREEN} />
+          </Pressable>
+        </View>
+        <View style={styles.timerCard}>
+          <View style={styles.timerCardRow}>
+            <Text style={styles.timerCardLabel}>Label</Text>
+            <TextInput value={timerLabel} onChangeText={setTimerLabel} style={styles.timerCardInput} placeholder="Timer" placeholderTextColor={palette.textFaint} returnKeyType="done" maxLength={30} />
+          </View>
+          <View style={styles.timerCardDivider} />
+          <Pressable onPress={() => setTimerSoundIdx((i) => (i + 1) % SOUND_NAMES.length)} accessibilityRole="button" accessibilityLabel="Timer sound" style={styles.timerCardRow}>
+            <Text style={styles.timerCardLabel}>Sound</Text>
+            <View style={styles.timerSoundValue}>
+              <Text style={styles.timerCardValue} numberOfLines={1}>{SOUND_NAMES[timerSoundIdx]}</Text>
+              <Ionicons name="chevron-forward" size={18} color={palette.textFaint} />
+            </View>
+          </Pressable>
+        </View>
+        <Text style={styles.recentsTitle}>Recents</Text>
+        {recents.length === 0 ? <Text style={styles.noRecents}>No recent timers</Text> : null}
+        {recents.map((recent) => {
+          const isActiveRecent = Boolean(activeTimer) && activeTimer.recentId === recent.id;
+          const recentRemainingMs = isActiveRecent
+            ? activeTimer.endsAt
+              ? Math.max(0, activeTimer.endsAt - nowMs)
+              : activeTimer.remainingMs || 0
+            : 0;
+          const bigText = isActiveRecent
+            ? formatTimerDuration(Math.ceil(recentRemainingMs / 1000))
+            : formatTimerDuration(recent.totalSeconds);
+          const recentRunning = isActiveRecent && Boolean(activeTimer.endsAt);
+          return (
+            <View key={recent.id} style={styles.recentRow}>
+              {editing ? (
+                <Pressable onPress={() => deleteRecent(recent)} accessibilityRole="button" accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`} style={styles.recentDeleteBtn}>
+                  <Ionicons name="remove" size={16} color="#FFFFFF" />
+                </Pressable>
+              ) : null}
+              <View style={styles.recentTexts}>
+                <Text style={[styles.recentTime, isActiveRecent ? styles.recentTimeActive : null]}>{bigText}</Text>
+                <Text style={styles.recentSub}>{timerSublabel(recent.totalSeconds, recent.label)}</Text>
+              </View>
+              <Pressable onPress={() => (isActiveRecent ? mainTimerPress() : playRecent(recent))} accessibilityRole="button" accessibilityLabel={recentRunning ? 'Pause recent timer' : 'Play recent timer'} style={styles.recentPlayBtn}>
+                <Ionicons name={recentRunning ? 'pause' : 'play'} size={24} color={GREEN} />
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+    );
+  };
+
+  // ---- Add/Edit Alarm sheet (slide-up modal) ----
+  const [alarmEditor, setAlarmEditor] = useState(null);
+  const [alarmWheelActive, setAlarmWheelActive] = useState(false);
+  const alarmSheetY = useRef(new Animated.Value(1000)).current;
+  const alarmBackdropAnim = useRef(new Animated.Value(0)).current;
+  const alarmClosingRef = useRef(false);
+  const alarmOpenRef = useRef(false);
+  const alarmEditorRef = useRef(null);
+  useEffect(() => {
+    alarmEditorRef.current = alarmEditor;
+  }, [alarmEditor]);
+
+  const openAddAlarm = useCallback(() => {
+    alarmClosingRef.current = false;
+    setAlarmEditor({
+      mode: 'add',
+      alarmId: null,
+      hour: 7,
+      minute: 0,
+      period: 'AM',
+      repeatDays: [false, false, false, false, false, false, false],
+      label: 'Alarm',
+      soundIdx: 0,
+      snoozeOn: true,
+      snoozeMinutes: SNOOZE_OPTIONS[0],
+    });
+  }, []);
+
+  const openEditAlarm = useCallback((alarm) => {
+    alarmClosingRef.current = false;
+    setAlarmEditor({
+      mode: 'edit',
+      alarmId: alarm.id,
+      hour: alarm.hour,
+      minute: alarm.minute,
+      period: alarm.period,
+      repeatDays:
+        Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+          ? alarm.repeatDays
+          : derivedRepeatFromLabel(alarm.label),
+      label: baseLabelFromLabel(alarm.label) || 'Alarm',
+      soundIdx: typeof alarm.soundIdx === 'number' ? alarm.soundIdx : 0,
+      snoozeOn: alarm.snoozeOn !== false,
+      snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
+    });
+  }, []);
+
+  // Entrance runs only on the null -> open transition (draft updates
+  // from the wheels must not replay it).
+  useEffect(() => {
+    const isOpen = alarmEditor !== null;
+    if (isOpen && !alarmOpenRef.current) {
+      alarmSheetY.setValue(1000);
+      alarmBackdropAnim.setValue(0);
+      Animated.spring(alarmSheetY, {
+        toValue: 0,
+        stiffness: 170,
+        damping: 26,
+        mass: 0.9,
+        useNativeDriver: true,
+      }).start();
+      Animated.timing(alarmBackdropAnim, {
+        toValue: 1,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    }
+    alarmOpenRef.current = isOpen;
+  }, [alarmEditor, alarmSheetY, alarmBackdropAnim]);
+
+  const closeAlarmEditor = useCallback(() => {
+    if (alarmClosingRef.current) return;
+    alarmClosingRef.current = true;
+    Animated.spring(alarmSheetY, {
+      toValue: 1000,
+      stiffness: 190,
+      damping: 28,
+      mass: 0.9,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        setAlarmEditor(null);
+        alarmOpenRef.current = false;
+      } else {
+        alarmClosingRef.current = false;
+      }
+    });
+    Animated.timing(alarmBackdropAnim, {
+      toValue: 0,
+      duration: 180,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [alarmSheetY, alarmBackdropAnim]);
+
+  // Swipe-down on the header dismisses (spring back if short).
+  const alarmHeaderPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gestureState) =>
+          Math.abs(gestureState.dy) > 8 && Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
+        onPanResponderGrant: () => {
+          alarmSheetY.stopAnimation();
+        },
+        onPanResponderMove: (_event, gestureState) => {
+          alarmSheetY.setValue(Math.max(0, gestureState.dy));
+        },
+        onPanResponderRelease: (_event, gestureState) => {
+          if (gestureState.dy > 90) {
+            closeAlarmEditor();
+          } else {
+            Animated.spring(alarmSheetY, {
+              toValue: 0,
+              stiffness: 200,
+              damping: 26,
+              mass: 0.8,
+              useNativeDriver: true,
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(alarmSheetY, {
+            toValue: 0,
+            stiffness: 200,
+            damping: 26,
+            mass: 0.8,
+            useNativeDriver: true,
+          }).start();
+        },
+      }),
+    [alarmSheetY, closeAlarmEditor],
+  );
+
+  const updateAlarmDraft = useCallback((patch) => {
+    setAlarmEditor((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
+
+  const saveAlarmEditor = async () => {
+    const draft = alarmEditorRef.current;
+    if (!draft) return;
+    const label = buildAlarmLabel(draft.label, draft.repeatDays);
+    if (draft.mode === 'add') {
+      setAlarms((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          hour: draft.hour,
+          minute: draft.minute,
+          period: draft.period,
+          label,
+          on: false,
+          notifId: null,
+          notifIds: [],
+          repeatDays: draft.repeatDays,
+          soundIdx: draft.soundIdx,
+          snoozeOn: draft.snoozeOn,
+          snoozeMinutes: draft.snoozeMinutes,
+        },
+      ]);
+      closeAlarmEditor();
+      return;
+    }
+    const existing = alarms.find((a) => a.id === draft.alarmId);
+    if (!existing) {
+      closeAlarmEditor();
+      return;
+    }
+    let updated = {
+      ...existing,
+      hour: draft.hour,
+      minute: draft.minute,
+      period: draft.period,
+      label,
+      repeatDays: draft.repeatDays,
+      soundIdx: draft.soundIdx,
+      snoozeOn: draft.snoozeOn,
+      snoozeMinutes: draft.snoozeMinutes,
+    };
+    if (existing.on) {
+      await cancelAlarm(existing);
+      const notifIds = await scheduleAlarm(updated);
+      updated = { ...updated, notifIds, notifId: notifIds[0] || null };
+    }
+    setAlarms((prev) => prev.map((a) => (a.id === draft.alarmId ? updated : a)));
+    closeAlarmEditor();
+  };
+
+  const deleteAlarmFromSheet = async () => {
+    const draft = alarmEditorRef.current;
+    if (!draft || draft.mode !== 'edit') return;
+    const existing = alarms.find((a) => a.id === draft.alarmId);
+    if (existing?.on) await cancelAlarm(existing);
+    setAlarms((prev) => prev.filter((a) => a.id !== draft.alarmId));
+    closeAlarmEditor();
+  };
+
+  const renderAlarmEditorSheet = () => {
+    const draft = alarmEditor;
+    if (!draft) return null;
+    const isEdit = draft.mode === 'edit';
+    return (
+      <Modal visible transparent animationType="none" onRequestClose={closeAlarmEditor} statusBarTranslucent>
+        <View style={styles.alarmEditorRoot}>
+          <Animated.View style={[styles.alarmEditorBackdrop, { opacity: alarmBackdropAnim }]}>
+            <Pressable
+              style={{ flex: 1 }}
+              onPress={closeAlarmEditor}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss alarm editor"
+            />
+          </Animated.View>
+          <Animated.View
+            style={[styles.alarmEditorSheet, { transform: [{ translateY: alarmSheetY }] }]}
+          >
+            <View style={styles.alarmEditorHeader} {...alarmHeaderPanResponder.panHandlers}>
+              <Pressable
+                onPress={closeAlarmEditor}
+                accessibilityRole="button"
+                accessibilityLabel="Close alarm editor"
+                style={styles.alarmEditorIconBtn}
+              >
+                <Ionicons name="close" size={20} color="#FFFFFF" />
+              </Pressable>
+              <Text style={styles.alarmEditorTitle}>{isEdit ? 'Edit Alarm' : 'Add Alarm'}</Text>
+              <Pressable
+                onPress={saveAlarmEditor}
+                accessibilityRole="button"
+                accessibilityLabel="Save alarm"
+                style={styles.alarmEditorSaveBtn}
+              >
+                <Ionicons name="checkmark" size={22} color="#FFFFFF" />
+              </Pressable>
+            </View>
+            <ScrollView
+              style={styles.alarmEditorScroll}
+              contentContainerStyle={[styles.alarmEditorContent, { paddingBottom: insets.bottom + 24 }]}
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+              scrollEnabled={!alarmWheelActive}
+            >
+              <View style={styles.alarmWheelWrap}>
+                <View style={styles.alarmWheelPill} pointerEvents="none" />
+                <View style={styles.wheelRow}>
+                  <WheelColumn count={12} value={draft.hour - 1} labelOffset={1} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ hour: v + 1 })} />
+                  <WheelColumn count={60} value={draft.minute} pad unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ minute: v })} />
+                  <WheelColumn count={2} clamp value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
+                </View>
+                <LinearGradient colors={['#000000', 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
+                <LinearGradient colors={['transparent', '#000000']} style={styles.wheelFadeBottom} pointerEvents="none" />
+              </View>
+              <View style={styles.alarmCard}>
+                <View style={styles.alarmCardHeaderRow}>
+                  <Text style={styles.alarmCardLabel}>Repeat</Text>
+                  <Text style={styles.alarmCardValue}>{repeatSummary(draft.repeatDays)}</Text>
+                </View>
+                <View style={styles.alarmDivider} />
+                <View style={styles.alarmDayRow}>
+                  {WEEKDAY_LETTERS.map((letter, index) => {
+                    const selected = draft.repeatDays[index];
+                    return (
+                      <Pressable
+                        key={index}
+                        onPress={() =>
+                          updateAlarmDraft({
+                            repeatDays: draft.repeatDays.map((d, i) => (i === index ? !d : d)),
+                          })
+                        }
+                        accessibilityRole="button"
+                        accessibilityLabel={`Repeat ${WEEKDAY_FULL[index]}`}
+                        accessibilityState={{ selected }}
+                        style={[styles.alarmDayToggle, selected ? styles.alarmDayToggleSelected : null]}
+                      >
+                        <Text style={styles.alarmDayText}>{letter}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.alarmCard}>
+                <View style={styles.alarmSettingRow}>
+                  <Text style={styles.alarmCardLabel}>Label</Text>
+                  <TextInput
+                    value={draft.label}
+                    onChangeText={(text) => updateAlarmDraft({ label: text })}
+                    style={styles.alarmLabelInput}
+                    placeholder="Alarm"
+                    placeholderTextColor="#8E8E93"
+                    returnKeyType="done"
+                    maxLength={40}
+                  />
+                </View>
+                <View style={styles.alarmDivider} />
+                <Pressable
+                  onPress={() => updateAlarmDraft({ soundIdx: (draft.soundIdx + 1) % ALARM_SOUNDS.length })}
+                  accessibilityRole="button"
+                  accessibilityLabel="Alarm sound"
+                  style={styles.alarmSettingRow}
+                >
+                  <Text style={styles.alarmCardLabel}>Sound</Text>
+                  <View style={styles.alarmSoundValue}>
+                    <Text style={styles.alarmCardValue} numberOfLines={1}>
+                      {ALARM_SOUNDS[draft.soundIdx] || ALARM_SOUNDS[0]}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={18} color="#8E8E93" />
+                  </View>
+                </Pressable>
+                <View style={styles.alarmDivider} />
+                <View style={styles.alarmSettingRow}>
+                  <Text style={styles.alarmCardLabel}>Snooze</Text>
+                  <SwitchToggle
+                    on={draft.snoozeOn}
+                    onPress={() => updateAlarmDraft({ snoozeOn: !draft.snoozeOn })}
+                    accessibilityLabel="Snooze"
+                    styles={styles}
+                    onStyle={styles.alarmSnoozeTrackOn}
+                  />
+                </View>
+                <View style={styles.alarmDivider} />
+                <Pressable
+                  onPress={() => {
+                    if (!draft.snoozeOn) return;
+                    const idx = SNOOZE_OPTIONS.indexOf(draft.snoozeMinutes);
+                    updateAlarmDraft({
+                      snoozeMinutes: SNOOZE_OPTIONS[(idx + 1) % SNOOZE_OPTIONS.length] || SNOOZE_OPTIONS[0],
+                    });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Snooze duration"
+                  style={styles.alarmSettingRow}
+                >
+                  <Text style={styles.alarmCardLabel}>Snooze Duration</Text>
+                  <Text style={[styles.alarmSnoozeValue, !draft.snoozeOn ? styles.alarmSnoozeValueDim : null]}>
+                    {draft.snoozeMinutes} min
+                  </Text>
+                </Pressable>
+              </View>
+              {isEdit ? (
+                <Pressable
+                  onPress={deleteAlarmFromSheet}
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete alarm"
+                  style={styles.alarmDeleteBtn}
+                >
+                  <Text style={styles.alarmDeleteText}>Delete Alarm</Text>
+                </Pressable>
+              ) : null}
+            </ScrollView>
+          </Animated.View>
+        </View>
+      </Modal>
+    );
+  };
+
+  const renderAlarms = () => (
+    <View>
+      {alarms.map((alarm, index) => (
+        <SwipeableRow
+          key={alarm.id}
+          rowId={`alarm-${alarm.id}`}
+          isLast={index === alarms.length - 1}
+          styles={styles}
+          onReveal={revealSwipeDelete}
+          onHide={hideSwipeDelete}
+        >
+          {editing ? renderDeleteButton(() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)), `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : null}
+          <Pressable
+            style={styles.rowMain}
+            onPress={() => {
+              if (swipeDeleteId === `alarm-${alarm.id}`) hideSwipeDelete(`alarm-${alarm.id}`);
+              else openEditAlarm(alarm);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
+          >
+            <View style={styles.timeRow}>
+              <Text style={[styles.bigTime, alarm.on && styles.bigTimeOn]}>
+                {alarm.hour}:{String(alarm.minute).padStart(2, '0')}
+              </Text>
+              <Text style={[styles.period, alarm.on && styles.bigTimeOn]}>{alarm.period}</Text>
+            </View>
+            <Text style={styles.rowLabel} numberOfLines={1}>{alarm.label}</Text>
+          </Pressable>
+          {swipeDeleteId === `alarm-${alarm.id}` ? (
+            <Pressable
+              onPress={() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id))}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
+              style={styles.swipeDeleteButton}
+            >
+              <Ionicons name="remove" size={18} color="#FFFFFF" />
+            </Pressable>
+          ) : (
+            <SwitchToggle
+              styles={styles}
+              on={alarm.on}
+              accessibilityLabel={`Alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
+              onPress={() => toggleAlarm(alarm)}
+            />
+          )}
+        </SwipeableRow>
+      ))}
+    </View>
+  );
+
+  const renderStopwatch = () => (
+    <View style={styles.stopwatchWrap}>
+      <Text style={styles.stopwatchTime}>{formatStopwatch(swElapsed)}</Text>
+      <View style={styles.stopwatchButtons}>
+        <Pressable
+          onPress={pressStopwatchLeft}
+          accessibilityRole="button"
+          accessibilityLabel={swRunning ? 'Lap' : 'Reset stopwatch'}
+          style={styles.stopwatchLeftButton}
+        >
+          <Text style={styles.stopwatchLeftText}>{swRunning ? 'Lap' : 'Reset'}</Text>
+        </Pressable>
+        <Pressable
+          onPress={toggleStopwatch}
+          accessibilityRole="button"
+          accessibilityLabel={swRunning ? 'Stop stopwatch' : 'Start stopwatch'}
+          style={[styles.stopwatchRightButton, swRunning ? styles.stopwatchStopButton : styles.stopwatchStartButton]}
+        >
+          <Text style={[styles.stopwatchRightText, swRunning ? styles.stopwatchStopText : styles.stopwatchStartText]}>
+            {swRunning ? 'Stop' : 'Start'}
+          </Text>
+        </Pressable>
+      </View>
+      {swLaps.map((lap) => (
+        <View key={lap.id} style={styles.lapRow}>
+          <Text style={styles.lapLabel}>Lap {lap.id}</Text>
+          <Text style={styles.lapTime}>{formatStopwatch(lap.ms)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+
+  const showEdit = tab.id === 'alarms' || tab.id === 'timers';
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.header}>
+        <View style={styles.headerSide}>
+          {showEdit ? (
+            <Pressable
+              onPress={() => setEditing((v) => !v)}
+              accessibilityRole="button"
+              accessibilityLabel={editing ? 'Done editing' : 'Edit'}
+              style={styles.editButton}
+            >
+              <Text style={styles.editButtonText}>{editing ? 'Done' : 'Edit'}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {tab.id !== 'alarms' ? <Text style={styles.heading}>{tab.label}</Text> : null}
+        <View style={[styles.headerSide, styles.headerSideRight]} />
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+        scrollEnabled={!wheelActive}
+      >
+        {tab.id === 'alarms' ? renderAlarms() : null}
+        {tab.id === 'stopwatch' ? renderStopwatch() : null}
+        {tab.id === 'timers' ? renderTimers() : null}
+      </ScrollView>
+
+      <Pressable
+        onPress={openAddAlarm}
+        accessibilityRole="button"
+        accessibilityLabel="Add"
+        style={[styles.addTimerButton, { bottom: insets.bottom + 88 }]}
+      >
+        <AccentGlossFill />
+        <Ionicons name="add" size={32} color={palette.onAccent} />
+      </Pressable>
+
+      <View
+        {...bottomPillPanResponder.panHandlers}
+        style={[styles.tabBar, { bottom: insets.bottom + 10 }]}
+        onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
+        onTouchStartCapture={() => setPageDragLocked(true)}
+        onTouchEnd={() => setPageDragLocked(false)}
+        onTouchCancel={() => setPageDragLocked(false)}
+      >
+        {segmentWidth > 0 ? (
+          <Animated.View
+            style={[
+              styles.tabBarPill,
+              {
+                width: segmentWidth,
+                transform: [{ translateX: pillTranslateX }, { scaleX: pillScaleX }, { scaleY: pillScaleY }],
+              },
+            ]}
+          />
+        ) : null}
+        {SUBTABS.map((option, index) => {
+          const selected = index === tabIndex;
+          return (
+            <Pressable
+              key={option.id}
+              onPress={() => selectTab(index)}
+              accessibilityRole="tab"
+              accessibilityLabel={`${option.label} tab`}
+              accessibilityState={{ selected }}
+              style={styles.tabOption}
+            >
+              <Ionicons name={option.icon} size={30} color={selected ? palette.accentText : palette.textDim} />
+              <Text style={[styles.tabLabel, selected ? styles.tabLabelSelected : null]} numberOfLines={1}>
+                {option.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {renderAlarmEditorSheet()}
+    </View>
+  );
+}
+
+function createStyles(palette) {
+  return StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    marginBottom: 6,
+  },
+  headerSide: {
+    flex: 1,
+    alignItems: 'flex-start',
+  },
+  headerSideRight: {
+    alignItems: 'flex-end',
+  },
+  heading: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: palette.text,
+  },
+  editButton: {
+    height: 36,
+    paddingHorizontal: 16,
+    borderRadius: 18,
+    backgroundColor: palette.surface2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: palette.text,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    // Clearance for the floating bottom pill.
+    paddingBottom: 118,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.separator,
+  },
+  rowLast: {
+    borderBottomWidth: 0,
+  },
+  rowMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  bigTime: {
+    fontSize: 56,
+    fontWeight: '400',
+    color: '#8E8E93',
+  },
+  bigTimeOn: {
+    color: palette.text,
+  },
+  period: {
+    fontSize: 26,
+    fontWeight: '500',
+    color: '#8E8E93',
+    marginLeft: 5,
+  },
+  rowLabel: {
+    fontSize: 16,
+    color: palette.textDim,
+    marginTop: 1,
+  },
+  deleteButton: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: RED,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  // Red circle revealed by swiping a row left; it sits where the
+  // toggle pill was (the toggle hides while it is showing).
+  swipeDeleteButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: RED,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 12,
+  },
+  switchTrack: {
+    width: 51,
+    height: 31,
+    borderRadius: 16,
+    backgroundColor: '#39393D',
+    padding: 2,
+    justifyContent: 'center',
+    marginLeft: 12,
+  },
+  switchTrackOn: {
+    backgroundColor: GREEN,
+  },
+  switchThumb: {
+    width: 27,
+    height: 27,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    alignSelf: 'flex-start',
+  },
+  switchThumbOn: {
+    alignSelf: 'flex-end',
+  },
+  stopwatchWrap: {
+    alignItems: 'stretch',
+    paddingTop: 48,
+  },
+  stopwatchTime: {
+    fontSize: 72,
+    fontWeight: '500',
+    color: palette.text,
+    textAlign: 'center',
+  },
+  stopwatchButtons: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    marginTop: 36,
+  },
+  stopwatchLeftButton: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: palette.surface2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stopwatchLeftText: {
+    fontSize: 16,
+    color: palette.text,
+  },
+  stopwatchRightButton: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stopwatchStartButton: {
+    backgroundColor: 'rgba(48, 209, 88, 0.16)',
+  },
+  stopwatchStopButton: {
+    backgroundColor: 'rgba(255, 69, 58, 0.16)',
+  },
+  stopwatchRightText: {
+    fontSize: 16,
+  },
+  stopwatchStartText: {
+    color: GREEN,
+  },
+  stopwatchStopText: {
+    color: RED,
+  },
+  lapRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    marginTop: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.separator,
+  },
+  lapLabel: {
+    fontSize: 16,
+    color: palette.textDim,
+  },
+  lapTime: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: palette.text,
+    fontVariant: ['tabular-nums'],
+  },
+  // Floating bottom pill pinned to the bottom of the screen
+  // (solid, like the Schedule/Tasks toggle - never transparent)
+  // with a sliding selected segment in its original colour;
+  // the selected icon + label use the brighter accent colour.
+  addTimerButton: {
+    position: 'absolute',
+    right: 16,
+    bottom: 88,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadow.fab,
+  },
+  tabBar: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 10,
+    height: 66,
+    borderRadius: 33,
+    backgroundColor: palette.glassStrong,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.separator,
+    flexDirection: 'row',
+    padding: 4,
+    overflow: 'hidden',
+  },
+  tabBarPill: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: 29,
+    backgroundColor: palette === paletteLight ? '#FFFFFF' : '#000000',
+  },
+  tabOption: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  tabLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: palette.textDim,
+    marginTop: 2,
+  },
+  tabLabelSelected: {
+    color: palette.accentText,
+  },
+  // Timers drum wheel + controls (iOS Clock Timers tab).
+  wheelWrap: {
+    position: 'relative',
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  wheelPill: {
+    position: 'absolute',
+    left: 6,
+    right: 6,
+    top: 92,
+    height: 46,
+    borderRadius: 23,
+  },
+  wheelRow: {
+    flexDirection: 'row',
+  },
+  wheelFadeTop: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 72,
+  },
+  wheelFadeBottom: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 72,
+  },
+  timerStatus: {
+    textAlign: 'center',
+    fontSize: 15,
+    color: palette.textDim,
+    marginTop: 2,
+  },
+  timerButtonsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    marginTop: 14,
+  },
+  timerCircleBtn: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: palette.surface2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timerPlayBtn: {
+    backgroundColor: palette === paletteLight ? '#DDF3E7' : '#0C3B21',
+  },
+  timerCard: {
+    marginTop: 22,
+    borderRadius: 16,
+    backgroundColor: palette.surface2,
+    paddingHorizontal: 16,
+  },
+  timerCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 52,
+  },
+  timerCardLabel: {
+    fontSize: 17,
+    color: palette.text,
+  },
+  timerCardInput: {
+    fontSize: 17,
+    color: palette.textDim,
+    textAlign: 'right',
+    flex: 1,
+    marginLeft: 16,
+    paddingVertical: 10,
+  },
+  timerCardValue: {
+    fontSize: 17,
+    color: palette.textDim,
+  },
+  timerSoundValue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    marginLeft: 16,
+  },
+  timerCardDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: palette.separator,
+  },
+  recentsTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: palette.text,
+    marginTop: 26,
+    marginBottom: 4,
+  },
+  noRecents: {
+    fontSize: 15,
+    color: palette.textDim,
+    paddingVertical: 12,
+  },
+  recentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: palette.separator,
+  },
+  recentTexts: {
+    flex: 1,
+  },
+  recentTime: {
+    fontSize: 44,
+    fontWeight: '300',
+    color: palette.textDim,
+    lineHeight: 50,
+  },
+  recentTimeActive: {
+    color: palette.text,
+  },
+  recentSub: {
+    fontSize: 15,
+    color: palette.textDim,
+    marginTop: 2,
+  },
+  recentPlayBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: palette === paletteLight ? '#DDF3E7' : '#0C3B21',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 12,
+  },
+  recentDeleteBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: RED,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  // Add/Edit Alarm slide-up sheet (dark, iOS Clock style).
+  alarmEditorRoot: {
+    flex: 1,
+  },
+  alarmEditorBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  alarmEditorSheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    maxHeight: '92%',
+    backgroundColor: '#000000',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: 'hidden',
+  },
+  alarmEditorHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#1C1C1E',
+  },
+  alarmEditorIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#2C2C2E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alarmEditorTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  alarmEditorSaveBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alarmEditorScroll: {
+    flexShrink: 1,
+  },
+  alarmEditorContent: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+  },
+  alarmWheelWrap: {
+    position: 'relative',
+    marginTop: 2,
+    marginBottom: 14,
+  },
+  alarmWheelPill: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    top: 92,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#2C2C2E',
+  },
+  alarmCard: {
+    backgroundColor: '#1C1C1E',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    marginBottom: 16,
+  },
+  alarmCardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 50,
+  },
+  alarmCardLabel: {
+    fontSize: 16,
+    color: '#FFFFFF',
+  },
+  alarmCardValue: {
+    fontSize: 16,
+    color: '#8E8E93',
+  },
+  alarmDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  alarmDayRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+  },
+  alarmDayToggle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#2C2C2E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alarmDayToggleSelected: {
+    backgroundColor: '#FF9F0A',
+  },
+  alarmDayText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  alarmSettingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 52,
+  },
+  alarmLabelInput: {
+    flex: 1,
+    marginLeft: 16,
+    textAlign: 'right',
+    fontSize: 16,
+    color: '#8E8E93',
+    paddingVertical: 10,
+  },
+  alarmSoundValue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    marginLeft: 16,
+  },
+  alarmSnoozeValue: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  alarmSnoozeValueDim: {
+    color: '#6E6E73',
+  },
+  alarmSnoozeTrackOn: {
+    backgroundColor: '#1E40AF',
+  },
+  alarmDeleteBtn: {
+    backgroundColor: '#1C1C1E',
+    borderRadius: 16,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  alarmDeleteText: {
+    fontSize: 17,
+    color: '#FF453A',
+  },
+  });
+}
+
+const stylesDark = createStyles(palette);
+const stylesLight = createStyles(paletteLight);

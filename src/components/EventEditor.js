@@ -43,7 +43,7 @@ import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 const DEFAULT_QUICK_TIMES = [
   { label: 'Morning', start: 9 * 60, end: 10 * 60 },
   { label: 'Lunch', start: 12 * 60, end: 13 * 60 },
-  { label: 'Evening', start: 18 * 60, end: 19 * 60 },
+  { label: 'Evening', start: 17 * 60, end: 19 * 60 },
 ];
 
 const DAY_END = 24 * 60 - 1;
@@ -290,17 +290,20 @@ export default function EventEditor({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable
-        style={styles.backdrop}
-        onPress={() => {
-          if (!dismissKeyboardIfOpen()) onClose();
-        }}
-      >
+      <View style={styles.backdropWrap}>
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) onClose();
+          }}
+        />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
+          pointerEvents="box-none"
         >
           <Animated.View
+            pointerEvents="box-none"
             style={[
               styles.sheetAnimated,
               {
@@ -332,9 +335,8 @@ export default function EventEditor({
               },
             ]}
           >
-          <Pressable
+          <View
             style={styles.sheet}
-            onPress={() => dismissKeyboardIfOpen()}
           >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
@@ -549,20 +551,31 @@ export default function EventEditor({
                 </Text>
               </Pressable>
             </View>
-          </Pressable>
+          </View>
           </Animated.View>
         </KeyboardAvoidingView>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
 
 function createStyles(palette) {
   return StyleSheet.create({
-  backdrop: {
+  backdropWrap: {
     flex: 1,
+  },
+  // Backdrop layer behind the sheet (not wrapped around it): a
+  // Pressable ancestor of the sheet content could claim a press
+  // when an inner drag (e.g. sliding across calendar dates)
+  // ended, closing the editor mid-gesture. As a sibling layer it
+  // only receives touches that land outside the sheet.
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    justifyContent: 'flex-end',
   },
   sheetWrap: {
     flex: 1,
@@ -603,7 +616,7 @@ function createStyles(palette) {
   },
   handleWrap: {
     alignItems: 'center',
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.sm,
   },
   handle: {
     alignSelf: 'center',
@@ -700,7 +713,7 @@ function createStyles(palette) {
   },
   summaryText: {
     flex: 1,
-    fontSize: 22,
+    fontSize: 26,
     fontWeight: '800',
     letterSpacing: 0.2,
     color: palette.text,

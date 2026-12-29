@@ -22,12 +22,17 @@ const CELL_H = 48;
  * belongs to. Tap dates to add/remove them (multi-date events), or
  * press and slide across dates to select the whole span in between -
  * the highlight stretches to cover the dragged range like a squash.
+ * A slide that starts on a fresh date adds its span to whatever is
+ * already selected, so selections accumulate across drags (select
+ * Dec 1-2, let go, slide Dec 3-4 and Dec 1-4 stay selected).
  * Grabbing the end of an existing span and sliding back inward
  * unselects it cell by cell; sliding outward extends the span.
+ * "Remove dates" beside the month/year clears the selection.
  *
  * Props: `values` is an array of ISO date strings (sorted);
- * `onChange(nextValues)` receives the new sorted array. At least one
- * date is always kept selected.
+ * `onChange(nextValues)` receives the new sorted array. Tapping
+ * never removes the last selected date, but "Remove dates" can
+ * clear the selection entirely (the editor then asks for a date).
  */
 export default function MonthCalendar({ values = [], onChange, bare = false }) {
   const palette = useTheme();
@@ -40,14 +45,15 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
   });
 
   // Follow the selected dates when they change from the outside (e.g.
-  // the editor opening on a different month).
-  const firstKey = firstSelected;
+  // the editor opening on a different month). An empty selection
+  // ("Remove dates") leaves the displayed month where it is.
+  const firstKey = values[0];
   const dragActiveRef = useRef(false);
   useEffect(() => {
     // While sliding a range, the displayed month is governed by the
     // month lock in applyDragTo; this effect must not flip it back
     // just because the range's first date crossed a month boundary.
-    if (dragActiveRef.current) return;
+    if (dragActiveRef.current || !firstKey) return;
     const d = fromISODate(firstKey);
     setCursor(new Date(d.getFullYear(), d.getMonth(), 1));
   }, [firstKey]);
@@ -233,8 +239,11 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
             // back inward unselects cell by cell (and sliding outward
             // extends the span instead of replacing it). Grabbing the
             // middle of a span decides its fixed end from the first
-            // slide direction. Any other grab replaces the selection
-            // with the dragged span, as before.
+            // slide direction. Any other grab (a fresh date, or a
+            // lone selected date) starts a new span that is added to
+            // the existing selection, so selections built up by
+            // earlier drags/taps stay selected when you let go and
+            // slide again.
             const base = [...valuesRef.current].sort();
             const anchorIso = anchorRef.current;
             const run = anchorIso ? findRun(base, anchorIso) : null;
@@ -256,7 +265,9 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
             } else {
               dragSelRef.current = {
                 fixed: anchorIso,
-                others: [],
+                // Keep everything already selected: this drag's span
+                // unions onto it instead of replacing it.
+                others: base,
                 pendingFixed: false,
                 base,
               };
@@ -292,6 +303,14 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
           pendingRef.current = null;
           setDragActive(false);
           dragActiveRef.current = false;
+          // Like a release: swallow the tap this press may still
+          // fire, so a stolen/terminated drag can't toggle a date.
+          suppressTapRef.current = true;
+          if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
+          suppressTimerRef.current = setTimeout(() => {
+            suppressTapRef.current = false;
+            suppressTimerRef.current = null;
+          }, 300);
         },
       }),
     // Handlers read everything through refs, so the responder is
@@ -311,6 +330,12 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
     onChange([...next].sort());
   };
 
+  const clearDates = () => {
+    dragSelRef.current = null;
+    anchorRef.current = null;
+    onChangeRef.current([]);
+  };
+
   return (
     <View style={bare ? styles.wrapBare : styles.wrap}>
       <View style={styles.header}>
@@ -323,9 +348,20 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
         >
           <Text style={styles.arrowText}>‹</Text>
         </Pressable>
-        <Text style={styles.title}>
-          {MONTHS_SHORT[cursor.getMonth()]} {cursor.getFullYear()}
-        </Text>
+        <View style={styles.headerCenter}>
+          <Text style={styles.title}>
+            {MONTHS_SHORT[cursor.getMonth()]} {cursor.getFullYear()}
+          </Text>
+          <Pressable
+            onPress={clearDates}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Remove dates"
+            style={styles.removeDates}
+          >
+            <Text style={styles.removeDatesText}>Remove dates</Text>
+          </Pressable>
+        </View>
         <Pressable
           onPress={() => shift(1)}
           hitSlop={10}
@@ -442,6 +478,22 @@ function createStyles(palette) {
     fontSize: 15,
     fontWeight: '700',
     color: palette.text,
+  },
+  headerCenter: {
+    flexDirection: 'row',
+    // Baseline-aligned so "Remove dates" sits on the same text
+    // line as the month/year itself.
+    alignItems: 'baseline',
+  },
+  // Plain white text button beside the month/year - no fill,
+  // border or container of its own.
+  removeDates: {
+    marginLeft: 12,
+  },
+  removeDatesText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: palette.danger,
   },
   arrow: {
     width: 34,

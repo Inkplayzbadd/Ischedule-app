@@ -19,6 +19,8 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Notifications from 'expo-notifications';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -83,6 +85,7 @@ import MinigamesSheet from './src/components/MinigamesSheet';
 import { pickFromCamera, pickFromFiles, pickFromLibrary } from './src/utils/pickImage';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
+import TimerPage from './src/components/TimerPage';
 import IconButton from './src/components/IconButton';
 import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
@@ -151,6 +154,101 @@ function buildTodoShareText(todos) {
 
 function AppShell() {
   const insets = useSafeAreaInsets();
+  const [firedAlarm, setFiredAlarm] = useState(null);
+
+  // Restart (snooze) a fired alarm: schedule a one-off
+  // notification snoozeMinutes from now with the default sound,
+  // then clear the banner. When that fires, the listener below
+  // pops the banner again.
+  const scheduleSnooze = useCallback(async (fired) => {
+    if (!fired) return;
+    setFiredAlarm(null);
+    try {
+      const minutes = Math.max(1, fired.snoozeMinutes || 5);
+      const when = new Date(Date.now() + minutes * 60000);
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: fired.label || 'Alarm',
+          body:
+            fired.hour != null
+              ? `${fired.hour}:${String(fired.minute ?? 0).padStart(2, '0')} ${fired.period || ''} alarm`
+              : 'Alarm',
+          sound: true,
+          categoryId: 'alarm',
+          data: {
+            kind: 'alarm',
+            alarmId: fired.alarmId,
+            hour: fired.hour,
+            minute: fired.minute,
+            period: fired.period,
+            label: fired.label,
+            snoozeMinutes: fired.snoozeMinutes,
+            snoozeOn: fired.snoozeOn,
+          },
+        },
+        trigger: { type: 'date', date: when, channelId: 'alarms' },
+      });
+    } catch (e) {
+      // Best effort: banner already cleared.
+    }
+  }, []);
+
+  // Alarm firing: scheduled local notifications go off via the
+  // system even when the app is closed (default iPhone sound).
+  // Received-while-open and tapped-from-system both pop the
+  // custom top banner; the 'alarm' category adds Restart/Dismiss
+  // action buttons on the system notification itself.
+  useEffect(() => {
+    let receivedSub;
+    let responseSub;
+    try {
+      try {
+        const categoryPromise = Notifications.setNotificationCategoryAsync('alarm', [
+          { identifier: 'RESTART_ALARM', title: 'Restart', options: [] },
+          { identifier: 'DISMISS_ALARM', title: 'Dismiss', options: [] },
+        ]);
+        if (categoryPromise?.catch) categoryPromise.catch(() => {});
+      } catch (e) {
+        // Category actions are iOS-only; ignore elsewhere.
+      }
+      const toFiredAlarm = (notification) => {
+        const content = notification?.request?.content || notification?.content || {};
+        const data = content.data || {};
+        if (data.kind !== 'alarm' && data.alarmId == null) return null;
+        return {
+          alarmId: data.alarmId ?? null,
+          hour: typeof data.hour === 'number' ? data.hour : null,
+          minute: typeof data.minute === 'number' ? data.minute : null,
+          period: data.period || null,
+          label: data.label || content.title || 'Alarm',
+          snoozeMinutes: typeof data.snoozeMinutes === 'number' ? data.snoozeMinutes : 5,
+          snoozeOn: data.snoozeOn !== false,
+        };
+      };
+      receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+        const fired = toFiredAlarm(notification);
+        if (fired) setFiredAlarm(fired);
+      });
+      responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+        const fired = toFiredAlarm(response?.notification);
+        if (!fired) return;
+        if (response?.actionIdentifier === 'RESTART_ALARM') {
+          scheduleSnooze(fired);
+        } else if (response?.actionIdentifier === 'DISMISS_ALARM') {
+          setFiredAlarm(null);
+        } else {
+          setFiredAlarm(fired);
+        }
+      });
+    } catch (e) {
+      // Notifications unavailable (e.g. web); iOS system delivery
+      // of closed-app scheduled alarms is unaffected.
+    }
+    return () => {
+      try { receivedSub?.remove(); } catch (e) {}
+      try { responseSub?.remove(); } catch (e) {}
+    };
+  }, [scheduleSnooze]);
   const { width } = useWindowDimensions();
   const pageInnerWidth = Math.max(0, Math.min(width, 640) - spacing.lg * 2);
   const pageWidthRef = useRef(pageInnerWidth);
@@ -170,6 +268,17 @@ function AppShell() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreAsset, setRestoreAsset] = useState(null);
   const [restoreAssetNonce, setRestoreAssetNonce] = useState(0);
+  const pendingSharedImageUriRef = useRef(null);
+  const clearPendingSharedImage = useCallback(async () => {
+    const uri = pendingSharedImageUriRef.current;
+    pendingSharedImageUriRef.current = null;
+    if (!uri) return;
+    try {
+      await FileSystem.deleteAsync(uri, { idempotent: true });
+    } catch (e) {
+      // Best-effort cleanup of the shared temp photo.
+    }
+  }, []);
   const [storageWarsOpen, setStorageWarsOpen] = useState(false);
   const [minigamesOpen, setMinigamesOpen] = useState(false);
   const [minigamesOrigin, setMinigamesOrigin] = useState(null);
@@ -443,33 +552,23 @@ function AppShell() {
   const weekCardRef = useRef(null);
   const weekCardRectRef = useRef(null);
   const monthGestureRef = useRef(false);
+  // True when the current tagged gesture started on the
+  // month/year label specifically: sideways swipes there step
+  // the selected DAY (left -> next date, right -> previous)
+  // instead of paging the month.
+  const labelGestureRef = useRef(false);
   // Set when the container PanResponder already paged the month
   // during the swipe move, so the release handler doesn't page twice.
   const monthPagedRef = useRef(false);
   // True while the month label's swish slide runs (locked, like the
   // page swish): month gestures are ignored until it lands.
   const monthSwishRef = useRef(false);
-  // 0.3s dwell on the schedule dates arms month paging: pressing
-  // (or mouse-down) inside the container starts this timer; if
-  // the finger/button is still down when it fires, monthGestureRef
-  // arms and sideways swipes turn the month. Lifting first cancels
-  // it (clearMonthDelayTimer on release/up), and an immediate
-  // press-and-swipe before arming belongs to the page swipe
-  // instead and flips pages right away.
-  const monthDelayTimerRef = useRef(null);
-  const armMonthGesture = useCallback(() => {
-    if (monthDelayTimerRef.current) return;
-    monthDelayTimerRef.current = setTimeout(() => {
-      monthDelayTimerRef.current = null;
-      monthGestureRef.current = true;
-    }, 300);
-  }, []);
-  const clearMonthDelayTimer = useCallback(() => {
-    if (monthDelayTimerRef.current) {
-      clearTimeout(monthDelayTimerRef.current);
-      monthDelayTimerRef.current = null;
-    }
-  }, []);
+  // Month-swipe zone: any touch starting inside the container is
+  // tagged immediately (markMonthGesture in touch-start capture),
+  // so a sideways swipe pages the month at once - no dwell -
+  // decided purely by where the swipe STARTED. Swipes starting
+  // anywhere outside the container belong to the page swipe, so
+  // the month zone never locks the user in.
   const monthWheelAccRef = useRef(0);
   const measureMonthNav = useCallback(() => {
     const measure = (ref, store) => {
@@ -484,9 +583,6 @@ function AppShell() {
   }, []);
   const pointInRect = (r, x, y) =>
     !!r && x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
-  const pointInMonthNav = (x, y) =>
-    pointInRect(monthNavRectRef.current, x, y) ||
-    pointInRect(weekCardRectRef.current, x, y);
   useEffect(() => {
     measureMonthNav();
   }, [measureMonthNav, pageInnerWidth, calendarOpen, activeView, scheduleFirst]);
@@ -725,10 +821,11 @@ function AppShell() {
   const minigamesRowPress = useInstantPress(handlePressMinigamesMenuRow);
 
   // Storage Wars opens from inside the Minigames hub; present its
-  // modal just after the hub has mostly collapsed so the two
-  // never animate over each other.
+  // modal only after the hub's own modal has fully collapsed and
+  // unmounted (260ms close animation), so on iOS the game modal
+  // never presents over a still-dismissing modal.
   const handleOpenStorageWars = useCallback(() => {
-    setTimeout(() => setStorageWarsOpen(true), 200);
+    setTimeout(() => setStorageWarsOpen(true), 400);
   }, []);
 
   const handlePressSettingsMenuRow = useCallback(() => {
@@ -996,15 +1093,11 @@ function AppShell() {
       const y = touch.pageY ?? touch.locationY ?? 0;
       touchStartRef.current = { x, y };
       monthPagedRef.current = false;
-      // A gesture on the month/year label pages months, not views
-      // (the PanResponder handlers check this flag). Keep a flag
-      // the label container set during touch-start capture for
-      // this touch (same-timestamp stamp; the flag is cleared on
-      // every touch end, so a set flag here came from this touch's
-      // capture). Dates elsewhere in the container do NOT adopt
-      // the flag here - they arm via the 0.3s dwell timer
-      // (markMonthGesture, started in capture above), so an
-      // immediate press-and-swipe flips pages instead.
+      // A gesture starting inside the schedule container (dates
+      // or the month/year label) pages months, not views: both
+      // tag the flag during touch-start capture above (the label
+      // also stamps its timestamp), and the flag is cleared on
+      // every touch end, so a set flag here came from this touch.
       const ts = event.nativeEvent.timestamp;
       monthGestureRef.current =
         monthGestureRef.current ||
@@ -1020,18 +1113,10 @@ function AppShell() {
       const start = touchStartRef.current;
       touchStartRef.current = null;
       const wasMonthGesture = monthGestureRef.current;
+      const wasLabelGesture = labelGestureRef.current;
       monthGestureRef.current = false;
+      labelGestureRef.current = false;
       monthZoneStampRef.current = null;
-      clearMonthDelayTimer();
-      // The month responder already flipped to Tasks when the
-      // finger slid out of the container mid-swipe; the page
-      // responder never claimed this gesture, so its release
-      // handler won't clear dragSwitchedRef - stand it down here.
-      if (wasMonthGesture && dragSwitchedRef.current) {
-        dragSwitchedRef.current = false;
-        monthPagedRef.current = false;
-        return;
-      }
       if (!start || dragSwitchedRef.current || swishingRef.current) return;
 
       const touch =
@@ -1040,8 +1125,13 @@ function AppShell() {
 
       const dx = (touch.pageX ?? touch.locationX ?? start.x) - start.x;
       const dy = (touch.pageY ?? touch.locationY ?? start.y) - start.y;
-      // Swiping on the month/year label pages the month (the label
-      // swishes to it, locked while sliding); never a page switch.
+      // A swipe that STARTED inside the schedule container pages
+      // the month (left -> next, right -> previous); never a page
+      // switch. (Decided by the start tag, not the finger's
+      // current position - measured rects can be stale after a
+      // page flip and must not override where the swipe began.)
+      // Swipes that started on the month/year label step the
+      // selected day instead (left -> next date).
       if (wasMonthGesture) {
         if (
           !monthPagedRef.current &&
@@ -1049,15 +1139,10 @@ function AppShell() {
           Math.abs(dx) > 28 &&
           Math.abs(dx) > Math.abs(dy) * 1.5
         ) {
-          // Released while armed but before the move threshold
-          // paged: finger still inside the container pays out
-          // the month page; already outside it goes to Tasks.
-          const releaseX = touch.pageX ?? touch.locationX ?? start.x;
-          const releaseY = touch.pageY ?? touch.locationY ?? start.y;
-          if (pointInMonthNav(releaseX, releaseY)) {
-            goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
+          if (wasLabelGesture) {
+            stepSelectedDayRef.current?.(dx < 0 ? 1 : -1);
           } else {
-            switchView('todos');
+            goCalendarMonthRef.current?.(dx < 0 ? 1 : -1);
           }
         }
         monthPagedRef.current = false;
@@ -1066,30 +1151,17 @@ function AppShell() {
       if (Math.abs(dx) < 64 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
 
       // Swipe left brings in the page on the right, swipe right the
-      // page on the left (order follows the starting-screen choice).
-      // Month gestures already returned above: a swipe starting
-      // OUTSIDE the schedule container on Schedule always goes to
-      // the Tasks page, whichever direction it travelled.
+      // page on the left (neighbour in the current page order:
+      // Schedule <-> Tasks <-> Timer, the first two swapped when
+      // the starting screen is Tasks). Month gestures already
+      // returned above.
       const currentView = activeViewRef.current;
-      const scheduleFirstNow = scheduleFirstRef.current;
-      const onRight =
-        currentView === 'schedule'
-          ? scheduleFirstNow
-            ? 'todos'
-            : null
-          : scheduleFirstNow
-            ? null
-            : 'schedule';
-      const onLeft =
-        currentView === 'todos'
-          ? scheduleFirstNow
-            ? 'schedule'
-            : null
-          : scheduleFirstNow
-            ? null
-            : 'todos';
+      const order = scheduleFirstRef.current
+        ? ['schedule', 'todos', 'timer']
+        : ['todos', 'schedule', 'timer'];
+      const idx = order.indexOf(currentView);
       const swipeTarget =
-        currentView === 'schedule' ? 'todos' : dx < 0 ? onRight : onLeft;
+        dx < 0 ? order[idx + 1] || null : order[idx - 1] || null;
       switchView(swipeTarget || currentView);
     },
     [switchView],
@@ -1115,52 +1187,60 @@ function AppShell() {
   // the capture to its own touch-start for the same gesture.
   const markMonthGesture = useCallback(() => {
     if (activeViewRef.current !== 'schedule') return;
-    // Dwell on the dates: arm month paging after 0.3s (cleared on
-    // release if the finger lifts first). Until armed, an
-    // immediate press-and-swipe belongs to the page swipe and
-    // flips pages right away.
-    armMonthGesture();
-  }, [armMonthGesture]);
+    // Tagged on the spot: a sideways swipe starting anywhere in
+    // the container pages the month immediately (the page swipe
+    // declines gestures with this flag set). The decision is by
+    // the swipe's START point only - no measured rects - so a
+    // stale rect after a page flip can never send an inside
+    // swipe to Tasks. Swipes starting outside still flip pages.
+    // (The label's own capture runs after this one and re-tags
+    // label swipes as day-steps via labelGestureRef.)
+    monthGestureRef.current = true;
+    labelGestureRef.current = false;
+  }, []);
 
-  // The month/year label is the exception: swiping it pages the
-  // month immediately, no dwell needed (tags this touch via the
-  // timestamp stamp so the root touch handler adopts the flag).
+  // The month/year label tags the same way (plus the timestamp
+  // stamp so the root touch handler adopts the flag).
   const markMonthLabelGesture = useCallback((event) => {
     if (activeViewRef.current !== 'schedule') return;
     monthGestureRef.current = true;
+    // Label swipes step the selected day, not the month.
+    labelGestureRef.current = true;
     monthZoneStampRef.current =
       event?.nativeEvent?.timestamp ?? event?.timeStamp ?? null;
   }, []);
 
-  // Neighbouring pages in the current order (Schedule-first by
-  // default; Tasks-first when that is the starting screen). Swipe
-  // left (dx < 0) brings in the page on the right; swipe right
-  // brings in the page on the left.
-  const pageOnRight = (view) =>
+  // Neighbouring pages in the current order (Schedule-first:
+  // Schedule -> Tasks -> Timer; Tasks-first swaps the first two
+  // and Timer stays last on the right). Swipe left (dx < 0) brings
+  // in the page on the right; swipe right brings in the page on
+  // the left.
+  const pageOrder = () =>
     scheduleFirstRef.current
-      ? view === 'schedule'
-        ? 'todos'
-        : null
-      : view === 'todos'
-        ? 'schedule'
-        : null;
-  const pageOnLeft = (view) =>
-    scheduleFirstRef.current
-      ? view === 'todos'
-        ? 'schedule'
-        : null
-      : view === 'schedule'
-        ? 'todos'
-        : null;
+      ? ['schedule', 'todos', 'timer']
+      : ['todos', 'schedule', 'timer'];
+  const pageOnRight = (view) => {
+    const order = pageOrder();
+    const i = order.indexOf(view);
+    return i >= 0 && i < order.length - 1 ? order[i + 1] : null;
+  };
+  const pageOnLeft = (view) => {
+    const order = pageOrder();
+    const i = order.indexOf(view);
+    return i > 0 ? order[i - 1] : null;
+  };
 
   const restingXFor = useCallback(
     // Rounded to whole pixels: a fractional page width left a
     // sub-pixel sliver of the other page visible at the edge.
-    // The first page in the current order rests at 0.
-    (view) =>
-      view === (scheduleFirstRef.current ? 'schedule' : 'todos')
-        ? 0
-        : -Math.round(pageWidthRef.current),
+    // Page i in the current order rests at -i * pageWidth.
+    (view) => {
+      const order = scheduleFirstRef.current
+        ? ['schedule', 'todos', 'timer']
+        : ['todos', 'schedule', 'timer'];
+      const index = Math.max(0, order.indexOf(view));
+      return -index * Math.round(pageWidthRef.current);
+    },
     [],
   );
 
@@ -1227,15 +1307,11 @@ function AppShell() {
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
       if (horizontal) {
         // Leftward flick -> page on the right; rightward -> page
-        // on the left. On Schedule (outside the month container -
-        // month gestures return earlier), either direction lands
-        // on Tasks, the only other page.
+        // on the left (neighbour in the current page order).
         if (dx < -64 || (dx < -36 && vx < -0.6)) {
-          target =
-            current === 'schedule' ? 'todos' : pageOnRight(current) || current;
+          target = pageOnRight(current) || current;
         } else if (dx > 64 || (dx > 36 && vx > 0.6)) {
-          target =
-            current === 'schedule' ? 'todos' : pageOnLeft(current) || current;
+          target = pageOnLeft(current) || current;
         }
       }
       if (target !== current) {
@@ -1342,20 +1418,13 @@ function AppShell() {
           // No live follow: at the threshold the view flips and the
           // row swishes to the new page (locked while it slides).
           // Leftward brings in the right-hand page, rightward the
-          // left-hand one (order follows the starting screen). On
-          // Schedule, outside the month container (its own
-          // responder claims month swipes there), either direction
-          // lands on Tasks - the only other page.
+          // left-hand one (neighbour in the current page order).
           if (gestureState.dx < -72) {
             const rightPage = pageOnRight(current);
-            if (rightPage || current === 'schedule') {
-              switchViaDrag(rightPage || 'todos');
-            }
+            if (rightPage) switchViaDrag(rightPage);
           } else if (gestureState.dx > 72) {
             const leftPage = pageOnLeft(current);
-            if (leftPage || current === 'schedule') {
-              switchViaDrag(leftPage || 'todos');
-            }
+            if (leftPage) switchViaDrag(leftPage);
           }
         },
         onPanResponderRelease: (_event, gestureState) => {
@@ -1374,15 +1443,13 @@ function AppShell() {
   );
 
   // Physical-touch month swipe inside the schedule container
-  // (week card): only engages once month paging is ARMED - by the
-  // 0.3s dwell on the dates (markMonthGesture) or immediately on
-  // the month/year label. Armed + sideways past the threshold
-  // pages the month (still inside) or goes to the Tasks page
-  // (slid out of the container first; the release handler in
-  // handleViewTouchEnd sees monthPagedRef and does not page a
-  // second time). Unarmed press-and-swipe is claimed by the page
-  // swipe instead and flips pages at once. Native only - web
-  // uses mouse/wheel paths.
+  // (week card): touches starting inside are tagged immediately
+  // (markMonthGesture / the label), so the page swipe declines
+  // them and this responder pages the month on the first sideways
+  // move - no dwell (left -> next month, right -> previous; the
+  // release handler in handleViewTouchEnd sees monthPagedRef and
+  // does not page a second time). Native only - web uses
+  // mouse/wheel paths.
   const monthSwipePanResponder = useMemo(
     () =>
       PanResponder.create({
@@ -1404,24 +1471,22 @@ function AppShell() {
           ) {
             return;
           }
-          // Armed by the dwell (or the label): still inside the
-          // container pays out the month page now; slid out of
-          // it goes to the Tasks page instead. (monthPagedRef
-          // suppresses the release handler's month page;
-          // handleViewTouchEnd stands the gesture down and clears
-          // dragSwitchedRef, since the page responder never
-          // claimed this gesture.)
-          if (!pointInMonthNav(gestureState.moveX, gestureState.moveY)) {
-            monthPagedRef.current = true;
-            dragSwitchedRef.current = true;
-            switchViewRef.current?.('todos');
-            return;
-          }
+          // Tagged gesture (it STARTED inside the container):
+          // page the month now - left -> next month, right ->
+          // previous - or, if it started on the month/year
+          // label, step the selected day instead (left -> next
+          // date). Decided by the start tag alone; measured
+          // container rects can be stale right after a page flip
+          // and must not send an inside swipe to Tasks.
+          // (monthPagedRef suppresses the release handler's
+          // month page, so it turns exactly once.)
           monthPagedRef.current = true;
-          goCalendarMonthRef.current?.(gestureState.dx < 0 ? 1 : -1);
+          if (labelGestureRef.current) {
+            stepSelectedDayRef.current?.(gestureState.dx < 0 ? 1 : -1);
+          } else {
+            goCalendarMonthRef.current?.(gestureState.dx < 0 ? 1 : -1);
+          }
         },
-        onPanResponderRelease: () => clearMonthDelayTimer(),
-        onPanResponderTerminate: () => clearMonthDelayTimer(),
       }),
     [],
   );
@@ -1437,17 +1502,18 @@ function AppShell() {
       const startX = nativeEvent?.clientX;
       const startY = nativeEvent?.clientY;
       if (startX == null || startY == null) return;
-      // Starting on the month/year label pages months on swipe
-      // immediately; starting elsewhere in the container only
-      // ARMS month paging after a 0.3s dwell (the mouse-down
-      // capture above already started that timer; the cached
-      // rects are the fallback if it missed). A label capture
-      // may already have flagged this press - keep it.
+      // Starting anywhere inside the schedule container (the
+      // month/year label included) pages months on swipe
+      // immediately - the mouse-down capture above normally flags
+      // it already; the cached rects are the fallback if it
+      // missed. Starting outside falls through to the page drag.
       if (activeViewRef.current === 'schedule') {
         if (pointInRect(monthNavRectRef.current, startX, startY)) {
           monthGestureRef.current = true;
+          labelGestureRef.current = true;
         } else if (pointInRect(weekCardRectRef.current, startX, startY)) {
-          armMonthGesture();
+          monthGestureRef.current = true;
+          labelGestureRef.current = false;
         }
       }
       // Refresh the cached rects for the next gesture either way.
@@ -1463,7 +1529,6 @@ function AppShell() {
       dragTargetRef.current = restX;
 
       const cleanup = () => {
-        clearMonthDelayTimer();
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
         window.removeEventListener('blur', onBlur);
@@ -1489,25 +1554,23 @@ function AppShell() {
           drag.claimed = false;
           return;
         }
-        // Armed month dragging (0.3s dwell on the dates, or the
-        // label): still inside the container pages the month;
-        // slid out of it goes to the Tasks page (cleanup clears
-        // any pending dwell timer, mouseup then stands down via
-        // dragSwitchedRef). Unarmed press-and-drag falls through
-        // to the page drag below and flips pages at once.
+        // Month dragging (press started inside the container):
+        // pages the month by direction (left -> next, right ->
+        // previous), decided by where the press started.
+        // Presses starting outside fall through to the page drag
+        // below and flip pages at once.
         if (monthGestureRef.current) {
           if (monthSwishRef.current) return;
           const mdx = moveEvent.clientX - drag.startX;
           const mdy = moveEvent.clientY - drag.startY;
           if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
-            if (!pointInMonthNav(moveEvent.clientX, moveEvent.clientY)) {
-              switchViaDrag('todos');
-              mouseDragRef.current = null;
-              cleanup();
-              return;
-            }
             monthGestureRef.current = false;
-            goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            if (labelGestureRef.current) {
+              labelGestureRef.current = false;
+              stepSelectedDayRef.current?.(mdx < 0 ? 1 : -1);
+            } else {
+              goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            }
             mouseDragRef.current = null;
             cleanup();
           }
@@ -1528,25 +1591,16 @@ function AppShell() {
         const current = activeViewRef.current;
         // Flip at the threshold; the row then swishes (locked).
         // Leftward brings in the right-hand page, rightward the
-        // left-hand one (order follows the starting screen). On
-        // Schedule, outside the month container (mouse-downs there
-        // flag monthGestureRef above), either direction lands on
-        // Tasks - the only other page.
+        // left-hand one (neighbour in the current page order).
         if (dx < -72) {
           const rightPage = pageOnRight(current);
-          if (
-            (rightPage || current === 'schedule') &&
-            switchViaDrag(rightPage || 'todos')
-          ) {
+          if (rightPage && switchViaDrag(rightPage)) {
             mouseDragRef.current = null;
             cleanup();
           }
         } else if (dx > 72) {
           const leftPage = pageOnLeft(current);
-          if (
-            (leftPage || current === 'schedule') &&
-            switchViaDrag(leftPage || 'todos')
-          ) {
+          if (leftPage && switchViaDrag(leftPage)) {
             mouseDragRef.current = null;
             cleanup();
           }
@@ -1556,14 +1610,16 @@ function AppShell() {
       const onMouseUp = (upEvent) => {
         const drag = mouseDragRef.current;
         const wasMonthGesture = Boolean(drag) && monthGestureRef.current;
+        const wasLabelGesture = Boolean(drag) && labelGestureRef.current;
         mouseDragRef.current = null;
         cleanup();
         monthGestureRef.current = false;
+        labelGestureRef.current = false;
         monthZoneStampRef.current = null;
         monthPagedRef.current = false;
-        // Released while armed but before the move threshold
-        // paged: still inside the container pays out the month
-        // page; already outside it goes to the Tasks page.
+        // Released before the move threshold paged: the press
+        // started inside, so it pays out the month page by
+        // direction (left -> next, right -> previous).
         if (
           wasMonthGesture &&
           !dragSwitchedRef.current &&
@@ -1572,10 +1628,10 @@ function AppShell() {
           const mdx = upEvent.clientX - drag.startX;
           const mdy = upEvent.clientY - drag.startY;
           if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
-            if (pointInMonthNav(upEvent.clientX, upEvent.clientY)) {
-              goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
+            if (wasLabelGesture) {
+              stepSelectedDayRef.current?.(mdx < 0 ? 1 : -1);
             } else {
-              switchViewRef.current?.('todos');
+              goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
             }
           }
           return;
@@ -1653,6 +1709,19 @@ function AppShell() {
   // they reach the latest goCalendarMonth through this ref.
   const goCalendarMonthRef = useRef(goCalendarMonth);
   goCalendarMonthRef.current = goCalendarMonth;
+
+  // Label swipe = step the selected day by one (week strip and
+  // month label follow; crossing a month boundary rolls over).
+  const stepSelectedDay = useCallback(
+    (delta) => {
+      const next = addDays(fromISODate(selectedISO), delta);
+      setSelectedISO(toISODate(next));
+      setWeekStart(startOfWeek(next));
+    },
+    [selectedISO],
+  );
+  const stepSelectedDayRef = useRef(stepSelectedDay);
+  stepSelectedDayRef.current = stepSelectedDay;
 
   // Web: scrolling (wheel/trackpad) while over the month/year label
   // pages months; the label then swishes like the page switch.
@@ -1916,18 +1985,30 @@ function AppShell() {
   // popover at the hamburger Restore row's last anchor.
   const handleRetryRestoreSource = useCallback(() => {
     setRestoreOpen(false);
+    clearPendingSharedImage();
     if (menuRestoreAnchor) setMenuRestoreOpen(true);
-  }, [menuRestoreAnchor]);
+  }, [menuRestoreAnchor, clearPendingSharedImage]);
 
   const handleSaveRestoreData = useCallback(
     async (categories) => {
       let count = 0;
+      const createdCategories = new Map();
       try {
         for (const category of categories || []) {
           for (const rawTitle of category.items || []) {
             const title = String(rawTitle || '').trim();
             if (!title) continue;
-            await addTodo({ title, category: category.name, completed: false });
+            const created = await addTodo({ title, category: category.name, completed: false });
+            if (created?.category) {
+              const key = categoryKey(created.category);
+              if (!createdCategories.has(key)) {
+                createdCategories.set(key, {
+                  key,
+                  category: created.category,
+                  colorKey: created.color || DEFAULT_TODO_COLOR,
+                });
+              }
+            }
             count += 1;
           }
         }
@@ -1947,10 +2028,22 @@ function AppShell() {
       } catch (e) {
         // Haptics are best-effort.
       }
+      // Persist restored categories as boxes too, so they stay
+      // listed in Tasks even after their items are deleted later.
+      if (createdCategories.size > 0) {
+        setSavedCategories((prev) => {
+          const existingKeys = new Set(prev.map((item) => item.key));
+          const additions = [...createdCategories.values()].filter(
+            (item) => !existingKeys.has(item.key),
+          );
+          return additions.length > 0 ? [...prev, ...additions] : prev;
+        });
+      }
       showToast(count === 1 ? 'Restored 1 assignment' : `Restored ${count} assignments`);
+      switchView('todos');
       return true;
     },
-    [addTodo, showToast],
+    [addTodo, showToast, switchView],
   );
 
   const handleCreateCategory = useCallback(
@@ -2171,6 +2264,48 @@ function AppShell() {
   const importSharedTextRef = useRef(importSharedText);
   importSharedTextRef.current = importSharedText;
 
+  // Shared photo from another app's share sheet: the file lives in
+  // the app-group sharedData container. Open the same Restore
+  // review sheet used for in-app photo picks so the user can check
+  // the extracted categories/items before they land in Tasks. The
+  // temp file is deleted when the sheet closes (onClose below).
+  const importSharedImage = useCallback(async (rawPath) => {
+    let value = String(rawPath || '');
+    try {
+      value = decodeURIComponent(value);
+    } catch (e) {
+      // Already-decoded path with a stray "%" — use as-is.
+    }
+    value = value.trim();
+    if (!value) return;
+    const uri =
+      value.startsWith('file://') || value.startsWith('content://')
+        ? value
+        : value.startsWith('/')
+          ? `file://${value}`
+          : value;
+    const fileName = uri.split('/').pop()?.split('?')[0] || null;
+    const ext = (fileName || '').split('.').pop()?.toLowerCase();
+    const mimeType =
+      ext === 'png'
+        ? 'image/png'
+        : ext === 'heic'
+          ? 'image/heic'
+          : ext === 'heif'
+            ? 'image/heif'
+            : ext === 'webp'
+              ? 'image/webp'
+              : ext === 'gif'
+                ? 'image/gif'
+                : 'image/jpeg';
+    pendingSharedImageUriRef.current = uri;
+    setRestoreAsset({ uri, mimeType, fileName });
+    setRestoreAssetNonce((n) => n + 1);
+    setRestoreOpen(true);
+  }, []);
+  const importSharedImageRef = useRef(importSharedImage);
+  importSharedImageRef.current = importSharedImage;
+
   useEffect(() => {
     let cancelled = false;
     const handleUrl = async ({ url }) => {
@@ -2186,6 +2321,11 @@ function AppShell() {
       try {
         const parsed = Linking.parse(url);
         const params = parsed.queryParams || {};
+        const rawImage = params.image || params.sharedImage || '';
+        if (rawImage) {
+          await importSharedImageRef.current(String(rawImage));
+          return;
+        }
         const raw = params.text || params.url || params.sharedText || '';
         if (raw) await importSharedTextRef.current(String(raw));
       } catch (e) {
@@ -2871,7 +3011,7 @@ function AppShell() {
           style={[styles.carouselClip, styles.carouselFlex]}
         >
           <Animated.View
-            style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 2, flex: 1 }]}
+            style={[styles.carouselRow, carouselAnimatedStyle, { width: pageInnerWidth * 3, flex: 1 }]}
           >
             <View
               style={[
@@ -2880,7 +3020,15 @@ function AppShell() {
                   width: pageInnerWidth,
                   // Page order follows the starting-screen choice:
                   // Schedule-first (default) or Tasks-first.
-                  order: scheduleFirst ? 0 : 1,
+                  // Explicit left offsets, NOT flex `order`: iOS/
+                  // Fabric does not reliably re-apply order swaps
+                  // after mount, which stranded the faded-out
+                  // page facing the viewer (blank screen) after
+                  // switching the starting screen to Tasks.
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: scheduleFirst ? 0 : pageInnerWidth,
                   // At rest the inactive page is fully invisible and
                   // untouchable (locked on the active page). During
                   // the swish both pages show so the slide reads as
@@ -2967,6 +3115,7 @@ function AppShell() {
                 onSelect={selectDay}
                 expanded={calendarOpen}
                 onToggleExpanded={() => setCalendarOpen((v) => !v)}
+                onTouchStartCapture={markMonthGesture}
               />
             </Animated.View>
 
@@ -2999,7 +3148,7 @@ function AppShell() {
                 ]}
               >
                 <AccentGlossFill />
-                <Ionicons name="add" size={18} color={palette.onAccent} />
+                <Ionicons name="add" size={20} color={palette.onAccent} />
                 <Text style={styles.addChipText}>Add event</Text>
               </Pressable>
             </View>
@@ -3060,7 +3209,10 @@ function AppShell() {
                 styles.carouselPage,
                 {
                   width: pageInnerWidth,
-                  order: scheduleFirst ? 1 : 0,
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: scheduleFirst ? pageInnerWidth : 0,
                   opacity: swishing || activeView === 'todos' ? 1 : 0,
                 },
               ]}
@@ -3166,6 +3318,29 @@ function AppShell() {
               />
               </ScrollView>
             )}
+            </View>
+
+            <View
+              style={[
+                styles.carouselPage,
+                {
+                  width: pageInnerWidth,
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  // Timer is always the last page on the right,
+                  // whichever way Schedule/Tasks are ordered.
+                  left: pageInnerWidth * 2,
+                  opacity: swishing || activeView === 'timer' ? 1 : 0,
+                },
+              ]}
+              pointerEvents={
+                dragActive || (!swishing && activeView === 'timer')
+                  ? 'auto'
+                  : 'none'
+              }
+            >
+              <TimerPage />
             </View>
           </Animated.View>
         </Animated.View>
@@ -3344,7 +3519,7 @@ function AppShell() {
         visible={restoreOpen}
         imageAsset={restoreAsset}
         assetNonce={restoreAssetNonce}
-        onClose={() => setRestoreOpen(false)}
+        onClose={() => { setRestoreOpen(false); clearPendingSharedImage(); }}
         onSave={handleSaveRestoreData}
         onRetrySource={handleRetryRestoreSource}
       />
@@ -3400,6 +3575,41 @@ function AppShell() {
         </Pressable>
       ) : null}
 
+      {firedAlarm ? (
+        <View
+          style={[styles.firedAlarmBanner, { top: insets.top + spacing.md }]}
+          accessibilityRole="alert"
+        >
+          <View style={styles.firedAlarmTextWrap}>
+            <Text style={styles.firedAlarmTime} numberOfLines={1}>
+              {firedAlarm.hour != null
+                ? `${firedAlarm.hour}:${String(firedAlarm.minute ?? 0).padStart(2, '0')} ${firedAlarm.period || ''}`.trim()
+                : firedAlarm.label}
+            </Text>
+            <Text style={styles.firedAlarmLabel} numberOfLines={1}>
+              {firedAlarm.label}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => scheduleSnooze(firedAlarm)}
+            accessibilityRole="button"
+            accessibilityLabel="Restart alarm (snooze)"
+            style={styles.firedAlarmRestartBtn}
+          >
+            <Ionicons name="refresh" size={20} color="#FFFFFF" />
+          </Pressable>
+          <Pressable
+            onPress={() => setFiredAlarm(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss alarm"
+            style={styles.firedAlarmDismissBtn}
+          >
+            <Ionicons name="close" size={20} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      ) : null}
+
+      {activeView !== 'timer' ? (
       <Pressable
         ref={fabRef}
         onPress={openCreateForActiveView}
@@ -3428,6 +3638,7 @@ function AppShell() {
           <Ionicons name="add" size={32} color={palette.onAccent} />
         </Animated.View>
       </Pressable>
+      ) : null}
     </View>
     </ThemeContext.Provider>
   );
@@ -3461,6 +3672,54 @@ function createStyles(palette) {
     flex: 1,
     backgroundColor: palette.bg,
     userSelect: 'none',
+  },
+  // Fired-alarm top banner (app root, all pages): alarm time +
+  // label on the left, restart (snooze) + dismiss on the right.
+  firedAlarmBanner: {
+    position: 'absolute',
+    left: spacing.lg,
+    right: spacing.lg,
+    zIndex: 100,
+    elevation: 100,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1C1C1E',
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    ...shadow.fab,
+  },
+  firedAlarmTextWrap: {
+    flex: 1,
+    marginRight: 12,
+  },
+  firedAlarmTime: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  firedAlarmLabel: {
+    fontSize: 14,
+    color: '#8E8E93',
+    marginTop: 2,
+  },
+  firedAlarmRestartBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  firedAlarmDismissBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#2C2C2E',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
   },
   scroll: {
     flex: 1,
@@ -3711,33 +3970,39 @@ function createStyles(palette) {
   /* day section */
   dayHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    // Top-aligned so the Add event button can centre on the
+    // heading line itself (not on heading + count together).
+    alignItems: 'flex-start',
     marginTop: spacing.xl,
     marginBottom: spacing.md,
   },
   dayTitle: {
-    fontSize: 19,
+    fontSize: 26,
     fontWeight: '700',
     letterSpacing: -0.3,
+    lineHeight: 32,
     color: palette.text,
   },
   dayCount: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textDim,
     marginTop: 2,
   },
   addChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    height: 36,
+    gap: 10,
+    paddingHorizontal: 20,
+    height: 44,
+    // Centres the 44pt button on the 32pt heading line next to
+    // it (Today / Fri, 1 Jan), whatever sits under the heading.
+    marginTop: -6,
     borderRadius: radius.pill,
     // Blue gloss fill is the AccentGlossFill child (full-surface sheen).
     overflow: 'hidden',
   },
   addChipText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
     color: palette.onAccent,
   },

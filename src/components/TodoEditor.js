@@ -162,9 +162,8 @@ export default function TodoEditor({
               },
             ]}
           >
-          <Pressable
+          <View
             style={styles.sheet}
-            onPress={() => dismissKeyboardIfOpen()}
           >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
@@ -324,7 +323,7 @@ export default function TodoEditor({
                 <Text style={styles.primaryButtonText}>{isEditing ? 'Save changes' : 'Add assignment'}</Text>
               </Pressable>
             </View>
-          </Pressable>
+          </View>
           </Animated.View>
         </KeyboardAvoidingView>
       </Pressable>
@@ -372,7 +371,7 @@ function createStyles(palette) {
   },
   handleWrap: {
     alignItems: 'center',
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.sm,
   },
   handle: {
     alignSelf: 'center',

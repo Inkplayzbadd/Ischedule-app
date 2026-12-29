@@ -152,8 +152,15 @@ export async function writeTodoOrder(order) {
  * User-customised quick-time presets for the event editor
  * ([{ label, start, end }] with start/end in minutes). Sanitised on
  * read; falls back to the caller's defaults when nothing valid is
- * stored.
+ * stored. Stored presets that still match the previous defaults
+ * exactly (never customised, just persisted by an earlier version)
+ * migrate to the caller's current defaults; genuine edits stay.
  */
+const PREVIOUS_TIME_PRESET_DEFAULTS = {
+  Morning: { start: 540, end: 600 },
+  Lunch: { start: 720, end: 780 },
+  Evening: { start: 1080, end: 1140 },
+};
 export async function readTimePresets(fallback) {
   try {
     const raw = await AsyncStorage.getItem(TIME_PRESETS_KEY);
@@ -166,9 +173,16 @@ export async function readTimePresets(fallback) {
       const start = Number(item.start);
       const end = Number(item.end);
       if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
-      const s = Math.max(0, Math.min(1439, Math.round(start)));
-      const e = Math.max(0, Math.min(1439, Math.round(end)));
-      clean.push({ label: item.label.trim(), start: s, end: e > s ? e : Math.min(1439, s + 30) });
+      let s = Math.max(0, Math.min(1439, Math.round(start)));
+      let e = Math.max(0, Math.min(1439, Math.round(end)));
+      const label = item.label.trim();
+      const previous = PREVIOUS_TIME_PRESET_DEFAULTS[label];
+      const current = (fallback || []).find((f) => f.label === label);
+      if (previous && current && s === previous.start && e === previous.end) {
+        s = current.start;
+        e = current.end;
+      }
+      clean.push({ label, start: s, end: e > s ? e : Math.min(1439, s + 30) });
     }
     return clean.length > 0 ? clean : fallback;
   } catch (e) {

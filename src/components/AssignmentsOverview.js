@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
+  Modal,
   PanResponder,
   Pressable,
   ScrollView,
@@ -116,6 +117,12 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
     progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
 
   return (
+    <Modal
+      transparent
+      animationType="none"
+      visible={rendered}
+      onRequestClose={handleClose}
+    >
     <Animated.View
       style={[
         styles.morph,
@@ -227,6 +234,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
         ) : null}
       </Animated.View>
     </Animated.View>
+    </Modal>
   );
 }
 

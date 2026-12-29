@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
+import * as ImageManipulator from 'expo-image-manipulator';
 
 /**
  * Photo -> structured list extraction.
@@ -49,6 +50,31 @@ async function imageUriToBase64(uri) {
   }
   const response = await fetch(uri);
   return arrayBufferToBase64(await response.arrayBuffer());
+}
+
+
+/**
+ * Transcode/resize the photo to a vision-friendly JPEG (<=1600px).
+ * iPhone photos are often HEIC (rejected by vision APIs) and/or
+ * multi-megapixel (huge base64 payloads that time out). Falls back
+ * to the original bytes when manipulation is unavailable.
+ */
+async function imageToBase64ForVision(uri, mimeType) {
+  try {
+    const manipulated = await ImageManipulator.manipulateAsync(
+      uri,
+      [{ resize: { width: 1600 } }],
+      { compress: 0.72, format: ImageManipulator.SaveFormat.JPEG },
+    );
+    if (manipulated?.uri) {
+      const base64 = await imageUriToBase64(manipulated.uri);
+      if (base64) return { base64, mimeType: 'image/jpeg' };
+    }
+  } catch (e) {
+    // Fall through to the original image.
+  }
+  const base64 = await imageUriToBase64(uri);
+  return { base64, mimeType: mimeType || 'image/jpeg' };
 }
 
 function itemToText(item) {
@@ -109,7 +135,7 @@ export async function extractStructuredList({ uri, mimeType }, { signal } = {}) 
       "Photo restore isn't set up yet — add EXPO_PUBLIC_OPENAI_API_KEY to the build environment.",
     );
   }
-  const base64 = await imageUriToBase64(uri);
+  const { base64, mimeType: preparedMimeType } = await imageToBase64ForVision(uri, mimeType);
   // 45s ceiling: a hung request used to leave the sheet's skeleton
   // spinning forever. The caller's abort (sheet closed) still wins;
   // a timeout surfaces as a readable error instead of AbortError
@@ -144,7 +170,7 @@ export async function extractStructuredList({ uri, mimeType }, { signal } = {}) 
               { type: 'text', text: 'Extract the structured list from this image.' },
               {
                 type: 'image_url',
-                image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${base64}` },
+                image_url: { url: `data:${preparedMimeType || 'image/jpeg'};base64,${base64}` },
               },
             ],
           },

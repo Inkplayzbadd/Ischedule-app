@@ -19,7 +19,7 @@ import {
   WEEKDAY_SHORT,
 } from '../utils/date';
 
-const ROW_H = 48;
+const ROW_H = 60;
 
 /**
  * The schedule calendar: a single month grid for the selected day's
@@ -45,10 +45,15 @@ export default function WeekCalendar({
   onSelect,
   expanded,
   onToggleExpanded,
+  onTouchStartCapture,
 }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
+  // Show more/less is tap-only: remember where the press started
+  // and ignore the release if the finger travelled (a swipe
+  // starting here pages the month / scrolls instead).
+  const arrowTouchRef = useRef(null);
 
   useEffect(() => {
     animateExpand(progress, expanded ? 1 : 0, {
@@ -245,8 +250,6 @@ export default function WeekCalendar({
                 ),
               )}
             </View>
-          ) : isToday && !isSelected ? (
-            <View style={styles.todayDot} />
           ) : null}
         </View>
       </Pressable>
@@ -265,18 +268,29 @@ export default function WeekCalendar({
   }
 
   return (
-    <View>
+    // Touch-start capture tags month swipes here as well as on
+    // the card above: a plain View's capture fires reliably for
+    // every touch starting in the calendar (weekday letters row
+    // included), so sideways swipes turn the month instead of
+    // being claimed by the page swipe.
+    <View onTouchStartCapture={onTouchStartCapture}>
       <View style={styles.row}>
         {WEEKDAY_SHORT.map((dayName, col) => (
-          <Text
-            key={dayName}
-            style={[
-              styles.weekday,
-              col === todayInMonth && styles.weekdayToday,
-            ]}
-          >
-            {dayName.charAt(0)}
-          </Text>
+          <View key={dayName} style={styles.weekdayCell}>
+            {col === todayInMonth ? (
+              <View style={styles.todayHeaderTriangle} />
+            ) : (
+              <View style={styles.todayHeaderSpacer} />
+            )}
+            <Text
+              style={[
+                styles.weekday,
+                col === todayInMonth && styles.weekdayToday,
+              ]}
+            >
+              {dayName.charAt(0)}
+            </Text>
+          </View>
         ))}
       </View>
 
@@ -292,7 +306,23 @@ export default function WeekCalendar({
       </Animated.View>
 
       <Pressable
-        onPress={onToggleExpanded}
+        onPressIn={(event) => {
+          arrowTouchRef.current = {
+            x: event.nativeEvent.pageX,
+            y: event.nativeEvent.pageY,
+          };
+        }}
+        onPress={(event) => {
+          const start = arrowTouchRef.current;
+          arrowTouchRef.current = null;
+          if (!start) {
+            onToggleExpanded();
+            return;
+          }
+          const dx = Math.abs((event.nativeEvent.pageX ?? start.x) - start.x);
+          const dy = Math.abs((event.nativeEvent.pageY ?? start.y) - start.y);
+          if (dx < 10 && dy < 10) onToggleExpanded();
+        }}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={expanded ? 'Collapse calendar' : 'Expand calendar'}
@@ -302,6 +332,7 @@ export default function WeekCalendar({
           pressed && styles.arrowPressed,
         ]}
       >
+        <Text style={styles.showLabel}>{expanded ? 'Show less' : 'Show more'}</Text>
         <Ionicons
           name={expanded ? 'chevron-up' : 'chevron-down'}
           size={24}
@@ -323,8 +354,15 @@ function createStyles(palette) {
   arrow: {
     marginTop: 4,
     height: 48,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+  },
+  showLabel: {
+    color: palette.text,
+    fontSize: 16,
+    fontWeight: '700',
   },
   arrowPressed: {
     opacity: 0.8,
@@ -334,8 +372,31 @@ function createStyles(palette) {
     minWidth: 0,
     alignItems: 'center',
   },
-  weekday: {
+  weekdayCell: {
     flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+  },
+  // Big upside-down triangle on top of today's weekday letter
+  // (above the T), pointing down at it: a 14x10 filled triangle
+  // (CSS borders). Other columns keep an empty spacer of the
+  // same height so the letters stay aligned.
+  todayHeaderTriangle: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 7,
+    borderRightWidth: 7,
+    borderTopWidth: 10,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: palette.accentText,
+    marginBottom: 3,
+  },
+  todayHeaderSpacer: {
+    height: 10,
+    marginBottom: 3,
+  },
+  weekday: {
     textAlign: 'center',
     fontSize: 14,
     fontWeight: '700',
@@ -349,12 +410,13 @@ function createStyles(palette) {
     width: '100%',
     height: ROW_H,
     alignItems: 'center',
-    justifyContent: 'center',
   },
   // Glossy circle around the selected day: a 40x40 gradient bubble
-  // centred in the 48pt row (top 4 = (48 - 40) / 2, marginLeft -20
-  // centres it horizontally), with a rim outline around the outside
-  // and a gloss sheen covering the whole bubble - no white spot.
+  // sitting over the number at the top of the 60pt row (marginLeft
+  // -20 centres it horizontally), with a rim outline around the
+  // outside and a gloss sheen covering the whole bubble - no white
+  // spot. The taller row leaves room below the bubble for the
+  // event lines, clear of it.
   cellBubbleWrap: {
     position: 'absolute',
     top: 4,
@@ -363,17 +425,23 @@ function createStyles(palette) {
     width: 40,
     height: 40,
     borderRadius: 20,
+    backgroundColor: palette.accent,
     shadowColor: palette.accent,
     shadowOpacity: 0.55,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
+  // Solid accent fill under the gloss gradient layers: on iOS
+  // the gradient alone can leave parts of the circle unpainted,
+  // so the circle's own background guarantees a full fill and
+  // the gradient just adds shading on top.
   cellBubble: {
     width: 40,
     height: 40,
     borderRadius: 20,
     overflow: 'hidden',
+    backgroundColor: palette.accent,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.28)',
     alignItems: 'center',
@@ -393,11 +461,22 @@ function createStyles(palette) {
     backgroundColor: 'rgba(37, 99, 235, 0.35)',
   },
   number: {
+    // Pinned over the bubble's centre (bubble spans top 4..44,
+    // so the number's centre lands at 24) instead of flowing in
+    // the cell, leaving the space below the bubble free for the
+    // event lines.
+    position: 'absolute',
+    top: 14,
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    zIndex: 2,
     fontSize: 17,
     fontWeight: '700',
     color: palette.text,
   },
   numberSelected: {
+    // White on the blue bubble while the day is selected.
     color: '#FFFFFF',
     fontWeight: '800',
   },
@@ -413,10 +492,14 @@ function createStyles(palette) {
   // the bottom of the cell so the stack grows up toward the number.
   eventLines: {
     position: 'absolute',
-    bottom: 3,
+    bottom: 2,
     alignSelf: 'center',
     alignItems: 'center',
     gap: 2,
+    // Above the bubble's layer (elevation 3) so the lines are
+    // never hidden underneath it.
+    zIndex: 2,
+    elevation: 4,
   },
   eventLine: {
     width: 20,
@@ -427,15 +510,6 @@ function createStyles(palette) {
   // On the selected bubble the line sits on dark blue, so flip it white.
   eventLineSelected: {
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
-  },
-  todayDot: {
-    position: 'absolute',
-    bottom: 8,
-    alignSelf: 'center',
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: palette.accent,
   },
   });
 }
