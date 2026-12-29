@@ -460,7 +460,9 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   useEffect(() => () => {
     onInteractionRef.current?.(false);
   }, []);
-  const [winStart, setWinStart] = useState(value - 8);
+  const [winStart, setWinStart] = useState(() =>
+    clamp ? Math.max(0, Math.min(Math.max(0, count - 25), value - 12)) : value - 8,
+  );
   const dragRef = useRef({ startY: 0, startOffset: value, lastY: 0, lastT: 0, velocity: 0, moved: 0, grantY: null, active: false });
   const busyRef = useRef(false);
   const wheelTargetRef = useRef(null);
@@ -474,7 +476,16 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
     const id = offset.addListener(({ value: v }) => {
       offsetValueRef.current = v;
       const center = Math.round(v);
-      setWinStart((ws) => (center < ws + 5 || center > ws + 11 ? center - 8 : ws));
+      setWinStart((ws) => {
+        if (clamp) {
+          const maxStart = Math.max(0, count - 25);
+          if (center < ws + 6 || center > ws + 18) {
+            return Math.min(maxStart, Math.max(0, center - 12));
+          }
+          return ws;
+        }
+        return center < ws + 5 || center > ws + 11 ? center - 8 : ws;
+      });
       const m = clamp ? clampIndex(center) : mod(center);
       if (m !== lastReportedRef.current) {
         lastReportedRef.current = m;
@@ -660,7 +671,8 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   );
 
   const items = [];
-  for (let k = winStart; k < winStart + 17; k++) items.push(k);
+  const windowEnd = clamp ? Math.min(count, winStart + 25) : winStart + 17;
+  for (let k = clamp ? Math.max(0, winStart) : winStart; k < windowEnd; k++) items.push(k);
 
   return (
     <View ref={columnRef} style={{ flex: 1, height: WHEEL_H }} {...panResponder.panHandlers}>
@@ -741,6 +753,11 @@ export default function TimerPage() {
 
   // Timers tab: wheel selection, label/sound, recents, active timer.
   const [timerHms, setTimerHms] = useState({ h: 0, m: 0, s: 0 });
+  // Live wheel position lives in a ref while scrolling so the page
+  // does not re-render on every index tick mid-scroll (the lag);
+  // state flushes when the wheel settles.
+  const timerHmsRef = useRef({ h: 0, m: 0, s: 0 });
+  const wheelActiveRef = useRef(false);
   const [timerLabel, setTimerLabel] = useState('Timer');
   const [timerSoundIdx, setTimerSoundIdx] = useState(0);
   const [recents, setRecents] = useState([]);
@@ -748,8 +765,10 @@ export default function TimerPage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [wheelActive, setWheelActive] = useState(false);
   const handleWheelInteraction = useCallback((active) => {
+    wheelActiveRef.current = active;
     setWheelActive(active);
     setPageDragLocked(active);
+    if (!active) setTimerHms({ ...timerHmsRef.current });
   }, []);
   const timersLoadedRef = useRef(false);
 
@@ -1105,8 +1124,10 @@ export default function TimerPage() {
   }, [activeEndsAt]);
 
   const startTimerFromPicker = async () => {
-    const totalSeconds = timerHms.h * 3600 + timerHms.m * 60 + timerHms.s;
+    const hms = timerHmsRef.current;
+    const totalSeconds = hms.h * 3600 + hms.m * 60 + hms.s;
     if (totalSeconds <= 0) return;
+    setTimerHms({ ...hms });
     const labelText = timerLabel.trim() || 'Timer';
     const recentId = `${totalSeconds}|${labelText}`;
     setRecents((prev) => {
@@ -1143,7 +1164,8 @@ export default function TimerPage() {
     const at = activeTimerRef.current;
     if (at?.notifId) cancelTimerNotif(at.notifId);
     setActiveTimer(null);
-    setTimerHms({ h: 0, m: 0, s: 0 });
+    timerHmsRef.current = { h: 0, m: 0, s: 0 };
+    setTimerHms(timerHmsRef.current);
   };
 
   const mainTimerPress = () => {
@@ -1154,11 +1176,12 @@ export default function TimerPage() {
   };
 
   const playRecent = async (recent) => {
-    setTimerHms({
+    timerHmsRef.current = {
       h: Math.floor(recent.totalSeconds / 3600),
       m: Math.floor((recent.totalSeconds % 3600) / 60),
       s: recent.totalSeconds % 60,
-    });
+    };
+    setTimerHms(timerHmsRef.current);
     setTimerLabel(recent.label || 'Timer');
     const at = activeTimerRef.current;
     if (at?.notifId) cancelTimerNotif(at.notifId);
@@ -1200,9 +1223,9 @@ export default function TimerPage() {
         <View style={styles.wheelWrap}>
           <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
           <View style={styles.wheelRow}>
-            <WheelColumn count={24} value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, h: v }))} />
-            <WheelColumn count={60} value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, m: v }))} />
-            <WheelColumn count={60} value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => setTimerHms((p) => ({ ...p, s: v }))} />
+            <WheelColumn count={100} clamp value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, m: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, s: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
           </View>
           <LinearGradient colors={[fadeColor, 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
           <LinearGradient colors={['transparent', fadeColor]} style={styles.wheelFadeBottom} pointerEvents="none" />
