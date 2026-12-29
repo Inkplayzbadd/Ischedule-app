@@ -298,7 +298,7 @@ function createStyles(palette) {
   },
   handleWrap: {
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 12,
   },
   handle: {
     width: 42,

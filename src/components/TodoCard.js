@@ -127,12 +127,14 @@ export default function TodoCard({
   const [pencilAnchor, setPencilAnchor] = useState(null);
   const pencilRef = useRef(null);
   const renameAnim = useRef(new Animated.Value(0)).current;
+  const renameDragY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!renameOpen) return;
     renameAnim.setValue(0);
+    renameDragY.setValue(0);
     animateExpand(renameAnim, 1, { spring: PANEL_EXPAND_SPRING }).start();
-  }, [renameOpen, renameAnim]);
+  }, [renameOpen, renameAnim, renameDragY]);
 
   const openRename = () => {
     setRenameDraft(group.category);
@@ -190,12 +192,14 @@ export default function TodoCard({
   const [itemRenameError, setItemRenameError] = useState('');
   const [itemAnchor, setItemAnchor] = useState(null);
   const itemRenameAnim = useRef(new Animated.Value(0)).current;
+  const itemDragY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!itemRenameOpen) return;
     itemRenameAnim.setValue(0);
+    itemDragY.setValue(0);
     animateExpand(itemRenameAnim, 1, { spring: PANEL_EXPAND_SPRING }).start();
-  }, [itemRenameOpen, itemRenameAnim]);
+  }, [itemRenameOpen, itemRenameAnim, itemDragY]);
 
   const openItemRename = (todo, anchor) => {
     setItemRenameTodo(todo);
@@ -243,12 +247,14 @@ export default function TodoCard({
   const addRef = useRef(null);
   const addAnchorRef = useRef(null);
   const addAnim = useRef(new Animated.Value(0)).current;
+  const addDragY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!addOpen) return;
     addAnim.setValue(0);
+    addDragY.setValue(0);
     animateExpand(addAnim, 1, { spring: PANEL_EXPAND_SPRING }).start();
-  }, [addOpen, addAnim]);
+  }, [addOpen, addAnim, addDragY]);
 
   const openAddItem = () => {
     setAddDraft('');
@@ -740,6 +746,46 @@ export default function TodoCard({
     outputRange: [0.35, 1],
   });
 
+  // Swipe down from a panel's title closes it, like the bottom
+  // sheets' handle drag: the panel follows the finger and springs
+  // back unless released past the threshold (or with a flick).
+  const makePanelDragHandlers = (dragY, close) =>
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_event, gesture) =>
+        Math.abs(gesture.dy) > 3,
+      onPanResponderMove: (_event, gesture) => {
+        dragY.setValue(Math.max(0, gesture.dy));
+      },
+      onPanResponderRelease: (_event, gesture) => {
+        if (gesture.dy > 80 || gesture.vy > 0.5) {
+          Animated.timing(dragY, {
+            toValue: 280,
+            duration: 150,
+            easing: Easing.in(Easing.cubic),
+            useNativeDriver: true,
+          }).start(() => close());
+        } else {
+          animateExpand(dragY, 0, { spring: PANEL_EXPAND_SPRING }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        animateExpand(dragY, 0, { spring: PANEL_EXPAND_SPRING }).start();
+      },
+    });
+  const renameDragHandlers = useMemo(
+    () => makePanelDragHandlers(renameDragY, closeRename),
+    [renameDragY],
+  );
+  const itemDragHandlers = useMemo(
+    () => makePanelDragHandlers(itemDragY, closeItemRename),
+    [itemDragY],
+  );
+  const addDragHandlers = useMemo(
+    () => makePanelDragHandlers(addDragY, closeAddItem),
+    [addDragY],
+  );
+
   return (
     <>
     <View
@@ -993,15 +1039,17 @@ export default function TodoCard({
                     opacity: renameAnim,
                     transform: [
                       { translateX: renameTranslateX },
-                      { translateY: renameTranslateY },
+                      { translateY: Animated.add(renameTranslateY, renameDragY) },
                       { scale: renameScale },
                     ],
                   },
                 ]}
               >
-                <Text style={styles.renameTitle} numberOfLines={1}>
-                  {`Edit mode - ${group.category}`}
-                </Text>
+                <View {...renameDragHandlers} style={styles.panelDragZone}>
+                  <Text style={styles.renameTitle} numberOfLines={1}>
+                    {`Edit mode - ${group.category}`}
+                  </Text>
+                </View>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -1158,15 +1206,17 @@ export default function TodoCard({
                     opacity: itemRenameAnim,
                     transform: [
                       { translateX: itemTranslateX },
-                      { translateY: itemTranslateY },
+                      { translateY: Animated.add(itemTranslateY, itemDragY) },
                       { scale: itemScale },
                     ],
                   },
                 ]}
               >
-                <Text style={styles.renameTitle} numberOfLines={1}>
-                  {itemRenameTodo ? `Edit mode - ${itemRenameTodo.title}` : 'Edit mode'}
-                </Text>
+                <View {...itemDragHandlers} style={styles.panelDragZone}>
+                  <Text style={styles.renameTitle} numberOfLines={1}>
+                    {itemRenameTodo ? `Edit mode - ${itemRenameTodo.title}` : 'Edit mode'}
+                  </Text>
+                </View>
                 <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={itemRenameDraft}
@@ -1259,15 +1309,17 @@ export default function TodoCard({
                     opacity: addAnim,
                     transform: [
                       { translateX: addTranslateX },
-                      { translateY: addTranslateY },
+                      { translateY: Animated.add(addTranslateY, addDragY) },
                       { scale: addScale },
                     ],
                   },
                 ]}
               >
-                <Text style={styles.renameTitle} numberOfLines={1}>
-                  {group.category}
-                </Text>
+                <View {...addDragHandlers} style={styles.panelDragZone}>
+                  <Text style={styles.renameTitle} numberOfLines={1}>
+                    {group.category}
+                  </Text>
+                </View>
                 <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={addDraft}
@@ -1738,6 +1790,9 @@ function createStyles(palette) {
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
+  },
+  panelDragZone: {
+    paddingVertical: spacing.xs,
   },
   renameTitle: {
     fontSize: 17,

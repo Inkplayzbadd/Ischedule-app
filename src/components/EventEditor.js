@@ -602,7 +602,7 @@ function createStyles(palette) {
   },
   handleWrap: {
     alignItems: 'center',
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.sm,
   },
   handle: {
     alignSelf: 'center',
