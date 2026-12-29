@@ -124,8 +124,12 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
       onRequestClose={handleClose}
     >
     <Animated.View
-      style={[
-        styles.morph,
+      pointerEvents="box-none"
+      style={[styles.dragShell, { transform: [{ translateY: dragY }] }]}
+    >
+      <Animated.View
+        style={[
+          styles.morph,
         {
           left: morph(source.x, 0),
           top: morph(source.y, 0),
@@ -136,7 +140,6 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
             inputRange: [0, 1],
             outputRange: [palette.surface2, palette.bg],
           }),
-          transform: [{ translateY: dragY }],
         },
       ]}
     >
@@ -233,6 +236,7 @@ export default function AssignmentsOverview({ visible, origin, groups, onClose, 
           </Pressable>
         ) : null}
       </Animated.View>
+      </Animated.View>
     </Animated.View>
     </Modal>
   );
@@ -243,6 +247,15 @@ function createStyles(palette) {
   morph: {
     position: 'absolute',
     overflow: 'hidden',
+    zIndex: 50,
+    elevation: 50,
+  },
+  // Native drag wrapper for the morph: dragY (native driver) lives
+  // here, the JS-driven progress morph rect lives inside. Sharing one
+  // style would mark progress 'native' after any swipe, and the next
+  // JS progress animation would throw on device.
+  dragShell: {
+    ...StyleSheet.absoluteFillObject,
     zIndex: 50,
     elevation: 50,
   },
