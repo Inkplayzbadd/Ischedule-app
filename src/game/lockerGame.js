@@ -6,7 +6,14 @@
 export const LOCKERS_PER_WAVE = 20; // 2 columns x 10 rows
 export const PITY_LIMIT = 9; // after 9 opens with no Rare+, the next is forced Rare+
 
-export const TIER_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+export const TIER_ORDER = [
+  'common',
+  'uncommon',
+  'rare',
+  'epic',
+  'legendary',
+  'mythical',
+];
 
 // Base payout ranges per tier (before wave/base/crit multipliers).
 export const TIERS = {
@@ -15,10 +22,18 @@ export const TIERS = {
   rare: { label: 'Rare', color: '#2D7CCC', min: 120, max: 260 },
   epic: { label: 'Epic', color: '#B26BF5', min: 350, max: 700 },
   legendary: { label: 'Legendary', color: '#FFC93C', min: 1000, max: 2500 },
+  // Gamble tier above Legendary: opening one either pays the win
+  // range (min-max below) or loses the loss range in rollValue.
+  mythical: { label: 'Mythical', color: '#FF4D8D', min: 1500, max: 3000 },
 };
 
 export function isRarePlus(tierKey) {
-  return tierKey === 'rare' || tierKey === 'epic' || tierKey === 'legendary';
+  return (
+    tierKey === 'rare' ||
+    tierKey === 'epic' ||
+    tierKey === 'legendary' ||
+    tierKey === 'mythical'
+  );
 }
 
 /** Relative weights per tier at a Rarity Shift level. Each level
@@ -31,6 +46,7 @@ export function tierWeights(rarityLevel = 0) {
     rare: 11 + 1.15 * level,
     epic: 5.5 + 0.75 * level,
     legendary: 1.5 + 0.28 * level,
+    mythical: 0.8 + 0.05 * level,
   };
 }
 
@@ -49,7 +65,10 @@ export function rollTier(rarityLevel = 0, rng = Math.random) {
 export function rarePlusChance(rarityLevel = 0) {
   const weights = tierWeights(rarityLevel);
   const total = TIER_ORDER.reduce((sum, key) => sum + weights[key], 0);
-  return (weights.rare + weights.epic + weights.legendary) / total;
+  return (
+    (weights.rare + weights.epic + weights.legendary + weights.mythical) /
+    total
+  );
 }
 
 /** New waves pay slightly more: +18% base value per wave. */
@@ -223,10 +242,30 @@ export function rollValue(
   rng = Math.random,
 ) {
   const tier = TIERS[tierKey] || TIERS.common;
-  const raw = tier.min + Math.floor(rng() * (tier.max - tier.min + 1));
-  const crit = rng() < critChance(critLevel);
   const multiplier =
     waveMultiplier(wave) * baseMultiplier(baseLevel) * riskMultiplier(riskLevel);
+
+  // Mythical is a gamble, not a normal roll: coin flip whether
+  // the locker pays its win range (1500-3000) or takes its loss
+  // range (1000-2500), scaled by the same global multipliers.
+  // No crits - the ranges above are the whole outcome. The
+  // returned `expected` encodes the sign (at/below the win floor
+  // for wins, just above the amount for losses) so the existing
+  // profit colouring and Loss Shield treat it correctly.
+  if (tierKey === 'mythical') {
+    const win = rng() < 0.5;
+    const raw = win
+      ? tier.min + Math.floor(rng() * (tier.max - tier.min + 1))
+      : 1000 + Math.floor(rng() * 1501);
+    const amount = Math.max(1, Math.round(raw * multiplier));
+    const expected = win
+      ? Math.max(1, Math.round(tier.min * multiplier))
+      : amount + 1;
+    return { amount, crit: false, expected };
+  }
+
+  const raw = tier.min + Math.floor(rng() * (tier.max - tier.min + 1));
+  const crit = rng() < critChance(critLevel);
   const amount = Math.round(raw * multiplier * (crit ? 5 : 1));
   const expected = Math.max(1, Math.round(((tier.min + tier.max) / 2) * multiplier));
   return { amount: Math.max(1, amount), crit, expected };

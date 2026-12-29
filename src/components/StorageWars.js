@@ -249,6 +249,7 @@ const TIER_TEXT_DARK = {
   rare: '#1D5FA8',
   epic: '#7C3FB8',
   legendary: '#8A5A00',
+  mythical: '#A1124F',
 };
 
 function LockerCell({ locker, serial, width, height, onOpen }) {
