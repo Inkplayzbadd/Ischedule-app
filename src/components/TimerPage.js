@@ -350,24 +350,59 @@ function formatStopwatch(ms) {
 
 const SWIPE_REVEAL_W = 72;
 
-// Hold a row for 0.2s, then swipe left: the row pulls left with the
-// finger and the red delete strip underneath is revealed on the
-// right. Holding still past the threshold also pops it fully open
-// after 0.2s; swiping right (or tapping the row) closes it again.
+// Press-and-hold a row for 0.2s and the red delete strip shows
+// underneath on the right (the row pulls left) — no swipe needed.
+// After the hold, swiping left also drags the row open; swiping
+// right (or tapping the row) closes it again.
 function SwipeableRow({ rowId, isLast, styles, onReveal, onHide, isOpen, deleteButton, style, lastStyle, children }) {
   const translateX = useRef(new Animated.Value(isOpen ? -SWIPE_REVEAL_W : 0)).current;
-  const revealTimerRef = useRef(null);
   const grantTimeRef = useRef(0);
+  const touchStartRef = useRef(null);
+  const longPressTimerRef = useRef(null);
   const draggingRef = useRef(false);
   useEffect(
     () => () => {
-      if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
     },
     [],
   );
   const animateTo = useCallback((value) => {
     Animated.spring(translateX, { toValue: value, useNativeDriver: true, speed: 24, bounciness: 0 }).start();
   }, [translateX]);
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+  // Press-and-hold (0.2s) anywhere on the row reveals the delete
+  // strip. Vertical page scrolls and rightward swipes cancel the
+  // hold; releasing early (a tap) cancels it too.
+  const handleTouchStart = useCallback((event) => {
+    const t = (event.nativeEvent && event.nativeEvent.touches && event.nativeEvent.touches[0]) || event.nativeEvent || {};
+    touchStartRef.current = { x: t.pageX ?? t.locationX ?? 0, y: t.pageY ?? t.locationY ?? 0, t: Date.now() };
+    clearLongPress();
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTimerRef.current = null;
+      onReveal(rowId);
+      animateTo(-SWIPE_REVEAL_W);
+    }, 200);
+  }, [animateTo, clearLongPress, onReveal, rowId]);
+  const handleTouchMove = useCallback((event) => {
+    const start = touchStartRef.current;
+    if (!start) return;
+    const t = (event.nativeEvent && event.nativeEvent.touches && event.nativeEvent.touches[0]) || event.nativeEvent || {};
+    const dx = (t.pageX ?? t.locationX ?? 0) - start.x;
+    const dy = (t.pageY ?? t.locationY ?? 0) - start.y;
+    if ((Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) || dx > 30) clearLongPress();
+  }, [clearLongPress]);
+  const handleTouchEnd = useCallback(() => {
+    clearLongPress();
+  }, [clearLongPress]);
+  const pressHeld = useCallback(() => {
+    const start = touchStartRef.current ? touchStartRef.current.t : grantTimeRef.current;
+    return Date.now() - start >= 200;
+  }, []);
   // Another row took the open slot (or this row was closed
   // programmatically): slide back shut unless the finger is down.
   useEffect(() => {
@@ -378,43 +413,33 @@ function SwipeableRow({ rowId, isLast, styles, onReveal, onHide, isOpen, deleteB
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
-        onPanResponderGrant: () => {
+        onPanResponderGrant: (_event, gesture) => {
+          if (!touchStartRef.current) {
+            touchStartRef.current = { x: gesture.x0, y: gesture.y0, t: Date.now() };
+          }
           grantTimeRef.current = Date.now();
           draggingRef.current = true;
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderMove: (_event, gesture) => {
-          const held = Date.now() - grantTimeRef.current >= 200;
+          const held = pressHeld();
           const base = isOpen ? -SWIPE_REVEAL_W : 0;
           if (gesture.dx < -10) {
-            if (!isOpen && gesture.dx < -28 && !revealTimerRef.current) {
-              // Finger held past the threshold: pop fully open
-              // after 0.2s even if it stops moving (release cancels).
-              revealTimerRef.current = setTimeout(() => {
-                revealTimerRef.current = null;
-                onReveal(rowId);
-                animateTo(-SWIPE_REVEAL_W);
-              }, 200);
-            }
             // After the 0.2s hold the row pulls left with the finger.
             if (held || isOpen) {
               translateX.setValue(Math.max(-SWIPE_REVEAL_W, Math.min(0, base + gesture.dx)));
             }
           } else if (gesture.dx > 10) {
-            if (revealTimerRef.current) {
-              clearTimeout(revealTimerRef.current);
-              revealTimerRef.current = null;
-            }
+            clearLongPress();
             translateX.setValue(Math.max(-SWIPE_REVEAL_W, Math.min(0, base + gesture.dx)));
           }
         },
         onPanResponderRelease: (_event, gesture) => {
           draggingRef.current = false;
-          if (revealTimerRef.current) {
-            clearTimeout(revealTimerRef.current);
-            revealTimerRef.current = null;
-          }
-          if (gesture.dx < -40) {
+          clearLongPress();
+          // The strip only snaps open once the press has been held
+          // for 0.2s; a quick flick left alone does nothing.
+          if (gesture.dx < -40 && pressHeld()) {
             onReveal(rowId);
             animateTo(-SWIPE_REVEAL_W);
           } else if (gesture.dx > 40) {
@@ -423,23 +448,29 @@ function SwipeableRow({ rowId, isLast, styles, onReveal, onHide, isOpen, deleteB
           } else {
             animateTo(isOpen ? -SWIPE_REVEAL_W : 0);
           }
+          touchStartRef.current = null;
         },
         onPanResponderTerminate: () => {
           draggingRef.current = false;
-          if (revealTimerRef.current) {
-            clearTimeout(revealTimerRef.current);
-            revealTimerRef.current = null;
-          }
+          clearLongPress();
+          touchStartRef.current = null;
           animateTo(isOpen ? -SWIPE_REVEAL_W : 0);
         },
       }),
-    [animateTo, isOpen, onHide, onReveal, rowId, translateX],
+    [animateTo, clearLongPress, isOpen, onHide, onReveal, pressHeld, rowId, translateX],
   );
   const containerStyle = style
     ? (isLast && lastStyle ? [style, lastStyle] : style)
     : [styles.row, isLast && styles.rowLast];
   return (
-    <View {...panResponder.panHandlers} style={containerStyle}>
+    <View
+      {...panResponder.panHandlers}
+      style={containerStyle}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+    >
       {deleteButton ? <View style={styles.swipeUnderlay}>{deleteButton}</View> : null}
       <Animated.View style={[styles.swipeContent, { transform: [{ translateX }] }]}>
         {children}
@@ -698,7 +729,6 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           busyRef.current = false;
           wheelTargetRef.current = null;
           onInteractionRef.current?.(true);
-          setPageDragLocked(true);
           offset.stopAnimation();
           const startY = event?.nativeEvent?.pageY ?? gestureState.moveY;
           dragRef.current = {
@@ -754,10 +784,11 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
             mass: 0.55,
             useNativeDriver: false,
           }).start(({ finished }) => {
-            if (finished) {
-              busyRef.current = false;
-              onInteractionRef.current?.(false);
-            }
+            if (finished) busyRef.current = false;
+            // Always release the interaction (even if the settle
+            // spring was cut short): leaving it held would keep
+            // the page swipe locked forever.
+            onInteractionRef.current?.(false);
           });
         },
         onPanResponderTerminate: () => {
@@ -770,10 +801,8 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
             mass: 0.55,
             useNativeDriver: false,
           }).start(({ finished }) => {
-            if (finished) {
-              busyRef.current = false;
-              onInteractionRef.current?.(false);
-            }
+            if (finished) busyRef.current = false;
+            onInteractionRef.current?.(false);
           });
         },
       }),
@@ -847,6 +876,7 @@ export default function TimerPage() {
   const [alarms, setAlarms] = useState(INITIAL_ALARMS);
   const [alarmsLoaded, setAlarmsLoaded] = useState(false);
   const [swipeDeleteId, setSwipeDeleteId] = useState(null);
+  const alarmPressRef = useRef({ id: null, t: 0 });
   const revealSwipeDelete = useCallback((id) => setSwipeDeleteId(id), []);
   const hideSwipeDelete = useCallback(
     (id) => setSwipeDeleteId((prev) => (prev === id ? null : prev)),
@@ -1511,6 +1541,10 @@ export default function TimerPage() {
   const closeAlarmEditor = useCallback(() => {
     if (alarmClosingRef.current) return;
     alarmClosingRef.current = true;
+    // Leaving the editor must never keep the page carousel locked
+    // (editor wheels used to seize the lock without releasing it).
+    setPageDragLocked(false);
+    setAlarmWheelActive(false);
     Animated.spring(alarmSheetY, {
       toValue: 1000,
       stiffness: 190,
@@ -1901,9 +1935,19 @@ export default function TimerPage() {
         >
           <Pressable
             style={styles.rowMain}
+            delayLongPress={200}
+            onLongPress={() => revealSwipeDelete(`alarm-${alarm.id}`)}
+            onPressIn={() => {
+              alarmPressRef.current = { id: `alarm-${alarm.id}`, t: Date.now() };
+            }}
             onPress={() => {
-              if (swipeDeleteId === `alarm-${alarm.id}`) hideSwipeDelete(`alarm-${alarm.id}`);
-              else openEditAlarm(alarm);
+              const rid = `alarm-${alarm.id}`;
+              if (swipeDeleteId === rid) {
+                // The same press-and-hold (>=0.2s) just revealed
+                // the strip: its release must not hide it again.
+                if (alarmPressRef.current.id === rid && Date.now() - alarmPressRef.current.t >= 200) return;
+                hideSwipeDelete(rid);
+              } else openEditAlarm(alarm);
             }}
             accessibilityRole="button"
             accessibilityLabel={`Edit alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
