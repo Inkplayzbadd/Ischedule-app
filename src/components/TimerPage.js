@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
-import { palette, paletteLight, useTheme } from '../theme';
+import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
 import AccentGlossFill from './AccentGlossFill';
 
@@ -1228,10 +1228,8 @@ export default function TimerPage() {
         accessibilityLabel="Add"
         style={[styles.addTimerButton, { bottom: insets.bottom + 88 }]}
       >
-        <View style={styles.addTimerButtonInner}>
-          <AccentGlossFill />
-          <Ionicons name="add" size={24} color="#FFFFFF" />
-        </View>
+        <AccentGlossFill />
+        <Ionicons name="add" size={32} color={palette.onAccent} />
       </Pressable>
 
       <View
@@ -1474,22 +1472,13 @@ function createStyles(palette) {
     position: 'absolute',
     right: 16,
     bottom: 88,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: palette.surface2,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.separator,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addTimerButtonInner: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    ...shadow.fab,
   },
   tabBar: {
     position: 'absolute',
