@@ -291,6 +291,13 @@ const TIMERS_STORAGE_KEY = '@ischedule/timers/v1';
 const SOUND_NAMES = ['iPhone Round N Round', 'Radar', 'Alerts', 'Timeless'];
 const WHEEL_ITEM_H = 46;
 const WHEEL_H = WHEEL_ITEM_H * 5;
+// Centre-row geometry: the scrolling number lives in a fixed-width
+// slot (text right-aligned), then a gap, then the static unit
+// label's slot. Items and the unit overlay build the identical
+// centred row, so number + label stay registered at all times and
+// the whole group sits centred in its column.
+const WHEEL_NUMBER_SLOT_W = 38;
+const WHEEL_UNIT_GAP = 6;
 
 const wheelStyles = StyleSheet.create({
   item: {
@@ -298,6 +305,12 @@ const wheelStyles = StyleSheet.create({
     left: 0,
     right: 0,
     height: WHEEL_ITEM_H,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  numberSlot: {
+    width: WHEEL_NUMBER_SLOT_W,
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
@@ -310,10 +323,11 @@ const wheelStyles = StyleSheet.create({
     left: 0,
     right: 0,
     height: WHEEL_ITEM_H,
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
   },
   unit: {
-    position: 'absolute',
     fontSize: 20,
     fontWeight: '600',
   },
@@ -327,7 +341,7 @@ const wheelStyles = StyleSheet.create({
 // forever. Dragging throws with momentum and springs to the
 // nearest whole item; tapping an off-centre item scrolls it to
 // the centre. The unit label stays fixed next to the number.
-function WheelColumn({ count, value, unit, unitReserve, centerColor, sideColor, onChange }) {
+function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange }) {
   const offset = useRef(new Animated.Value(value)).current;
   const offsetValueRef = useRef(value);
   const lastReportedRef = useRef(value);
@@ -335,7 +349,6 @@ function WheelColumn({ count, value, unit, unitReserve, centerColor, sideColor, 
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const [winStart, setWinStart] = useState(value - 8);
-  const [unitW, setUnitW] = useState(48);
   const dragRef = useRef({ startY: 0, startOffset: value, lastY: 0, lastT: 0, velocity: 0, moved: 0, grantY: null, active: false });
   const busyRef = useRef(false);
 
@@ -487,20 +500,20 @@ function WheelColumn({ count, value, unit, unitReserve, centerColor, sideColor, 
               wheelStyles.item,
               {
                 top: WHEEL_H / 2 - WHEEL_ITEM_H / 2,
-                paddingRight: unitReserve,
                 transform: [{ perspective: 700 }, { translateY }, { rotateX }, { scale }],
               },
             ]}
           >
-            <Animated.Text style={[wheelStyles.text, { color, opacity }]}>{mod(k)}</Animated.Text>
+            <View style={wheelStyles.numberSlot}>
+              <Animated.Text style={[wheelStyles.text, { color, opacity }]}>{mod(k)}</Animated.Text>
+            </View>
+            <View style={{ width: WHEEL_UNIT_GAP + unitBoxW }} />
           </Animated.View>
         );
       })}
       <View pointerEvents="none" style={[wheelStyles.unitWrap, { top: WHEEL_H / 2 - WHEEL_ITEM_H / 2 }]}>
-        <Text
-          onLayout={(e) => setUnitW(e.nativeEvent.layout.width)}
-          style={[wheelStyles.unit, { color: centerColor, right: Math.max(0, unitReserve - unitW - 6) }]}
-        >
+        <View style={{ width: WHEEL_NUMBER_SLOT_W }} />
+        <Text numberOfLines={1} style={[wheelStyles.unit, { color: centerColor, width: unitBoxW, marginLeft: WHEEL_UNIT_GAP }]}>
           {unit}
         </Text>
       </View>
@@ -956,9 +969,9 @@ export default function TimerPage() {
         <View style={styles.wheelWrap}>
           <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
           <View style={styles.wheelRow}>
-            <WheelColumn count={24} value={timerHms.h} unit="hours" unitReserve={66} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, h: v }))} />
-            <WheelColumn count={60} value={timerHms.m} unit="min" unitReserve={46} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, m: v }))} />
-            <WheelColumn count={60} value={timerHms.s} unit="sec" unitReserve={44} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, s: v }))} />
+            <WheelColumn count={24} value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, h: v }))} />
+            <WheelColumn count={60} value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, m: v }))} />
+            <WheelColumn count={60} value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onChange={(v) => setTimerHms((p) => ({ ...p, s: v }))} />
           </View>
           <LinearGradient colors={[fadeColor, 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
           <LinearGradient colors={['transparent', fadeColor]} style={styles.wheelFadeBottom} pointerEvents="none" />
