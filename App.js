@@ -3172,6 +3172,7 @@ function AppShell() {
               showsVerticalScrollIndicator
               indicatorStyle="white"
               style={styles.dayScroll}
+              contentContainerStyle={styles.fabClearance}
             >
             {eventStatus === 'loading' && events.length === 0 ? (
               <View style={styles.loadingWrap}>
@@ -3290,6 +3291,7 @@ function AppShell() {
                 showsVerticalScrollIndicator
                 indicatorStyle="white"
                 style={styles.boardScroll}
+                contentContainerStyle={styles.fabClearance}
               >
               <TodoBoard
                 todos={filteredTodos}
@@ -3338,11 +3340,6 @@ function AppShell() {
                   position: 'absolute',
                   top: 0,
                   bottom: 0,
-                  // Extend through the shared content bottom
-                  // padding (styles.content: spacing.xxxl + 84) so
-                  // the Timer page's floating bottom pill anchors
-                  // to the true screen bottom, not the padded edge.
-                  marginBottom: -(spacing.xxxl + 84),
                   // Timer is always the last page on the right,
                   // whichever way Schedule/Tasks are ordered.
                   left: pageInnerWidth * 2,
@@ -3742,7 +3739,9 @@ function createStyles(palette) {
   },
   content: {
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxxl + 84,
+    // No bottom padding here: the carousel pages fill the full
+    // height to the screen bottom. Schedule/Tasks scroll lists
+    // reserve their own clearance for the floating + (fabClearance).
   },
   // Fixed top-bar wrapper (outside the locked outer scroll): same
   // horizontal inset the old scroll content gave the header row.
@@ -3761,6 +3760,12 @@ function createStyles(palette) {
   dayScroll: {
     flex: 1,
     minHeight: 0,
+  },
+  // Bottom clearance inside the Schedule/Tasks scroll lists so
+  // the last row can scroll fully clear of the floating + button
+  // (the pages themselves now reach the screen bottom).
+  fabClearance: {
+    paddingBottom: spacing.xxxl + 84,
   },
   boardScroll: {
     flex: 1,
