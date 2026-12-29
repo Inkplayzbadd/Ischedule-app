@@ -194,7 +194,9 @@ function FloatingAmount({ amount, crit, color, fontSize = 20 }) {
         style={[styles.floatText, { color, fontSize }]}
         numberOfLines={1}
       >
-        {crit ? 'CRIT ' : ''}+{formatMoney(amount)}
+        {crit ? 'CRIT ' : ''}
+        {amount < 0 ? '' : '+'}
+        {formatMoney(amount)}
       </Text>
     </Animated.View>
   );
@@ -278,7 +280,7 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
       accessibilityRole="button"
       accessibilityLabel={
         opened
-          ? `${tier.label} locker ${serial}, opened for ${formatMoney(locker.amount)}`
+          ? `${tier.label} locker ${serial}, opened for ${isProfit ? '+' : '-'}${formatMoney(locker.amount)}`
           : `${tier.label} locker ${serial}. Tap to open`
       }
       style={({ pressed }) => [
@@ -308,7 +310,9 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
                 style={[styles.payoutText, { color: profitColor }]}
                 numberOfLines={1}
               >
-                {locker.crit ? 'CRIT ' : ''}+{formatMoney(locker.amount)}
+                {locker.crit ? 'CRIT ' : ''}
+                {isProfit ? '+' : '-'}
+                {formatMoney(locker.amount)}
               </Text>
             </View>
           ) : null}
@@ -429,7 +433,7 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
         {opened && burstKey > 0 ? (
           <FloatingAmount
             key={`float-${burstKey}`}
-            amount={locker.amount}
+            amount={isProfit ? locker.amount : -locker.amount}
             crit={locker.crit}
             color={profitColor}
             fontSize={floatFontSize}
@@ -777,7 +781,11 @@ export default function StorageWars({ visible, onClose, resetNonce = 0 }) {
           critLevel: upgrades.crit,
         });
         counter = isRarePlus(tier) ? 0 : counter + 1;
-        total += amount;
+        // Same rule that colours the payout: at/above the tier's
+        // typical drop (or a crit) you gain the amount; a poor
+        // roll costs you the amount instead. Balances may go
+        // negative - there is no floor.
+        total += crit || amount >= expected ? amount : -amount;
         updates.set(target.id, {
           tier,
           opened: true,

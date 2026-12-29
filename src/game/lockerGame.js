@@ -204,5 +204,6 @@ export function rollValue(
 
 export function formatMoney(amount) {
   const n = Math.round(amount || 0);
-  return `$${n.toLocaleString('en-US')}`;
+  const sign = n < 0 ? '-' : '';
+  return `${sign}$${Math.abs(n).toLocaleString('en-US')}`;
 }
