@@ -50,7 +50,7 @@ import {
 // Muted dot colours assigned per category, in order.
 const MUTED_DOTS = ['#8D99AE', '#93A29B', '#A79B8A', '#9B8FA6', '#8FA0B5', '#A69A90'];
 
-const TEXT_BOX_PLACEHOLDER = 'Category - School\nList - Homework\n- Essay\n- Reading';
+const TEXT_BOX_PLACEHOLDER = 'Category - School\nList\nHomework\n- Essay\n- Reading';
 
 /** Format edited categories back into the share/restore text
  *  format (used by the header Save-to-file action). */
@@ -58,9 +58,9 @@ function formatRestoreCategories(categories) {
   return (categories || [])
     .filter((category) => category.items && category.items.length > 0)
     .map((category) => {
-      const lines = [`Category - ${category.name}`];
+      const lines = [`Category - ${category.name}`, 'List'];
       category.items.forEach((item, index) => {
-        lines.push(index === 0 ? `List - ${item.text}` : `- ${item.text}`);
+        lines.push(index === 0 ? item.text : `- ${item.text}`);
       });
       return lines.join('\n');
     })
@@ -297,7 +297,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
     const total = parsed.reduce((sum, c) => sum + c.items.length, 0);
     if (total === 0) {
       setInputError(
-        'No items found yet. Add a "Category - name" line, then "List - item" lines under it.',
+        'No items found yet. Add a "Category - name" line, then a "List" line with its name under it.',
       );
       return false;
     }
@@ -887,10 +887,8 @@ function createStyles(palette) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: palette.surface2,
+    paddingHorizontal: 2,
+    paddingVertical: 2,
   },
   headerActionText: {
     fontSize: 13,
