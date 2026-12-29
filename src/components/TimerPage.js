@@ -78,14 +78,17 @@ const RED = '#FF453A';
 const GREEN = '#30D158';
 const ORANGE = '#FF9F0A';
 
-// Foreground presentation: banner + sound when the app is open.
+// Foreground presentation: AppShell pops its own alarm banner
+// (time + label, restart/dismiss buttons) when an alarm fires
+// while the app is open, so the system banner is suppressed here
+// to avoid a duplicate — but the default sound still plays.
 // (Guarded: the web stub may not support a handler.)
 try {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldShowAlert: true,
+      shouldShowBanner: false,
+      shouldShowList: false,
+      shouldShowAlert: false,
       shouldPlaySound: true,
       shouldSetBadge: false,
     }),
@@ -179,7 +182,7 @@ function alarmTriggerSpecs(alarm) {
 async function scheduleAlarm(alarm) {
   try {
     const existing = await Notifications.getPermissionsAsync();
-    const status = existing.granted ? existing : await Notifications.requestPermissionsAsync();
+    const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
     if (!status.granted) return [];
     try {
       await Notifications.setNotificationChannelAsync('alarms', {
@@ -199,7 +202,17 @@ async function scheduleAlarm(alarm) {
           title: alarm.label || 'Alarm',
           body: `${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period} alarm`,
           sound: true,
-          data: { alarmId: alarm.id },
+          categoryId: 'alarm',
+          data: {
+            kind: 'alarm',
+            alarmId: alarm.id,
+            hour: alarm.hour,
+            minute: alarm.minute,
+            period: alarm.period,
+            label: alarm.label || 'Alarm',
+            snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
+            snoozeOn: alarm.snoozeOn !== false,
+          },
         },
         trigger,
       });
@@ -246,7 +259,7 @@ function timerSublabel(totalSeconds, label) {
 async function scheduleTimerEnd(endsAt, label, totalSeconds) {
   try {
     const existing = await Notifications.getPermissionsAsync();
-    const status = existing.granted ? existing : await Notifications.requestPermissionsAsync();
+    const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
     if (!status.granted) return null;
     try {
       await Notifications.setNotificationChannelAsync('alarms', {

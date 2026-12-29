@@ -20,6 +20,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as Notifications from 'expo-notifications';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -153,6 +154,101 @@ function buildTodoShareText(todos) {
 
 function AppShell() {
   const insets = useSafeAreaInsets();
+  const [firedAlarm, setFiredAlarm] = useState(null);
+
+  // Restart (snooze) a fired alarm: schedule a one-off
+  // notification snoozeMinutes from now with the default sound,
+  // then clear the banner. When that fires, the listener below
+  // pops the banner again.
+  const scheduleSnooze = useCallback(async (fired) => {
+    if (!fired) return;
+    setFiredAlarm(null);
+    try {
+      const minutes = Math.max(1, fired.snoozeMinutes || 5);
+      const when = new Date(Date.now() + minutes * 60000);
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: fired.label || 'Alarm',
+          body:
+            fired.hour != null
+              ? `${fired.hour}:${String(fired.minute ?? 0).padStart(2, '0')} ${fired.period || ''} alarm`
+              : 'Alarm',
+          sound: true,
+          categoryId: 'alarm',
+          data: {
+            kind: 'alarm',
+            alarmId: fired.alarmId,
+            hour: fired.hour,
+            minute: fired.minute,
+            period: fired.period,
+            label: fired.label,
+            snoozeMinutes: fired.snoozeMinutes,
+            snoozeOn: fired.snoozeOn,
+          },
+        },
+        trigger: { type: 'date', date: when, channelId: 'alarms' },
+      });
+    } catch (e) {
+      // Best effort: banner already cleared.
+    }
+  }, []);
+
+  // Alarm firing: scheduled local notifications go off via the
+  // system even when the app is closed (default iPhone sound).
+  // Received-while-open and tapped-from-system both pop the
+  // custom top banner; the 'alarm' category adds Restart/Dismiss
+  // action buttons on the system notification itself.
+  useEffect(() => {
+    let receivedSub;
+    let responseSub;
+    try {
+      try {
+        const categoryPromise = Notifications.setNotificationCategoryAsync('alarm', [
+          { identifier: 'RESTART_ALARM', title: 'Restart', options: [] },
+          { identifier: 'DISMISS_ALARM', title: 'Dismiss', options: [] },
+        ]);
+        if (categoryPromise?.catch) categoryPromise.catch(() => {});
+      } catch (e) {
+        // Category actions are iOS-only; ignore elsewhere.
+      }
+      const toFiredAlarm = (notification) => {
+        const content = notification?.request?.content || notification?.content || {};
+        const data = content.data || {};
+        if (data.kind !== 'alarm' && data.alarmId == null) return null;
+        return {
+          alarmId: data.alarmId ?? null,
+          hour: typeof data.hour === 'number' ? data.hour : null,
+          minute: typeof data.minute === 'number' ? data.minute : null,
+          period: data.period || null,
+          label: data.label || content.title || 'Alarm',
+          snoozeMinutes: typeof data.snoozeMinutes === 'number' ? data.snoozeMinutes : 5,
+          snoozeOn: data.snoozeOn !== false,
+        };
+      };
+      receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+        const fired = toFiredAlarm(notification);
+        if (fired) setFiredAlarm(fired);
+      });
+      responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+        const fired = toFiredAlarm(response?.notification);
+        if (!fired) return;
+        if (response?.actionIdentifier === 'RESTART_ALARM') {
+          scheduleSnooze(fired);
+        } else if (response?.actionIdentifier === 'DISMISS_ALARM') {
+          setFiredAlarm(null);
+        } else {
+          setFiredAlarm(fired);
+        }
+      });
+    } catch (e) {
+      // Notifications unavailable (e.g. web); iOS system delivery
+      // of closed-app scheduled alarms is unaffected.
+    }
+    return () => {
+      try { receivedSub?.remove(); } catch (e) {}
+      try { responseSub?.remove(); } catch (e) {}
+    };
+  }, [scheduleSnooze]);
   const { width } = useWindowDimensions();
   const pageInnerWidth = Math.max(0, Math.min(width, 640) - spacing.lg * 2);
   const pageWidthRef = useRef(pageInnerWidth);
@@ -3479,6 +3575,40 @@ function AppShell() {
         </Pressable>
       ) : null}
 
+      {firedAlarm ? (
+        <View
+          style={[styles.firedAlarmBanner, { top: insets.top + spacing.md }]}
+          accessibilityRole="alert"
+        >
+          <View style={styles.firedAlarmTextWrap}>
+            <Text style={styles.firedAlarmTime} numberOfLines={1}>
+              {firedAlarm.hour != null
+                ? `${firedAlarm.hour}:${String(firedAlarm.minute ?? 0).padStart(2, '0')} ${firedAlarm.period || ''}`.trim()
+                : firedAlarm.label}
+            </Text>
+            <Text style={styles.firedAlarmLabel} numberOfLines={1}>
+              {firedAlarm.label}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => scheduleSnooze(firedAlarm)}
+            accessibilityRole="button"
+            accessibilityLabel="Restart alarm (snooze)"
+            style={styles.firedAlarmRestartBtn}
+          >
+            <Ionicons name="refresh" size={20} color="#FFFFFF" />
+          </Pressable>
+          <Pressable
+            onPress={() => setFiredAlarm(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss alarm"
+            style={styles.firedAlarmDismissBtn}
+          >
+            <Ionicons name="close" size={20} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      ) : null}
+
       {activeView !== 'timer' ? (
       <Pressable
         ref={fabRef}
@@ -3542,6 +3672,54 @@ function createStyles(palette) {
     flex: 1,
     backgroundColor: palette.bg,
     userSelect: 'none',
+  },
+  // Fired-alarm top banner (app root, all pages): alarm time +
+  // label on the left, restart (snooze) + dismiss on the right.
+  firedAlarmBanner: {
+    position: 'absolute',
+    left: spacing.lg,
+    right: spacing.lg,
+    zIndex: 100,
+    elevation: 100,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1C1C1E',
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    ...shadow.fab,
+  },
+  firedAlarmTextWrap: {
+    flex: 1,
+    marginRight: 12,
+  },
+  firedAlarmTime: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  firedAlarmLabel: {
+    fontSize: 14,
+    color: '#8E8E93',
+    marginTop: 2,
+  },
+  firedAlarmRestartBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  firedAlarmDismissBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#2C2C2E',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
   },
   scroll: {
     flex: 1,
