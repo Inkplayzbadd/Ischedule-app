@@ -792,8 +792,7 @@ export default function TodoCard({
       ref={cardRef}
       style={[
         styles.card,
-        fillSquare && styles.cardFill,
-        fillSquare && cardWidth > 0 && { minHeight: cardWidth },
+        fillSquare && cardWidth > 0 && { minHeight: Math.round(cardWidth * 1.5) },
       ]}
       onLayout={(event) => {
         const w = event.nativeEvent.layout.width;
@@ -1689,11 +1688,6 @@ function createStyles(palette) {
     paddingTop: spacing.md,
     paddingBottom: spacing.md,
   },
-  // In the multi-column grid the card fills its cell height so
-  // boxes stretch with the page instead of ending as squares.
-  cardFill: {
-    flex: 1,
-  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1707,6 +1701,7 @@ function createStyles(palette) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    marginLeft: 28,
     paddingRight: spacing.sm,
   },
   dot: {

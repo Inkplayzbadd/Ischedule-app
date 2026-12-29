@@ -35,6 +35,8 @@ import {
   RISK_START,
   RISK_MAX,
   TIERS,
+  TIER_ORDER,
+  tierWeights,
   UPGRADE_ORDER,
   UPGRADES,
   baseMultiplier,
@@ -294,7 +296,6 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
 
   const tier = TIERS[locker.tier] || TIERS.common;
   const opened = locker.opened;
-  const isMythical = locker.tier === 'mythical';
   // Profit framing: how the payout compares with the tier's typical
   // drop. Good profits float up big and green; poor ones small and
   // red. Crits always count as the biggest green.
@@ -317,7 +318,7 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
       accessibilityLabel={
         opened
           ? `${tier.label} locker ${serial}, opened for ${isProfit ? '+' : '-'}${formatMoney(locker.amount)}`
-          : `${tier.label} locker ${serial}. Tap to open`
+          : `Locker ${serial}. Tap to open`
       }
       style={({ pressed }) => [
         styles.lockerPress,
@@ -342,6 +343,12 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
                 { borderColor: locker.crit ? '#FFC93C' : tier.color },
               ]}
             >
+              <Text
+                style={[styles.payoutTier, { color: locker.crit ? '#FFC93C' : tier.color }]}
+                numberOfLines={1}
+              >
+                {tier.label}
+              </Text>
               <Text
                 style={[styles.payoutText, { color: profitColor }]}
                 numberOfLines={1}
@@ -396,7 +403,6 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
           <View
             style={[
               styles.doorFace,
-              isMythical && styles.doorFaceMythical,
               {
                 width,
                 height,
@@ -405,14 +411,11 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
             ]}
           >
             <LinearGradient
-              colors={isMythical ? MYTHICAL_DOOR_GRADIENT : DOOR_GRADIENT}
+              colors={DOOR_GRADIENT}
               start={{ x: 0, y: 0 }}
               end={{ x: 0, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
-            {isMythical ? (
-              <View style={styles.mythicalTint} pointerEvents="none" />
-            ) : null}
             <Animated.View
               style={[
                 styles.doorTurnShade,
@@ -433,15 +436,6 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
                 <Text style={styles.idPlateSerial} numberOfLines={1}>
                   {serial}
                 </Text>
-                <Text
-                  style={[
-                    styles.idPlateTier,
-                    { color: TIER_TEXT_DARK[locker.tier] || tier.color },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {tier.label}
-                  </Text>
                 </View>
               </View>
             </View>
@@ -464,7 +458,7 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
 
         {/* fixed frame + hinges above the door seam */}
         <View
-          style={[styles.frame, isMythical && styles.frameMythical]}
+          style={styles.frame}
           pointerEvents="none"
         >
           <View style={[styles.hinge, styles.hingeTop]} />
@@ -664,6 +658,10 @@ export default function StorageWars({ visible, onClose }) {
   const [sheetRendered, setSheetRendered] = useState(false);
   const sheetAnim = useRef(new Animated.Value(0)).current;
   const sheetDragY = useRef(new Animated.Value(0)).current;
+  const [artifactsRendered, setArtifactsRendered] = useState(false);
+  const artifactsAnim = useRef(new Animated.Value(0)).current;
+  const artifactsDragY = useRef(new Animated.Value(0)).current;
+  const artifactsClosingRef = useRef(false);
   const upgradesOpenRef = useRef(false);
 
   const newWaveAnim = useRef(new Animated.Value(0)).current;
@@ -814,6 +812,42 @@ export default function StorageWars({ visible, onClose }) {
       }
     });
   }, [sheetAnim, sheetDragY]);
+
+  /* artifacts sheet (empty for now): opens like upgrades, X closes */
+  const openArtifacts = useCallback(() => {
+    artifactsClosingRef.current = false;
+    setArtifactsRendered(true);
+    artifactsDragY.setValue(0);
+    artifactsAnim.setValue(0);
+    Animated.spring(artifactsAnim, {
+      toValue: 1,
+      stiffness: 320,
+      damping: 30,
+      mass: 0.9,
+      useNativeDriver: true,
+    }).start();
+  }, [artifactsAnim, artifactsDragY]);
+
+  const closeArtifacts = useCallback(() => {
+    if (artifactsClosingRef.current) return;
+    artifactsClosingRef.current = true;
+    artifactsDragY.setValue(0);
+    Animated.timing(artifactsAnim, {
+      toValue: 0,
+      duration: 190,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setArtifactsRendered(false);
+      else artifactsClosingRef.current = false;
+    });
+    setTimeout(() => {
+      if (artifactsClosingRef.current) {
+        artifactsClosingRef.current = false;
+        setArtifactsRendered(false);
+      }
+    }, 450);
+  }, [artifactsAnim, artifactsDragY]);
 
   const handleRestart = useCallback(() => {
     if (!restartArmed) {
@@ -973,6 +1007,38 @@ export default function StorageWars({ visible, onClose }) {
     [sheetDragY, closeUpgrades, windowHeight],
   );
 
+  const artifactsDragHandlers = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dy) > 3,
+        onPanResponderMove: (_event, gesture) => {
+          artifactsDragY.setValue(Math.max(0, gesture.dy));
+        },
+        onPanResponderRelease: (_event, gesture) => {
+          if (gesture.dy > 90 || gesture.vy > 0.5) {
+            Animated.timing(artifactsDragY, {
+              toValue: windowHeight * 0.62,
+              duration: 160,
+              easing: (t) => t * t,
+              useNativeDriver: true,
+            }).start(() => closeArtifacts());
+          } else {
+            animateExpand(artifactsDragY, 0, {
+              spring: EXPAND_LAYOUT_SPRING,
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          animateExpand(artifactsDragY, 0, {
+            spring: EXPAND_LAYOUT_SPRING,
+          }).start();
+        },
+      }),
+    [artifactsDragY, closeArtifacts, windowHeight],
+  );
+
   /* opening lockers */
   const handleOpenLocker = useCallback(
     (locker) => {
@@ -1067,6 +1133,17 @@ export default function StorageWars({ visible, onClose }) {
     () => lockers.filter((l) => l.opened).length,
     [lockers],
   );
+  // Hidden-rarity odds: doors only show their code until opened,
+  // so the chances are listed up front (updates with Rarity Shift).
+  const chanceLine = useMemo(() => {
+    const weights = tierWeights(upgrades.rarity || 0);
+    const fmt = (v) => {
+      if (v >= 10) return `${Math.round(v)}%`;
+      if (v >= 1) return `${(Math.round(v * 10) / 10).toString().replace(/\.0$/, '')}%`;
+      return `${(Math.round(v * 100) / 100).toString()}%`;
+    };
+    return TIER_ORDER.map((key) => `${fmt(weights[key] || 0)} ${TIERS[key].label}`).join(' · ');
+  }, [upgrades.rarity]);
   // A wave clears once half its lockers are open - the rest are
   // simply left behind when you move on to the next set.
   const waveCleared = lockers.length > 0 && openedCount >= lockers.length / 2;
@@ -1220,6 +1297,10 @@ export default function StorageWars({ visible, onClose }) {
           </View>
         </View>
 
+        <Text style={styles.chanceLine} numberOfLines={2}>
+          {chanceLine}
+        </Text>
+
         <ScrollView
           style={styles.gridScroll}
           contentContainerStyle={styles.gridContent}
@@ -1300,7 +1381,6 @@ export default function StorageWars({ visible, onClose }) {
               end={{ x: 0, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
-            <View style={styles.upgradesButtonTick} />
             <Ionicons name="construct-outline" size={19} color="#E8ECF1" />
             <Text style={styles.upgradesButtonText}>Upgrades</Text>
             {totalLevels > 0 ? (
@@ -1308,6 +1388,24 @@ export default function StorageWars({ visible, onClose }) {
                 <Text style={styles.levelBadgeText}>{totalLevels}</Text>
               </View>
             ) : null}
+          </Pressable>
+          <Pressable
+            onPress={openArtifacts}
+            accessibilityRole="button"
+            accessibilityLabel="Artifacts"
+            style={({ pressed }) => [
+              styles.upgradesButton,
+              pressed && styles.upgradesButtonPressed,
+            ]}
+          >
+            <LinearGradient
+              colors={['#31363F', '#1F2229']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <Ionicons name="diamond-outline" size={19} color="#E8ECF1" />
+            <Text style={styles.upgradesButtonText}>Artifacts</Text>
           </Pressable>
         </View>
 
@@ -1383,6 +1481,62 @@ export default function StorageWars({ visible, onClose }) {
                   ))}
                 </View>
               </ScrollView>
+            </Animated.View>
+          </View>
+        ) : null}
+
+        {artifactsRendered ? (
+          <View style={styles.sheetLayer} pointerEvents="box-none">
+            <Pressable
+              style={styles.sheetBackdrop}
+              accessibilityLabel="Close artifacts"
+              onPress={closeArtifacts}
+            >
+              <Animated.View
+                style={[styles.sheetBackdropFill, { opacity: artifactsAnim }]}
+              />
+            </Pressable>
+            <Animated.View
+              style={[
+                styles.sheet,
+                {
+                  height: sheetHeight,
+                  transform: [
+                    {
+                      translateY: Animated.add(
+                        artifactsAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [sheetHeight, 0],
+                        }),
+                        artifactsDragY,
+                      ),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <LinearGradient
+                colors={['rgba(255,255,255,0.06)', 'rgba(255,255,255,0)']}
+                style={styles.sheetTopLight}
+                pointerEvents="none"
+              />
+              <View {...artifactsDragHandlers} style={styles.sheetHeader}>
+                <View style={styles.sheetHandle} />
+                <View style={styles.artifactCloseRow}>
+                  <Pressable
+                    onPress={closeArtifacts}
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close artifacts sheet"
+                    style={({ pressed }) => [
+                      styles.closeButton,
+                      pressed && styles.closeButtonPressed,
+                    ]}
+                  >
+                    <Ionicons name="close" size={19} color="#C9CED6" />
+                  </Pressable>
+                </View>
+              </View>
             </Animated.View>
           </View>
         ) : null}
@@ -1473,6 +1627,8 @@ const styles = StyleSheet.create({
   coinIcon: {
     width: 30,
     height: 30,
+    marginLeft: 20,
+    marginRight: -8,
   },
   moneyText: {
     fontWeight: '700',
@@ -1487,6 +1643,15 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignItems: 'center',
     gap: 12,
+  },
+  chanceLine: {
+    textAlign: 'center',
+    fontSize: 11.5,
+    letterSpacing: 0.2,
+    color: '#8A919C',
+    marginHorizontal: spacing.md,
+    marginTop: spacing.xs,
+    marginBottom: spacing.xs,
   },
   waveText: {
     fontWeight: '600',
@@ -1560,6 +1725,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 16,
     alignSelf: 'center',
+    alignItems: 'center',
     backgroundColor: '#0C0E11',
     borderWidth: 1,
     borderRadius: 4,
@@ -1570,6 +1736,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 13,
     letterSpacing: 0.4,
+  },
+  payoutTier: {
+    fontWeight: '700',
+    fontSize: 12,
+    letterSpacing: 0.6,
+    marginBottom: 1,
   },
   doorPivot: {
     position: 'absolute',
@@ -1778,10 +1950,13 @@ const styles = StyleSheet.create({
     color: '#1A1206',
   },
   bottomBar: {
+    flexDirection: 'row',
+    gap: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
   },
   upgradesButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1791,14 +1966,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
-  },
-  upgradesButtonTick: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 3,
-    backgroundColor: '#FFC93C',
   },
   upgradesButtonPressed: {
     opacity: 0.88,
@@ -1855,6 +2022,12 @@ const styles = StyleSheet.create({
   },
   sheetHeader: {
     paddingTop: spacing.sm,
+  },
+  artifactCloseRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.xs,
   },
   sheetHandle: {
     width: 44,

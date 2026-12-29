@@ -3278,7 +3278,7 @@ function AppShell() {
                 showsVerticalScrollIndicator
                 indicatorStyle="white"
                 style={styles.boardScroll}
-                contentContainerStyle={[styles.fabClearance, { flexGrow: 1 }]}
+                contentContainerStyle={styles.fabClearance}
               >
               <TodoBoard
                 todos={filteredTodos}
