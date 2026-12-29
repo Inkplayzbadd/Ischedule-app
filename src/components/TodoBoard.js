@@ -91,7 +91,7 @@ function GroupGrid({ groups, columns = 'two', textScale = 1, deleteMode, editMod
   return (
     <View style={[styles.grid, !noTopMargin && styles.gridTopMargin]}>
       {rows.map((row, rowIndex) => (
-        <View key={rowIndex} style={[styles.gridRow, columns !== 'one' && styles.gridRowFill]}>
+        <View key={rowIndex} style={styles.gridRow}>
           {row.map((group) => (
             <View key={group.key} style={styles.gridCell}>
               <TodoCard
@@ -255,7 +255,7 @@ export default function TodoBoard({
     // box — coloured dot + header row on top, empty body below. The
     // arrow opens a fresh assignment editor, like on a category card.
     return (
-      <View style={[styles.gridRow, !barActive && styles.gridTopMargin, columns !== 'one' && styles.gridRowFill]}>
+      <View style={[styles.gridRow, !barActive && styles.gridTopMargin]}>
         <View style={styles.gridCell}>
           <View
             style={[
@@ -266,9 +266,8 @@ export default function TodoBoard({
                 minHeight:
                   columns === 'one'
                     ? Math.min(emptyCardWidth, 200)
-                    : emptyCardWidth,
+                    : Math.round(emptyCardWidth * 1.5),
               },
-              columns !== 'one' && styles.emptyCardFill,
             ]}
             onLayout={(event) => {
               const w = event.nativeEvent.layout.width;
@@ -433,7 +432,6 @@ export default function TodoBoard({
 function createStyles(palette) {
   return StyleSheet.create({
   grid: {
-    flex: 1,
     gap: 10,
   },
   // Pushes the category boxes down from the top of the Tasks page
@@ -449,15 +447,6 @@ function createStyles(palette) {
     // Bleed 6pt into the page padding each side so boxes land at
     // ~202pt wide with ~9pt screen insets / 10pt gaps (reference).
     marginHorizontal: -6,
-  },
-  // Multi-column rows share the board height so category boxes
-  // fill the page instead of ending as width-sized squares.
-  gridRowFill: {
-    flex: 1,
-    alignItems: 'stretch',
-  },
-  emptyCardFill: {
-    flex: 1,
   },
   gridCell: {
     flex: 1,
@@ -483,6 +472,7 @@ function createStyles(palette) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    marginLeft: 28,
     paddingRight: spacing.sm,
   },
   emptyDot: {
