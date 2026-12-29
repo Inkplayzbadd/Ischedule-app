@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { palette, paletteLight, useTheme } from '../theme';
+import { setPageDragLocked } from '../utils/pageDragLock';
 
 /**
  * The Timer page (third top-level pill, beside Schedule/Tasks),
@@ -251,6 +252,8 @@ export default function TimerPage() {
   const squash = useRef(new Animated.Value(0)).current;
   const progressValueRef = useRef(DEFAULT_TAB_INDEX);
   const dragStartProgressRef = useRef(0);
+  const tapStartXRef = useRef(null);
+  const tapMaxDxRef = useRef(0);
   const squashHeldRef = useRef(false);
   const segmentWidth = Math.max(0, (barWidth - 8) / SUBTABS.length);
   const pillTranslateX = progress.interpolate({
@@ -269,6 +272,8 @@ export default function TimerPage() {
       Animated.timing(squash, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start();
   };
+
+  useEffect(() => () => setPageDragLocked(false), []);
 
   useEffect(() => {
     const listenerId = progress.addListener(({ value: nextValue }) => {
@@ -374,6 +379,29 @@ export default function TimerPage() {
     selectTab(targetIndex);
   };
 
+  // A tap that drifted just past the drag threshold loses its
+  // press when this PanResponder claims the touch, so fall back
+  // to selecting whichever segment the touch started on. Also
+  // releases the page-drag lock taken on pill touch-start.
+  const handleBottomPillRelease = () => {
+    setPageDragLocked(false);
+    const tappedX = tapStartXRef.current;
+    if (tapMaxDxRef.current < 10 && tappedX != null && segmentWidth > 0) {
+      const targetIndex = Math.max(
+        0,
+        Math.min(
+          SUBTABS.length - 1,
+          Math.floor((tappedX - 4) / segmentWidth),
+        ),
+      );
+      progress.stopAnimation();
+      selectTab(targetIndex);
+      pulseSquash();
+      return;
+    }
+    settleBottomPill();
+  };
+
   // Hold-and-drag the bottom pill exactly like the top toggle:
   // the segment follows the finger (squashed while held) and
   // snaps to the nearest tab on release.
@@ -383,7 +411,10 @@ export default function TimerPage() {
         onMoveShouldSetPanResponder: (_event, gestureState) =>
           Math.abs(gestureState.dx) > 6 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onPanResponderGrant: () => {
+        onPanResponderGrant: (event) => {
+          tapStartXRef.current = event?.nativeEvent?.locationX ?? null;
+          tapMaxDxRef.current = 0;
+          setPageDragLocked(true);
           progress.stopAnimation();
           dragStartProgressRef.current = progressValueRef.current;
           squash.stopAnimation();
@@ -396,6 +427,10 @@ export default function TimerPage() {
           }).start();
         },
         onPanResponderMove: (_event, gestureState) => {
+          tapMaxDxRef.current = Math.max(
+            tapMaxDxRef.current,
+            Math.abs(gestureState.dx),
+          );
           if (segmentWidth <= 0) return;
           const next = Math.max(
             0,
@@ -412,8 +447,8 @@ export default function TimerPage() {
           const travel = Math.min(1, Math.abs(gestureState.dx) / segmentWidth);
           squash.setValue(0.7 + travel * 0.3);
         },
-        onPanResponderRelease: settleBottomPill,
-        onPanResponderTerminate: settleBottomPill,
+        onPanResponderRelease: handleBottomPillRelease,
+        onPanResponderTerminate: handleBottomPillRelease,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [progress, segmentWidth],
@@ -566,6 +601,9 @@ export default function TimerPage() {
         {...bottomPillPanResponder.panHandlers}
         style={[styles.tabBar, { bottom: insets.bottom + 10 }]}
         onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
+        onTouchStartCapture={() => setPageDragLocked(true)}
+        onTouchEnd={() => setPageDragLocked(false)}
+        onTouchCancel={() => setPageDragLocked(false)}
       >
         {segmentWidth > 0 ? (
           <Animated.View
@@ -589,7 +627,7 @@ export default function TimerPage() {
               accessibilityState={{ selected }}
               style={styles.tabOption}
             >
-              <Ionicons name={option.icon} size={24} color={selected ? '#FFFFFF' : palette.textDim} />
+              <Ionicons name={option.icon} size={24} color={selected ? palette.accentDeep : palette.textDim} />
               <Text style={[styles.tabLabel, selected ? styles.tabLabelSelected : null]} numberOfLines={1}>
                 {option.label}
               </Text>
@@ -793,7 +831,8 @@ function createStyles(palette) {
   },
   // Floating bottom pill pinned to the bottom of the screen
   // (solid, like the Schedule/Tasks toggle - never transparent)
-  // with a sliding dark-blue selected segment.
+  // with a sliding selected segment in its original colour;
+  // the selected icon + label are dark blue.
   tabBar: {
     position: 'absolute',
     left: 16,
@@ -814,7 +853,7 @@ function createStyles(palette) {
     bottom: 4,
     left: 4,
     borderRadius: 29,
-    backgroundColor: palette.accentDeep,
+    backgroundColor: palette === paletteLight ? '#FFFFFF' : '#000000',
   },
   tabOption: {
     flex: 1,
@@ -830,7 +869,7 @@ function createStyles(palette) {
     marginTop: 2,
   },
   tabLabelSelected: {
-    color: '#FFFFFF',
+    color: palette.accentDeep,
   },
   });
 }
