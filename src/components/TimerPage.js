@@ -407,8 +407,9 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   const scrollByWheelDelta = (dy) => {
     if (!dy) return;
     const start = wheelTargetRef.current ?? offsetValueRef.current;
-    const target = Math.round(start - dy / WHEEL_ITEM_H);
-    wheelTargetRef.current = target;
+    const next = start - dy / WHEEL_ITEM_H;
+    const target = Math.round(next);
+    wheelTargetRef.current = next;
     busyRef.current = true;
     onInteractionRef.current?.(true);
     offset.stopAnimation();
@@ -438,7 +439,9 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
       if (!nativeEvent.deltaY) return;
       nativeEvent.preventDefault();
       nativeEvent.stopPropagation();
-      scrollByWheelDelta(nativeEvent.deltaY);
+      const modeScale =
+        nativeEvent.deltaMode === 1 ? 16 : nativeEvent.deltaMode === 2 ? WHEEL_ITEM_H * 5 : 1;
+      scrollByWheelDelta(nativeEvent.deltaY * modeScale);
     };
     node.addEventListener('wheel', handler, { passive: false });
     return () => node.removeEventListener('wheel', handler);
@@ -1218,6 +1221,15 @@ export default function TimerPage() {
         {tab.id === 'timers' ? renderTimers() : null}
       </ScrollView>
 
+      <Pressable
+        onPress={() => {}}
+        accessibilityRole="button"
+        accessibilityLabel="Add"
+        style={[styles.addTimerButton, { bottom: insets.bottom + 88 }]}
+      >
+        <Ionicons name="add" size={24} color={palette.text} />
+      </Pressable>
+
       <View
         {...bottomPillPanResponder.panHandlers}
         style={[styles.tabBar, { bottom: insets.bottom + 10 }]}
@@ -1454,6 +1466,19 @@ function createStyles(palette) {
   // (solid, like the Schedule/Tasks toggle - never transparent)
   // with a sliding selected segment in its original colour;
   // the selected icon + label use the brighter accent colour.
+  addTimerButton: {
+    position: 'absolute',
+    right: 16,
+    bottom: 88,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: palette.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.separator,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   tabBar: {
     position: 'absolute',
     left: 16,
