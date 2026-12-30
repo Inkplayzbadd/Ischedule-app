@@ -81,19 +81,21 @@ workflows:
         script: |
           rm -rf ios/Pods ios/Podfile.lock && cd ios && sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '17.0'/" Podfile && find ../node_modules -name "*.podspec" -exec sed -i '' "s/deployment_target = '[0-9.]*'/deployment_target = '17.0'/g" {} \; && RCT_USE_PREBUILT_RNCORE=0 RCT_USE_RN_DEP=0 pod install
 
-      # The share extension's generated provider must not reference
-      # AlarmKitModule (see plugins/withAlarmKitExtensionPod.js); the
-      # plugin's post_install hook strips it during pod install.
-      # Assert both files here so any regression fails loudly at
-      # this step instead of mid-archive in Step 9.
+      # The share extension's provider must not reference
+      # AlarmKitModule (see plugins/withAlarmKitExtensionPod.js).
+      # Expo regenerates providers at build time via a script
+      # phase, so the plugin appends the strip to the extension's
+      # expo-configure-project.sh during pod install's
+      # post_install. Assert that marker landed, and that the app
+      # provider still references AlarmKitModule (guards against
+      # exclude-style regressions poisoning the shared resolution).
       - name: Verify share-extension provider excludes AlarmKit
         script: |
-          EXT_PROVIDER="ios/Pods/Target Support Files/Pods-ScheduleShareExtension/ExpoModulesProvider.swift"
+          EXT_SUPPORT="ios/Pods/Target Support Files/Pods-ScheduleShareExtension/expo-configure-project.sh"
           APP_PROVIDER="ios/Pods/Target Support Files/Pods-Schedule/ExpoModulesProvider.swift"
-          test -f "$EXT_PROVIDER"
+          test -f "$EXT_SUPPORT"
+          grep -Fq 'withAlarmKitExtensionPod' "$EXT_SUPPORT"
           test -f "$APP_PROVIDER"
-          sed -i '' '/AlarmKitModule\.self,/d' "$EXT_PROVIDER"
-          ! grep -Fq 'AlarmKitModule' "$EXT_PROVIDER"
           grep -Fq 'AlarmKitModule' "$APP_PROVIDER"
 
       - name: Set up signing (if configured)
