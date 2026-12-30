@@ -7,7 +7,9 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib/cjs/index.js';
 /**
  * Turn picked photos/files into a single PDF (pure JS, no RN imports
  * so it can be unit-tested in Node):
- *   - images (JPEG/PNG bytes) → one page each, aspect-fit on A4
+ *   - images (JPEG/PNG bytes) → one page each, sized exactly to the
+ *     image (full-bleed: the photo fills the whole page corner to
+ *     corner, no margins, no white border, nothing cropped)
  *   - existing PDFs           → pages copied in, in pick order
  *   - text files              → wrapped text pages (WinAnsi-safe)
  *
@@ -152,18 +154,16 @@ export async function buildPdfFromItems(items) {
             ? await doc.embedPng(item.bytes)
             : await doc.embedJpg(item.bytes);
         const { width, height } = embedded.scale(1);
-        const availW = PAGE_W - MARGIN * 2;
-        const availH = PAGE_H - MARGIN * 2;
-        const scale = Math.min(availW / width, availH / height);
-        const drawW = width * scale;
-        const drawH = height * scale;
-        const page = doc.addPage([PAGE_W, PAGE_H]);
-        page.drawImage(embedded, {
-          x: MARGIN + (availW - drawW) / 2,
-          y: MARGIN + (availH - drawH) / 2,
-          width: drawW,
-          height: drawH,
-        });
+        // The page is resized to the image itself: the photo fills the
+        // whole page edge-to-edge (no white margins, nothing cropped).
+        // The longest side is capped so multi-megapixel photos don't
+        // create absurd page sizes; the aspect ratio is preserved.
+        const longest = Math.max(width, height) || 1;
+        const scale = Math.min(1, 1440 / longest);
+        const pageW = Math.round(width * scale * 100) / 100;
+        const pageH = Math.round(height * scale * 100) / 100;
+        const page = doc.addPage([pageW, pageH]);
+        page.drawImage(embedded, { x: 0, y: 0, width: pageW, height: pageH });
       } else if (item.kind === 'pdf') {
         const src = await PDFDocument.load(item.bytes, { ignoreEncryption: true });
         const pages = await doc.copyPages(src, src.getPageIndices());

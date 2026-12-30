@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MENU_POPOVER, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
+import AccentGlossFill from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import * as ImagePicker from 'expo-image-picker';
@@ -277,6 +278,27 @@ async function readUriBytes(uri) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+/** Real image format from magic bytes — picker mimeTypes lie (iOS
+ * HEIC assets often carry none, which used to default to JPEG). */
+function sniffImageFormat(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
+  return 'other';
+}
+
+const IMAGE_MIME_BY_EXT = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
+  heic: 'image/heic', heif: 'image/heif', webp: 'image/webp', gif: 'image/gif',
+};
+
+function imageMimeForAsset(asset) {
+  if (asset?.mimeType) return asset.mimeType;
+  const name = String(asset?.fileName || asset?.name || asset?.uri || '');
+  const ext = name.split(/[?#]/)[0].split('.').pop()?.toLowerCase();
+  return IMAGE_MIME_BY_EXT[ext] || 'image/jpeg';
+}
+
 async function preparePdfPayload(item) {
   if (item.kind === 'text') {
     let text = '';
@@ -292,16 +314,26 @@ async function preparePdfPayload(item) {
   if (item.kind === 'pdf') {
     return { kind: 'pdf', bytes: await readUriBytes(item.uri), name: item.name };
   }
-  const mime = String(item.mimeType || '').toLowerCase();
-  if (mime === 'image/png') {
-    return { kind: 'image', bytes: await readUriBytes(item.uri), format: 'png', name: item.name };
+  // Decide by the actual bytes, not the (unreliable) mimeType tag.
+  // Sane-size JPEG/PNG embeds directly; HEIC/HEIF/WebP/GIF, mislabelled
+  // files and very large images go through ImageManipulator, which
+  // decodes everything iOS supports and re-encodes as JPEG — capping
+  // the long edge so big files convert instead of failing.
+  const raw = await readUriBytes(item.uri);
+  const sniffed = sniffImageFormat(raw);
+  if ((sniffed === 'jpg' || sniffed === 'png') && raw.length <= 12 * 1024 * 1024) {
+    return { kind: 'image', bytes: raw, format: sniffed, name: item.name };
   }
-  if (mime === 'image/jpeg' || mime === 'image/jpg') {
-    return { kind: 'image', bytes: await readUriBytes(item.uri), format: 'jpg', name: item.name };
+  const ops = [];
+  const srcW = item.width || 0;
+  const srcH = item.height || 0;
+  const longest = Math.max(srcW, srcH);
+  if (longest > 3200) {
+    const s = 3200 / longest;
+    ops.push({ resize: { width: Math.round(srcW * s), height: Math.round(srcH * s) } });
   }
-  // HEIC/WebP/GIF/unknown: transcode to JPEG so pdf-lib can embed it.
-  const manipulated = await ImageManipulator.manipulateAsync(item.uri, [], {
-    compress: 0.92,
+  const manipulated = await ImageManipulator.manipulateAsync(item.uri, ops, {
+    compress: 0.9,
     format: ImageManipulator.SaveFormat.JPEG,
   });
   return { kind: 'image', bytes: await readUriBytes(manipulated.uri), format: 'jpg', name: item.name };
@@ -381,7 +413,9 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
         kind: 'image',
         uri: asset.uri,
         name: asset.fileName || asset.name || 'Photo',
-        mimeType: asset.mimeType || 'image/jpeg',
+        mimeType: imageMimeForAsset(asset),
+        width: asset.width || 0,
+        height: asset.height || 0,
       })));
       setPdfStatus(null);
     } catch (e) {
@@ -408,7 +442,9 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
         kind: 'image',
         uri: asset.uri,
         name: asset.fileName || asset.name || 'Photo',
-        mimeType: asset.mimeType || 'image/jpeg',
+        mimeType: imageMimeForAsset(asset),
+        width: asset.width || 0,
+        height: asset.height || 0,
       }]);
       setPdfStatus(null);
     } catch (e) {
@@ -438,6 +474,8 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           uri: asset.uri,
           name: asset.name || asset.fileName || 'File',
           mimeType: asset.mimeType || '',
+          width: asset.width || 0,
+          height: asset.height || 0,
         });
       }
       appendPdfItems(next);
@@ -494,7 +532,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           : Platform.OS === 'web' ? 'PDF downloaded.' : 'PDF ready — save it from the share sheet.',
       });
     } catch (e) {
-      setPdfStatus({ tone: 'error', text: 'Conversion failed. Try fewer or smaller files.' });
+      setPdfStatus({ tone: 'error', text: 'Conversion failed. Please try again.' });
     } finally {
       setPdfBusy(false);
     }
@@ -718,7 +756,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           <View style={styles.pdfUploadBox}>
             <Ionicons name="cloud-upload-outline" size={26} color={palette.textFaint} />
             <Text style={styles.pdfUploadText}>
-              Turn photos or files into a single PDF
+              File → PDF
             </Text>
             <View style={styles.pdfActionsRow}>
               <Pressable
@@ -787,6 +825,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
               pdfBusy && styles.pdfBtnDisabled,
             ]}
           >
+            <AccentGlossFill />
             <Text style={styles.pdfConvertText}>
               {pdfBusy ? 'Converting…' : 'Convert to PDF'}
             </Text>
@@ -995,10 +1034,17 @@ function createStyles(palette) {
     borderRadius: radius.lg,
     paddingVertical: 12,
     alignItems: 'center',
+    // Same glow as the Add event button (gloss fill above + accent halo).
+    overflow: 'hidden',
+    shadowColor: palette.accent,
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 6,
   },
   pdfConvertText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#FFFFFF',
   },
   pdfBtnDisabled: {
