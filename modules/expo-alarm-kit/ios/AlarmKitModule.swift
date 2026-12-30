@@ -30,8 +30,8 @@ private func alarmKitWeekday(_ value: Int) -> Locale.Weekday? {
   }
 }
 
-final class AlarmKitModule: Module {
-  func definition() -> ModuleDefinition {
+public final class AlarmKitModule: Module {
+  public func definition() -> ModuleDefinition {
     Name("ExpoAlarmKit")
 
     Function("isAvailable") { () -> Bool in
