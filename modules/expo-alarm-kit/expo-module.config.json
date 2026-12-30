@@ -1,6 +1,11 @@
 {
-  "platforms": ["ios"],
+  "platforms": [
+    "ios"
+  ],
   "ios": {
-    "modules": ["AlarmKitModule"]
+    "modules": [
+      "AlarmKitModule"
+    ],
+    "podspecPath": "ExpoAlarmKit.podspec"
   }
 }

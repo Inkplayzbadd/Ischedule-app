@@ -498,7 +498,7 @@ function SwitchToggle({ on, onPress, accessibilityLabel, styles, onStyle }) {
 
 const TIMERS_STORAGE_KEY = '@ischedule/timers/v1';
 const SOUND_NAMES = ['iPhone Round N Round', 'Radar', 'Alerts', 'Timeless'];
-const WHEEL_ITEM_H = 46;
+const WHEEL_ITEM_H = 36;
 const WHEEL_H = WHEEL_ITEM_H * 5;
 // Centre-row geometry: the scrolling number lives in a fixed-width
 // slot (text right-aligned), then a gap, then the static unit
@@ -762,6 +762,11 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           offset.setValue(clampOffset(d.startOffset - dyTotal / WHEEL_ITEM_H));
         },
         onPanResponderRelease: () => {
+          // Release the interaction immediately (not only when the
+          // settle spring lands): a tab switch unmounting this
+          // column mid-settle must never strand the page lock.
+          // The spring callback below re-releases as a backstop.
+          onInteractionRef.current?.(false);
           const d = dragRef.current;
           const current = offsetValueRef.current;
           let target;
@@ -793,6 +798,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           });
         },
         onPanResponderTerminate: () => {
+          onInteractionRef.current?.(false);
           dragRef.current.active = false;
           busyRef.current = true;
           Animated.spring(offset, {
@@ -1063,7 +1069,15 @@ export default function TimerPage() {
   const selectTab = (index) => {
     setTabIndex(index);
     setEditing(false);
-    setWheelActive(false);
+    // Full wheel-interaction release (not just the state flag):
+    // also drops the page-drag lock + syncs the wheel refs, so a
+    // tab switch mid-wheel-settle can never strand the lock.
+    handleWheelInteraction(false);
+    // Sync the pill refs NOW: the settle timing below is native-
+    // driven, so the listener-backed ref lags until it completes
+    // and a fast follow-up drag would start from the old tab.
+    progressValueRef.current = index;
+    dragStartProgressRef.current = index;
     // Keep the pill highlight glued to the tab: taps (and any
     // switch that bypasses a drag) must move the pill too, or
     // the next drag starts from a stale position and snaps back.
@@ -1157,6 +1171,7 @@ export default function TimerPage() {
             ),
           );
           progress.setValue(next);
+          progressValueRef.current = next;
           if (squashHeldRef.current) {
             squash.stopAnimation();
             squashHeldRef.current = false;
@@ -1382,9 +1397,9 @@ export default function TimerPage() {
         <View style={styles.wheelWrap}>
           <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
           <View style={styles.wheelRow}>
-            <WheelColumn count={100} clamp value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
-            <WheelColumn count={100} clamp value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, m: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
-            <WheelColumn count={100} clamp value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, s: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.h} unit="hours" unitBoxW={68} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.m} unit="min" unitBoxW={46} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, m: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.s} unit="sec" unitBoxW={44} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, s: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
           </View>
           <LinearGradient colors={[fadeColor, 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
           <LinearGradient colors={['transparent', fadeColor]} style={styles.wheelFadeBottom} pointerEvents="none" />
@@ -2358,14 +2373,17 @@ function createStyles(palette) {
     position: 'relative',
     marginTop: 8,
     marginBottom: 8,
+    // Clip scrolled numbers to the picker area.
+    overflow: 'hidden',
   },
   wheelPill: {
     position: 'absolute',
     left: 6,
     right: 6,
-    top: 92,
-    height: 46,
-    borderRadius: 23,
+    // Centred on the middle row (WHEEL_H/2 = 90): slim rounded bar.
+    top: 70,
+    height: 40,
+    borderRadius: 12,
   },
   wheelRow: {
     flexDirection: 'row',
@@ -2375,14 +2393,14 @@ function createStyles(palette) {
     left: 0,
     right: 0,
     top: 0,
-    height: 72,
+    height: 44,
   },
   wheelFadeBottom: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: 72,
+    height: 44,
   },
   timerStatus: {
     textAlign: 'center',
@@ -2563,14 +2581,15 @@ function createStyles(palette) {
     position: 'relative',
     marginTop: 2,
     marginBottom: 14,
+    overflow: 'hidden',
   },
   alarmWheelPill: {
     position: 'absolute',
     left: 12,
     right: 12,
-    top: 92,
-    height: 46,
-    borderRadius: 23,
+    top: 70,
+    height: 40,
+    borderRadius: 12,
     backgroundColor: '#2C2C2E',
   },
   alarmCard: {

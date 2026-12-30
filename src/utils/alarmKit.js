@@ -65,6 +65,14 @@ export async function scheduleAlarmKitAlarm({
     const auth = await mod.requestAuthorization();
     if (auth !== 'authorized') return null;
     const alarmKitId = id || makeUuid();
+    if (id) {
+      // Rescheduling an existing alarm id: cancel first so a
+      // duplicate-id rejection from AlarmKit can't fail the
+      // reschedule (callers normally cancel already, belt-and-braces).
+      try {
+        await mod.cancelAlarm(alarmKitId);
+      } catch (e) {}
+    }
     const result = await mod.scheduleAlarm({
       id: alarmKitId,
       hour: hour24,
@@ -75,6 +83,10 @@ export async function scheduleAlarmKitAlarm({
     });
     return result || alarmKitId;
   } catch (e) {
+    // Surface why AlarmKit didn't engage (missing module in build,
+    // authorization, duplicate id, …) instead of failing silently;
+    // the caller still falls back to a local notification.
+    console.warn('[AlarmKit] schedule failed:', e?.message || e);
     return null;
   }
 }
