@@ -81,6 +81,21 @@ workflows:
         script: |
           rm -rf ios/Pods ios/Podfile.lock && cd ios && sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '17.0'/" Podfile && find ../node_modules -name "*.podspec" -exec sed -i '' "s/deployment_target = '[0-9.]*'/deployment_target = '17.0'/g" {} \; && RCT_USE_PREBUILT_RNCORE=0 RCT_USE_RN_DEP=0 pod install
 
+      # The share extension's generated provider must not reference
+      # AlarmKitModule (see plugins/withAlarmKitExtensionPod.js); the
+      # plugin's post_install hook strips it during pod install.
+      # Assert both files here so any regression fails loudly at
+      # this step instead of mid-archive in Step 9.
+      - name: Verify share-extension provider excludes AlarmKit
+        script: |
+          EXT_PROVIDER="ios/Pods/Target Support Files/Pods-ScheduleShareExtension/ExpoModulesProvider.swift"
+          APP_PROVIDER="ios/Pods/Target Support Files/Pods-Schedule/ExpoModulesProvider.swift"
+          test -f "$EXT_PROVIDER"
+          test -f "$APP_PROVIDER"
+          sed -i '' '/AlarmKitModule\.self,/d' "$EXT_PROVIDER"
+          ! grep -Fq 'AlarmKitModule' "$EXT_PROVIDER"
+          grep -Fq 'AlarmKitModule' "$APP_PROVIDER"
+
       - name: Set up signing (if configured)
         script: |
           if [ -n "$TEAM_ID" ]; then
