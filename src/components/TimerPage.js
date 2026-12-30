@@ -926,6 +926,8 @@ export default function TimerPage() {
   const progressValueRef = useRef(DEFAULT_TAB_INDEX);
   const dragStartProgressRef = useRef(0);
   const tapStartXRef = useRef(null);
+  const barLeftRef = useRef(0);
+  const tabBarRef = useRef(null);
   const tapMaxDxRef = useRef(0);
   const squashHeldRef = useRef(false);
   const segmentWidth = Math.max(0, (barWidth - 8) / SUBTABS.length);
@@ -1106,7 +1108,11 @@ export default function TimerPage() {
   const handleBottomPillRelease = () => {
     setPageDragLocked(false);
     const tappedX = tapStartXRef.current;
-    if (tapMaxDxRef.current < 10 && tappedX != null && segmentWidth > 0) {
+    if (
+      tapMaxDxRef.current < Math.max(10, segmentWidth * 0.45) &&
+      tappedX != null &&
+      segmentWidth > 0
+    ) {
       const targetIndex = Math.max(
         0,
         Math.min(
@@ -1128,10 +1134,12 @@ export default function TimerPage() {
     () =>
       PanResponder.create({
         onStartShouldSetPanResponderCapture: () => {
-          // Claim the touch the moment it lands on the pill so the
-          // page carousel can never steal it, however hard the
+          // Claim the touch the moment it lands on the pill bar so
+          // the page carousel can never steal it, however hard the
           // swipe: pill drags only ever settle on its own segments.
-          // (Taps still work via the release fallback below.)
+          // Taps then arrive via the release fallback below, which
+          // uses the window-relative start X recorded at touch
+          // start (pageX - barLeft) to pick the tapped segment.
           setPageDragLocked(true);
           return true;
         },
@@ -1143,7 +1151,12 @@ export default function TimerPage() {
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
-          tapStartXRef.current = event?.nativeEvent?.locationX ?? null;
+          const ne = event?.nativeEvent;
+          // Window-relative pageX minus the bar's window-left is
+          // bar-relative; locationX is relative to the tapped
+          // child segment and must not be used here.
+          tapStartXRef.current =
+            ne && ne.pageX != null ? ne.pageX - barLeftRef.current : ne?.locationX ?? null;
           tapMaxDxRef.current = 0;
           setPageDragLocked(true);
           progress.stopAnimation();
@@ -1205,9 +1218,9 @@ export default function TimerPage() {
 
   const pressStopwatchLeft = () => {
     if (swRunning) {
-      // While running the left button is Stop: same circle as
-      // Start, red. Stops (pauses) exactly like the right button.
-      toggleStopwatch();
+      // While running the left button is Lap (Stop lives only on
+      // the right button; Reset returns once stopped).
+      pressStopwatchLap();
     } else {
       swAccumRef.current = 0;
       swLastLapRef.current = 0;
@@ -1999,24 +2012,11 @@ export default function TimerPage() {
         <Pressable
           onPress={pressStopwatchLeft}
           accessibilityRole="button"
-          accessibilityLabel={swRunning ? 'Stop stopwatch' : 'Reset stopwatch'}
-          style={[styles.stopwatchLeftButton, swRunning ? styles.stopwatchStopButton : null]}
+          accessibilityLabel={swRunning ? 'Lap' : 'Reset stopwatch'}
+          style={styles.stopwatchLeftButton}
         >
-          <Text style={swRunning ? [styles.stopwatchLeftText, styles.stopwatchStopText] : styles.stopwatchLeftText}>
-            {swRunning ? 'Stop' : 'Reset'}
-          </Text>
+          <Text style={styles.stopwatchLeftText}>{swRunning ? 'Lap' : 'Reset'}</Text>
         </Pressable>
-        {swRunning || swElapsed > 0 ? (
-          <Pressable
-            onPress={pressStopwatchLap}
-            accessibilityRole="button"
-            accessibilityLabel="Lap"
-            accessibilityState={{ disabled: !swRunning }}
-            style={[styles.stopwatchLeftButton, !swRunning ? styles.stopwatchBtnDisabled : null]}
-          >
-            <Text style={[styles.stopwatchLeftText, !swRunning ? styles.stopwatchBtnDisabledText : null]}>Lap</Text>
-          </Pressable>
-        ) : null}
         <Pressable
           onPress={toggleStopwatch}
           accessibilityRole="button"
@@ -2077,10 +2077,29 @@ export default function TimerPage() {
       </Pressable>
 
       <View
+        ref={tabBarRef}
         {...bottomPillPanResponder.panHandlers}
         style={[styles.tabBar, { bottom: insets.bottom + 10 }]}
-        onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
-        onTouchStartCapture={() => setPageDragLocked(true)}
+        onLayout={(event) => {
+          setBarWidth(event.nativeEvent.layout.width);
+          tabBarRef.current?.measureInWindow((x) => {
+            barLeftRef.current = x;
+          });
+        }}
+        onTouchStartCapture={(event) => {
+          // Contain the gesture to the pill bar from the first
+          // touch: while locked the outer pager declines, so a
+          // swipe here can only ever switch sub-tabs, never page
+          // away to Tasks. Also record the exact bar-relative
+          // start X for the release tap-fallback.
+          setPageDragLocked(true);
+          const t =
+            (event.nativeEvent && event.nativeEvent.touches && event.nativeEvent.touches[0]) ||
+            event.nativeEvent;
+          if (t && t.pageX != null) {
+            tapStartXRef.current = t.pageX - barLeftRef.current;
+          }
+        }}
         onTouchEnd={() => setPageDragLocked(false)}
         onTouchCancel={() => setPageDragLocked(false)}
       >

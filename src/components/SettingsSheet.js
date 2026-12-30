@@ -535,19 +535,25 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       return;
     }
     setPdfBusy(true);
-    setPdfStatus({ tone: 'info', text: 'Converting…' });
+    setPdfStatus({ tone: 'info', text: 'Converting… 0%' });
     try {
       // Per-item isolation: one unconvertible file (e.g. a single
       // HEIC whose transcode fails) must not kill the whole batch.
+      // Progress % tracks prepared items (the slow part: transcodes).
       const payloads = [];
       const prepareFailed = [];
-      for (const item of pdfItems) {
+      for (let idx = 0; idx < pdfItems.length; idx += 1) {
+        const item = pdfItems[idx];
         try {
           payloads.push(await preparePdfPayload(item));
         } catch (e) {
           prepareFailed.push(item.name || 'item');
           console.warn('[pdf] prepare failed:', item.name, e?.message || e);
         }
+        setPdfStatus({
+          tone: 'info',
+          text: `Converting… ${Math.round(((idx + 1) / pdfItems.length) * 100)}%`,
+        });
       }
       const { bytes, failed } = await buildPdfFromItems(payloads);
       const allFailed = [...prepareFailed, ...failed];
@@ -614,13 +620,19 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
+        // Claim downward drags in capture phase too, so a drag
+        // starting on the "Main Settings" bar always engages this
+        // responder even if a child view takes the initial touch.
+        // (Taps are unaffected: capture only claims once moving.)
+        onMoveShouldSetPanResponderCapture: (_event, gesture) =>
+          gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.abs(gesture.dy) > 3,
         onPanResponderMove: (_event, gesture) => {
           dragY.setValue(Math.max(0, gesture.dy));
         },
         onPanResponderRelease: (_event, gesture) => {
-          if (gesture.dy > 90 || gesture.vy > 0.5) {
+          if (gesture.dy > 48 || gesture.vy > 0.35) {
             Animated.timing(dragY, {
               toValue: windowHeight,
               duration: 160,
