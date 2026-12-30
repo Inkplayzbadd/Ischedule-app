@@ -244,7 +244,12 @@ function AppShell() {
             const scheduled = await Notifications.getAllScheduledNotificationsAsync();
             for (const entry of scheduled || []) {
               const content = entry?.content || {};
-              if (content.title === 'Schedule' && content.body === 'Notification') {
+              const title = content.title || '';
+              const body = content.body || '';
+              const hasKind = !!content.data?.kind;
+              const blankTitle = title === '' || title === 'Schedule';
+              const blankBody = body === '' || body === 'Notification';
+              if (!hasKind && blankTitle && blankBody) {
                 await Notifications.cancelScheduledNotificationAsync(entry.identifier);
               }
             }
