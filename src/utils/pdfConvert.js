@@ -87,6 +87,37 @@ export function classifyFileAsset(asset) {
   return null;
 }
 
+const HEIF_BRANDS = new Set([
+  'heic', 'heix', 'heim', 'heis', 'hevm', 'hevs', 'hevc', 'hevx',
+  'mif1', 'mif2', 'msf1', 'heif', 'avif', 'avis',
+]);
+
+/**
+ * Real image format from magic bytes — picker mimeTypes lie (iOS
+ * HEIC assets often carry none). 'jpg' | 'png' | 'heic' | 'other' | null.
+ * HEIC/HEIF/AVIF are ISO-BMFF: [size] 'ftyp' [major brand] [minor]
+ * [compatible brands...] — camera files use major brand 'heic' (or
+ * 'mif1' on some devices), so check the major brand and the first
+ * compatible brands.
+ */
+export function sniffImageFormat(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70
+  ) {
+    const brand = (o) =>
+      String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]).toLowerCase();
+    if (HEIF_BRANDS.has(brand(8))) return 'heic';
+    for (let o = 16; o + 4 <= Math.min(bytes.length, 64); o += 4) {
+      if (HEIF_BRANDS.has(brand(o))) return 'heic';
+    }
+  }
+  return 'other';
+}
+
 /**
  * Standard (WinAnsi) fonts in pdf-lib cover Latin-1 only — anything
  * outside (emoji, arrows, smart punctuation) would throw mid-build,
