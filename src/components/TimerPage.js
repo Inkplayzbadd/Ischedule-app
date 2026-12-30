@@ -762,6 +762,11 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           offset.setValue(clampOffset(d.startOffset - dyTotal / WHEEL_ITEM_H));
         },
         onPanResponderRelease: () => {
+          // Release the interaction immediately (not only when the
+          // settle spring lands): a tab switch unmounting this
+          // column mid-settle must never strand the page lock.
+          // The spring callback below re-releases as a backstop.
+          onInteractionRef.current?.(false);
           const d = dragRef.current;
           const current = offsetValueRef.current;
           let target;
@@ -793,6 +798,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
           });
         },
         onPanResponderTerminate: () => {
+          onInteractionRef.current?.(false);
           dragRef.current.active = false;
           busyRef.current = true;
           Animated.spring(offset, {
@@ -1063,7 +1069,15 @@ export default function TimerPage() {
   const selectTab = (index) => {
     setTabIndex(index);
     setEditing(false);
-    setWheelActive(false);
+    // Full wheel-interaction release (not just the state flag):
+    // also drops the page-drag lock + syncs the wheel refs, so a
+    // tab switch mid-wheel-settle can never strand the lock.
+    handleWheelInteraction(false);
+    // Sync the pill refs NOW: the settle timing below is native-
+    // driven, so the listener-backed ref lags until it completes
+    // and a fast follow-up drag would start from the old tab.
+    progressValueRef.current = index;
+    dragStartProgressRef.current = index;
     // Keep the pill highlight glued to the tab: taps (and any
     // switch that bypasses a drag) must move the pill too, or
     // the next drag starts from a stale position and snaps back.
@@ -1157,6 +1171,7 @@ export default function TimerPage() {
             ),
           );
           progress.setValue(next);
+          progressValueRef.current = next;
           if (squashHeldRef.current) {
             squash.stopAnimation();
             squashHeldRef.current = false;

@@ -472,7 +472,6 @@ function createStyles(palette) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginLeft: 28,
     paddingRight: spacing.sm,
   },
   emptyDot: {

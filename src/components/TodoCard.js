@@ -219,7 +219,7 @@ export default function TodoCard({
 
   const handleSaveItemRename = async () => {
     if (!trimmedItemTitle) {
-      setItemRenameError('Give the assignment a name first.');
+      setItemRenameError('Give the item a name first.');
       return;
     }
     if (!itemRenameTodo || trimmedItemTitle === itemRenameTodo.title) {
@@ -293,7 +293,7 @@ export default function TodoCard({
 
   const handleSaveAddItem = async () => {
     if (!trimmedAddTitle) {
-      setAddError('Give the assignment a name first.');
+      setAddError('Give the item a name first.');
       return;
     }
     if (!onAddTodoToCategory) return;
@@ -792,7 +792,7 @@ export default function TodoCard({
       ref={cardRef}
       style={[
         styles.card,
-        fillSquare && cardWidth > 0 && { minHeight: Math.round(cardWidth * 1.5) },
+        fillSquare && cardWidth > 0 && { minHeight: Math.round(cardWidth) },
       ]}
       onLayout={(event) => {
         const w = event.nativeEvent.layout.width;
@@ -892,7 +892,7 @@ export default function TodoCard({
               }}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={`Add task to ${group.category}`}
+              accessibilityLabel="Add new item"
               style={({ pressed }) => [
                 styles.arrowButton,
                 pressed && styles.arrowButtonPressed,
@@ -1290,7 +1290,7 @@ export default function TodoCard({
             if (!dismissKeyboardIfOpen()) closeAddItem();
           }}
           accessibilityRole="button"
-          accessibilityLabel="Cancel adding assignment"
+          accessibilityLabel="Cancel adding item"
         >
           <BlurView
             intensity={55}
@@ -1317,7 +1317,7 @@ export default function TodoCard({
               >
                 <View {...addDragHandlers} style={styles.panelDragZone}>
                   <Text style={styles.renameTitle} numberOfLines={1}>
-                    {group.category}
+                    Add new item
                   </Text>
                 </View>
                 <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
@@ -1338,12 +1338,12 @@ export default function TodoCard({
                     )
                   }
                   onBlur={blurAccessoryTarget}
-                  placeholder="New assignment"
+                  placeholder="Add new item"
                   placeholderTextColor={palette.textFaint}
                   autoFocus
                   returnKeyType="done"
                   onSubmitEditing={handleSaveAddItem}
-                  accessibilityLabel="New assignment name"
+                  accessibilityLabel="Add new item"
                 />
                 {addError ? (
                   <Text style={styles.renameError}>{addError}</Text>
@@ -1352,7 +1352,7 @@ export default function TodoCard({
                   <Pressable
                     onPress={closeAddItem}
                     accessibilityRole="button"
-                    accessibilityLabel="Cancel adding assignment"
+                    accessibilityLabel="Cancel adding item"
                     style={({ pressed }) => [
                       styles.renameCancel,
                       pressed && styles.renameCancelPressed,
@@ -1363,7 +1363,7 @@ export default function TodoCard({
                   <Pressable
                     onPress={handleSaveAddItem}
                     accessibilityRole="button"
-                    accessibilityLabel="Add assignment"
+                    accessibilityLabel="Add new item"
                     style={({ pressed }) => [
                       styles.renameSave,
                       !canSaveAddItem && styles.renameSaveDisabled,
@@ -1701,7 +1701,6 @@ function createStyles(palette) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginLeft: 28,
     paddingRight: spacing.sm,
   },
   dot: {
