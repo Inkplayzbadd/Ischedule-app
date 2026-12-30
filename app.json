@@ -40,7 +40,7 @@
     "plugins": [
       "./plugins/withIosDeploymentTarget",
       "./plugins/withFmtXcode26Workaround",
-      "./plugins/withAlarmKitShareExtensionExclude",
+      "./plugins/withAlarmKitExtensionPod",
       "expo-notifications",
       [
         "expo-image-picker",
