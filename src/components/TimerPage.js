@@ -498,7 +498,7 @@ function SwitchToggle({ on, onPress, accessibilityLabel, styles, onStyle }) {
 
 const TIMERS_STORAGE_KEY = '@ischedule/timers/v1';
 const SOUND_NAMES = ['iPhone Round N Round', 'Radar', 'Alerts', 'Timeless'];
-const WHEEL_ITEM_H = 46;
+const WHEEL_ITEM_H = 36;
 const WHEEL_H = WHEEL_ITEM_H * 5;
 // Centre-row geometry: the scrolling number lives in a fixed-width
 // slot (text right-aligned), then a gap, then the static unit
@@ -1397,9 +1397,9 @@ export default function TimerPage() {
         <View style={styles.wheelWrap}>
           <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
           <View style={styles.wheelRow}>
-            <WheelColumn count={100} clamp value={timerHms.h} unit="hours" unitBoxW={62} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
-            <WheelColumn count={100} clamp value={timerHms.m} unit="min" unitBoxW={42} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, m: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
-            <WheelColumn count={100} clamp value={timerHms.s} unit="sec" unitBoxW={40} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, s: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.h} unit="hours" unitBoxW={68} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.m} unit="min" unitBoxW={46} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, m: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.s} unit="sec" unitBoxW={44} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, s: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
           </View>
           <LinearGradient colors={[fadeColor, 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
           <LinearGradient colors={['transparent', fadeColor]} style={styles.wheelFadeBottom} pointerEvents="none" />
@@ -2373,14 +2373,17 @@ function createStyles(palette) {
     position: 'relative',
     marginTop: 8,
     marginBottom: 8,
+    // Clip scrolled numbers to the picker area.
+    overflow: 'hidden',
   },
   wheelPill: {
     position: 'absolute',
     left: 6,
     right: 6,
-    top: 92,
-    height: 46,
-    borderRadius: 23,
+    // Centred on the middle row (WHEEL_H/2 = 90): slim rounded bar.
+    top: 70,
+    height: 40,
+    borderRadius: 12,
   },
   wheelRow: {
     flexDirection: 'row',
@@ -2390,14 +2393,14 @@ function createStyles(palette) {
     left: 0,
     right: 0,
     top: 0,
-    height: 72,
+    height: 44,
   },
   wheelFadeBottom: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: 72,
+    height: 44,
   },
   timerStatus: {
     textAlign: 'center',
@@ -2578,14 +2581,15 @@ function createStyles(palette) {
     position: 'relative',
     marginTop: 2,
     marginBottom: 14,
+    overflow: 'hidden',
   },
   alarmWheelPill: {
     position: 'absolute',
     left: 12,
     right: 12,
-    top: 92,
-    height: 46,
-    borderRadius: 23,
+    top: 70,
+    height: 40,
+    borderRadius: 12,
     backgroundColor: '#2C2C2E',
   },
   alarmCard: {
