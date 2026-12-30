@@ -58,6 +58,21 @@ workflows:
           grep -Fq "require('../Renderer/shims/ReactFabric').default.sendAccessibilityEvent" node_modules/react-native/Libraries/ReactNative/RendererImplementation.js
           test "$(node -p "require('./node_modules/react/package.json').version")" = "19.1.0"
 
+      # ExpoAlarmKit ships as a local module whose podspec sits at the
+      # module root (autolinking only finds it via the explicit
+      # podspecPath in expo-module.config.json), and its Swift must
+      # match the iOS 26.5 SDK: AlarmPresentation.Alert.title is a
+      # LocalizedStringResource (a plain String does not convert) and
+      # AlarmButton has no .stopButton shorthand (build it with
+      # init(text:textColor:systemImageName:)). Fail loudly here if
+      # either fix regresses instead of dying mid-archive.
+      - name: Verify AlarmKit linking + Swift API fix
+        script: |
+          grep -Fq '"podspecPath": "ExpoAlarmKit.podspec"' modules/expo-alarm-kit/expo-module.config.json
+          grep -Fq 'LocalizedStringResource(stringLiteral: title)' modules/expo-alarm-kit/ios/AlarmKitModule.swift
+          grep -Fq 'AlarmButton(' modules/expo-alarm-kit/ios/AlarmKitModule.swift
+          ! grep -Fq 'stopButton: .stopButton' modules/expo-alarm-kit/ios/AlarmKitModule.swift
+
       - name: Expo prebuild (iOS)
         script: |
           npx expo prebuild --platform ios --clean
