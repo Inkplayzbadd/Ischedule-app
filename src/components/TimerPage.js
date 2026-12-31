@@ -22,6 +22,7 @@ import { MENU_POPOVER, palette, paletteLight, shadow, useTheme } from '../theme'
 import { setPageDragLocked } from '../utils/pageDragLock';
 import { guardPress, isSwiping } from '../utils/swipeGuard';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
+import { MONTHS_SHORT } from '../utils/date';
 import useKeyboardHeight, {
   scrollToFocusedInput,
   useSheetMaxHeight,
@@ -503,6 +504,15 @@ async function cancelTimerAlerts(timer) {
   if (!timer) return;
   if (timer.notifId) await cancelTimerNotif(timer.notifId);
   if (timer.alarmKitId) await cancelTimerBridge(timer.alarmKitId);
+}
+
+// sw210: a scheduled (event-date) alarm shows its date without
+// the year ("Dec 31") in the row; recurring alarms return null.
+function scheduledDateLabel(alarm) {
+  if (!alarm?.eventDate) return null;
+  const [y, m, d] = String(alarm.eventDate).split('-').map(Number);
+  if (!y || !m || !d || m < 1 || m > 12) return null;
+  return `${MONTHS_SHORT[m - 1]} ${d}`;
 }
 
 function formatStopwatch(ms) {
@@ -1865,13 +1875,23 @@ export default function TimerPage({ events = [] } = {}) {
               } else openEditAlarm(alarm);
             }}
             accessibilityRole="button"
-            accessibilityLabel={`Edit alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
+            accessibilityLabel={`Edit alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}${scheduledDateLabel(alarm) ? ` on ${scheduledDateLabel(alarm)}` : ''}`}
           >
             <View style={styles.timeRow}>
               <Text style={[styles.bigTime, alarm.on && styles.bigTimeOn]}>
                 {alarm.hour}:{String(alarm.minute).padStart(2, '0')}
               </Text>
-              <Text style={[styles.period, alarm.on && styles.bigTimeOn]}>{alarm.period}</Text>
+              <View style={styles.periodWrap}>
+                {scheduledDateLabel(alarm) ? (
+                  <Text
+                    style={[styles.scheduledDate, alarm.on && styles.bigTimeOn]}
+                    numberOfLines={1}
+                  >
+                    {scheduledDateLabel(alarm)}
+                  </Text>
+                ) : null}
+                <Text style={[styles.period, alarm.on && styles.bigTimeOn]}>{alarm.period}</Text>
+              </View>
             </View>
             <Text
               style={[
@@ -2113,7 +2133,23 @@ function createStyles(palette) {
     fontSize: 26,
     fontWeight: '500',
     color: '#8E8E93',
+  },
+  // sw210: period sits in a relative wrap (margin moved here from
+  // the period text) so the scheduled date can float above AM/PM
+  // absolutely - out of flow, so the digits/AM baseline alignment
+  // and the row height never shift.
+  periodWrap: {
+    position: 'relative',
     marginLeft: 5,
+  },
+  scheduledDate: {
+    position: 'absolute',
+    bottom: '100%',
+    left: 0,
+    marginBottom: 2,
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#8E8E93',
   },
   rowLabel: {
     fontSize: 16,
