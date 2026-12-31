@@ -25,8 +25,8 @@ export default function AlarmChimeOverlay() {
 const styles = StyleSheet.create({
   backdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)', padding: 24 },
   card: { width: '100%', maxWidth: 320, alignItems: 'center', backgroundColor: '#1C1C1E', borderRadius: 20, padding: 24 },
-  title: { color: '#FFFFFF', fontSize: 22, fontWeight: '700', textAlign: 'center' },
+  title: { color: '#FFFFFF', fontSize: 22, fontWeight: '600', textAlign: 'center' },
   body: { color: '#AEAEB2', fontSize: 15, marginTop: 6, marginBottom: 20 },
   button: { alignSelf: 'stretch', alignItems: 'center', backgroundColor: '#2F66E8', borderRadius: 24, paddingVertical: 14 },
-  buttonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
+  buttonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
 });

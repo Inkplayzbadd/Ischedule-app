@@ -263,7 +263,7 @@ function createStyles(palette) {
   },
   heading: {
     fontSize: 28,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.5,
     color: palette.text,
   },
@@ -280,10 +280,8 @@ function createStyles(palette) {
     backgroundColor: palette.glassStrong,
   },
   label: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
+    fontSize: 12,
+    fontWeight: '500',
     color: palette.textFaint,
     marginTop: spacing.md,
     marginBottom: spacing.xs,

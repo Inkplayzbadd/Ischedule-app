@@ -12,9 +12,9 @@ import { Animated } from 'react-native';
  *
  * - `EXPAND_SPRING` (the FAB's own settle spring) for normalised
  *   0->1 progress values whose outputs are small ranges (a scale
- *   of 0.92->1, a few px of rise, an opacity). Its slight
- *   overshoot past 1 reads as the same gentle pop the FAB lands
- *   with.
+ *   of 0.92->1, a few px of rise, an opacity). Well damped
+ *   (sw207): it lands with at most a whisper of overshoot past 1
+ *   instead of bouncing back and forth.
  * - `EXPAND_LAYOUT_SPRING` for values that drive large geometry
  *   (a sheet rising a full window height, a full-screen morph
  *   rect, a pixel height). The same overshoot there would fling
@@ -22,9 +22,9 @@ import { Animated } from 'react-native';
  *   critically damped: same stiffness family, glides in and
  *   stops dead on target like the Restore sheet already did.
  */
-export const FAB_PRESS_IN_SPRING = { stiffness: 420, damping: 13, mass: 0.8 };
-export const FAB_RELEASE_SPRING = { stiffness: 320, damping: 11, mass: 0.9 };
-export const FAB_SETTLE_SPRING = { stiffness: 300, damping: 16, mass: 1 };
+export const FAB_PRESS_IN_SPRING = { stiffness: 420, damping: 20, mass: 0.8 };
+export const FAB_RELEASE_SPRING = { stiffness: 320, damping: 17, mass: 0.9 };
+export const FAB_SETTLE_SPRING = { stiffness: 300, damping: 22, mass: 1 };
 
 export const EXPAND_SPRING = FAB_SETTLE_SPRING;
 export const EXPAND_LAYOUT_SPRING = { stiffness: 260, damping: 30, mass: 0.9 };

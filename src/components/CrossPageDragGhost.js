@@ -104,7 +104,7 @@ function createStyles(palette) {
   },
   title: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
   },
   date: {

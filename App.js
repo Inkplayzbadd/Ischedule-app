@@ -3268,9 +3268,11 @@ function AppShell() {
                 pressed && styles.hamburgerButtonPressed,
               ]}
             >
-              <View style={[styles.hamburgerLine, menuOpen && styles.hamburgerLineActive]} />
-              <View style={[styles.hamburgerLine, menuOpen && styles.hamburgerLineActive]} />
-              <View style={[styles.hamburgerLine, menuOpen && styles.hamburgerLineActive]} />
+              <Ionicons
+                name="menu-outline"
+                size={26}
+                color={menuOpen ? palette.accentText : palette.text}
+              />
             </Pressable>
           </View>
 
@@ -4179,7 +4181,7 @@ function createStyles(palette) {
   },
   firedAlarmTime: {
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   firedAlarmLabel: {
@@ -4286,25 +4288,16 @@ function createStyles(palette) {
     height: 44,
     flexShrink: 1,
   },
-  /* Hamburger: just three bare lines, no glass bubble behind them. */
+  /* Hamburger: bare Ionicons menu glyph (same outline set and
+     26px size as search/share), no glass bubble behind it. */
   hamburgerButton: {
     width: 44,
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
   },
   hamburgerButtonPressed: {
     opacity: 0.65,
-  },
-  hamburgerLine: {
-    width: 27,
-    height: 3,
-    borderRadius: 1,
-    backgroundColor: palette.text,
-  },
-  hamburgerLineActive: {
-    backgroundColor: palette.accentText,
   },
   /* Search/share: bare icons, no glass bubble (same as hamburger). */
   bareIconButton: {
@@ -4377,7 +4370,7 @@ function createStyles(palette) {
   },
   searchResultRow: {
     paddingHorizontal: spacing.md,
-    paddingVertical: 9,
+    paddingVertical: 8,
   },
   searchResultPressed: {
     backgroundColor: palette.surface3,
@@ -4405,7 +4398,7 @@ function createStyles(palette) {
   searchResultSeparator: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: palette.separator,
-    marginTop: 9,
+    marginTop: 8,
     marginHorizontal: -spacing.md,
   },
 
@@ -4471,7 +4464,7 @@ function createStyles(palette) {
   },
   dayTitle: {
     fontSize: 26,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.3,
     lineHeight: 32,
     color: palette.text,
@@ -4491,12 +4484,12 @@ function createStyles(palette) {
     // it (Today / Fri, 1 Jan), whatever sits under the heading.
     marginTop: -6,
     borderRadius: radius.pill,
-    // Blue gloss fill is the AccentGlossFill child (full-surface sheen).
+    // Flat accent fill is the AccentGlossFill child (full-surface).
     overflow: 'hidden',
   },
   addChipText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.onAccent,
   },
   chipPressed: {
@@ -4556,7 +4549,7 @@ function createStyles(palette) {
   },
   doneButtonText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
     color: palette.onAccent,
   },
 
@@ -4609,7 +4602,7 @@ function createStyles(palette) {
     width: 68,
     height: 68,
     borderRadius: 34,
-    // Blue gloss fill is the AccentGlossFill child (full-surface sheen).
+    // Flat accent fill is the AccentGlossFill child (full-surface).
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -4626,7 +4619,7 @@ function createStyles(palette) {
     borderRadius: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    // Matte grey, no gloss sheen (unlike the blue +).
+    // Matte grey, same flat treatment as the blue +.
     backgroundColor: palette.surface3,
     overflow: 'hidden',
     ...shadow.card,

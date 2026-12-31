@@ -382,9 +382,7 @@ function createStyles(palette) {
   },
   chipText: {
     fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   inputRow: {
@@ -423,7 +421,7 @@ function createStyles(palette) {
   },
   addButtonText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: isDark ? '#FFFFFF' : palette.onAccent,
   },
   });

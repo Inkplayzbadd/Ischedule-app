@@ -2065,7 +2065,7 @@ function createStyles(palette) {
   },
   sectionTitleText: {
     fontSize: 24,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: 0.2,
     color: palette.text,
   },
@@ -2377,7 +2377,7 @@ function createStyles(palette) {
   },
   recentsTitle: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
     marginTop: 26,
     marginBottom: 4,

@@ -150,7 +150,7 @@ function createStyles(palette) {
   },
   title: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
     flexShrink: 1,
   },
@@ -202,7 +202,7 @@ function createStyles(palette) {
   },
   confirmText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   });

@@ -394,7 +394,7 @@ function createStyles(palette) {
   showLabel: {
     color: palette.text,
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   arrowPressed: {
     opacity: 0.8,
@@ -431,9 +431,8 @@ function createStyles(palette) {
   weekday: {
     textAlign: 'center',
     fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    color: palette.text,
+    fontWeight: '600',
+    color: palette.textFaint,
   },
   weekdayToday: {
     color: palette.accentText,
@@ -458,16 +457,15 @@ function createStyles(palette) {
     height: 40,
     borderRadius: 20,
     backgroundColor: palette.accent,
-    shadowColor: palette.accent,
-    shadowOpacity: 0.55,
-    shadowRadius: 6,
+    // sw207 (unslop): neutral shadow only - no accent glow halo.
+    shadowColor: '#000000',
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
-  // Solid accent fill under the gloss gradient layers: on iOS
-  // the gradient alone can leave parts of the circle unpainted,
-  // so the circle's own background guarantees a full fill and
-  // the gradient just adds shading on top.
+  // Flat accent fill (sw207): the gloss gradient layers are gone;
+  // AccentGlossFill paints this same flat accent underneath.
   cellBubble: {
     width: 40,
     height: 40,
@@ -504,13 +502,13 @@ function createStyles(palette) {
     textAlign: 'center',
     zIndex: 2,
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
   },
   numberSelected: {
     // White on the blue bubble while the day is selected.
     color: '#FFFFFF',
-    fontWeight: '800',
+    fontWeight: '600',
   },
   numberToday: {
     color: palette.accentText,

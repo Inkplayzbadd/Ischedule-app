@@ -134,12 +134,12 @@ function createStyles(palette) {
   title: {
     flex: 1,
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
   },
   value: {
     fontSize: 19,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
   },
   body: {

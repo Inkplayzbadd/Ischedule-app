@@ -115,7 +115,7 @@ export default function TodoEditor({
 
   const handleSave = () => {
     if (!title.trim()) {
-      setError('Give your assignment a title first.');
+      setError('Give your assignment a title first');
       return;
     }
     onSave({
@@ -393,10 +393,8 @@ function createStyles(palette) {
     marginTop: 0,
   },
   label: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
+    fontSize: 12,
+    fontWeight: '500',
     color: palette.textFaint,
     marginTop: spacing.lg,
     marginBottom: spacing.sm,
@@ -433,7 +431,7 @@ function createStyles(palette) {
   },
   categoryChipText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.textDim,
   },
   categoryChipTextSelected: {

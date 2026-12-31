@@ -1159,10 +1159,8 @@ function createStyles(palette) {
     marginHorizontal: -spacing.sm,
   },
   label: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
+    fontSize: 12,
+    fontWeight: '500',
     color: palette.textFaint,
     marginTop: spacing.md,
     marginBottom: spacing.xs,
@@ -1236,8 +1234,8 @@ function createStyles(palette) {
     gap: 8,
     backgroundColor: palette.surface3,
     borderRadius: radius.lg,
-    paddingHorizontal: 18,
-    paddingVertical: 13,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   pdfActionText: {
     fontSize: 16,
@@ -1310,7 +1308,7 @@ function createStyles(palette) {
   },
   pdfDownloadText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   pdfConvertBtn: {
@@ -1319,17 +1317,17 @@ function createStyles(palette) {
     borderRadius: radius.lg,
     paddingVertical: 12,
     alignItems: 'center',
-    // Same glow as the Add event button (gloss fill above + accent halo).
+    // sw207 (unslop): flat accent fill + neutral shadow only, no glow.
     overflow: 'hidden',
-    shadowColor: palette.accent,
-    shadowOpacity: 0.45,
-    shadowRadius: 12,
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
     elevation: 6,
   },
   pdfConvertText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   pdfBtnDisabled: {

@@ -271,7 +271,7 @@ function createStyles(palette) {
   },
   heading: {
     fontSize: 28,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.5,
     color: palette.text,
   },
@@ -316,9 +316,7 @@ function createStyles(palette) {
     flex: 1,
     fontSize: 13,
     marginTop: 2,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-    textTransform: 'uppercase',
+    fontWeight: '600',
     color: palette.text,
   },
   itemRow: {
@@ -348,7 +346,7 @@ function createStyles(palette) {
   },
   emptyTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
     marginTop: spacing.sm,
   },
@@ -367,7 +365,7 @@ function createStyles(palette) {
   },
   shareButtonText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.onAccent,
   },
   });

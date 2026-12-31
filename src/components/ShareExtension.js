@@ -125,7 +125,7 @@ function createStyles(palette) {
   },
   title: {
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
     marginBottom: spacing.md,
   },
@@ -194,7 +194,7 @@ function createStyles(palette) {
   },
   addButtonText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.onAccent,
   },
   buttonPressed: {

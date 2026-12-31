@@ -492,7 +492,7 @@ function createStyles(palette) {
   },
   title: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
   },
   headerCenter: {
@@ -533,9 +533,8 @@ function createStyles(palette) {
     flex: 1,
     textAlign: 'center',
     fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    color: palette.text,
+    fontWeight: '600',
+    color: palette.textFaint,
   },
   grid: {
     flexDirection: 'row',
@@ -605,7 +604,7 @@ function createStyles(palette) {
   },
   cellText: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
   },
   cellTextToday: {
@@ -613,7 +612,7 @@ function createStyles(palette) {
   },
   cellTextSelected: {
     color: '#FFFFFF',
-    fontWeight: '800',
+    fontWeight: '600',
   },
   todayDot: {
     position: 'absolute',

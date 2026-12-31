@@ -194,16 +194,16 @@ export default function EventEditor({
 
   const handleSave = async () => {
     if (!title.trim()) {
-      setError('Give your event a title first.');
+      setError('Give your event a title first');
       scrollRef.current?.scrollToEnd({ animated: true });
       return;
     }
     if (endMin <= startMin) {
-      setError('The end time needs to be after the start time.');
+      setError('The end time needs to be after the start time');
       return;
     }
     if (sortedDates.length === 0) {
-      setError('Pick at least one date first.');
+      setError('Pick at least one date first');
       return;
     }
     // One event per selected date, all at the same time. When editing,
@@ -570,11 +570,9 @@ function createStyles(palette) {
     paddingBottom: spacing.lg,
   },
   label: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    color: palette.text,
+    fontSize: 12,
+    fontWeight: '500',
+    color: palette.textFaint,
     marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
@@ -669,7 +667,7 @@ function createStyles(palette) {
   },
   deleteButtonText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   });

@@ -1027,13 +1027,13 @@ function createStyles(palette) {
   },
   sectionName: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
   },
   renameInput: {
     flex: 1,
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
     paddingVertical: 0,
     marginRight: spacing.sm,

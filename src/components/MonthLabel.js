@@ -167,8 +167,7 @@ function createStyles(palette) {
   },
   label: {
     fontSize: 17,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    fontWeight: '600',
     color: palette.text,
     textAlign: 'center',
   },

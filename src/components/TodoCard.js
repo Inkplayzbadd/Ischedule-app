@@ -1781,7 +1781,7 @@ function createStyles(palette) {
   },
   renameTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
     marginBottom: spacing.md,
   },
@@ -1789,7 +1789,7 @@ function createStyles(palette) {
     backgroundColor: palette.surface3,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
-    paddingVertical: 11,
+    paddingVertical: 12,
     fontSize: 16,
     color: palette.text,
   },
@@ -1836,7 +1836,7 @@ function createStyles(palette) {
   },
   renameSaveText: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.onAccent,
   },
   // Colour dots + HSV square mirror the new-category creator's
@@ -1906,7 +1906,7 @@ function createStyles(palette) {
   },
   showMoreText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     color: palette.text,
   },
   titleButton: {

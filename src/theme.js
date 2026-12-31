@@ -121,33 +121,6 @@ export const TEXT_SCALES = {
   xlarge: 1.32,
 };
 
-/**
- * Glossy vertical gradient for the primary blue surfaces (selected-day
- * circle, Schedule toggle pill, blue + buttons): light top shading into
- * the accent and deep accent. Gloss comes from the gradient shading
- * only - no white highlight spot.
- */
-export const accentGradient = ['#5E93FF', palette.accent, palette.accentDeep];
-
-/**
- * Glossy vertical gradient for destructive (delete) buttons: light red
- * at the top shading into danger and a deep red, mirroring
- * accentGradient. Paired with the same sheen overlay (see
- * DangerGlossFill in AccentGlossFill.js).
- */
-export const dangerGradient = ['#FF8A7A', palette.danger, '#C81E12'];
-
-/**
- * Sheen layered over accentGradient (see AccentGlossFill): bright at
- * the top, clear through the middle, shaded at the bottom - covering
- * the whole surface rather than a single highlight spot.
- */
-export const accentGlossOverlay = [
-  'rgba(255, 255, 255, 0.40)',
-  'rgba(255, 255, 255, 0.05)',
-  'rgba(0, 0, 0, 0.18)',
-];
-
 /** Event accent colours. `key` is what gets stored in the database. */
 export const EVENT_COLORS = [
   { key: 'blue', label: 'Blue', hex: '#2D7CCC' },
@@ -232,14 +205,13 @@ export const radius = {
 export const type = {
   title: {
     fontSize: 28,
-    fontWeight: '700',
+    fontWeight: '600',
     letterSpacing: -0.5,
     color: palette.text,
   },
   sectionTitle: {
     fontSize: 17,
-    fontWeight: '700',
-    letterSpacing: -0.2,
+    fontWeight: '600',
     color: palette.text,
   },
   body: {
