@@ -45,7 +45,6 @@ import {
 } from './src/utils/date';
 import {
   FAB_PRESS_IN_SPRING,
-  animateExpand,
   animatePressRelease,
 } from './src/utils/motion';
 import { useEvents } from './src/hooks/useEvents';
@@ -1031,7 +1030,8 @@ function AppShell() {
       setSearchOpen(false);
       Animated.timing(searchAnim, {
         toValue: 0,
-        duration: 200,
+        // sw172: shorter, subtler exit to match the calmer entrance.
+        duration: 140,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: false,
       }).start(({ finished }) => {
@@ -1040,7 +1040,16 @@ function AppShell() {
     } else {
       setSearchOpen(true);
       setSearchMounted(true);
-      animateExpand(searchAnim, 1, { useNativeDriver: false }).start();
+      // sw172: deliberately NOT the shared expand spring here —
+      // its overshoot made the bar stretch past full width and
+      // snap back (a noticeable pop). A short ease-out grow/fade
+      // opens it calmly with no bounce.
+      Animated.timing(searchAnim, {
+        toValue: 1,
+        duration: 160,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
     }
   }, [searchOpen, searchAnim]);
   const searchPress = useInstantPress(toggleSearch);
