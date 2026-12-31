@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Animated,
   KeyboardAvoidingView,
@@ -14,6 +14,7 @@ import {
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
+import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -53,6 +54,10 @@ export default function TodoEditor({
   const isEditing = Boolean(initialTodo);
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
   const { record: recordColor } = useRecentColors();
+  // sw182: live keyboard height + scroll ref so focused fields
+  // can scroll clear of the keyboard (see EventEditor).
+  const scrollRef = useRef(null);
+  const keyboardHeight = useKeyboardHeight();
 
   // Colour picks from the keyboard bar's dots: same recent-colour
   // memory as the picker's preset taps, plus the bar highlight sync.
@@ -191,8 +196,12 @@ export default function TodoEditor({
             </View>
 
             <ScrollView
+              ref={scrollRef}
               style={styles.scroll}
-              contentContainerStyle={styles.scrollContent}
+              contentContainerStyle={[
+                styles.scrollContent,
+                { paddingBottom: spacing.lg + keyboardHeight },
+              ]}
               keyboardShouldPersistTaps="handled"
               decelerationRate="normal"
               showsVerticalScrollIndicator
@@ -208,6 +217,7 @@ export default function TodoEditor({
                 }}
                 onFocus={(event) => {
                   placeCursorAtEnd(event, title);
+                  scrollToFocusedInput(scrollRef, event, 'start');
                   focusAccessoryTarget(
                     (text) => {
                       setTitle(text);
@@ -235,6 +245,7 @@ export default function TodoEditor({
                 }}
                 onFocus={(event) => {
                   placeCursorAtEnd(event, category);
+                  scrollToFocusedInput(scrollRef, event, 'end');
                   focusAccessoryTarget(handleCategoryChange, category, 40, {
                     color,
                     onColorChange: handleColorPick,

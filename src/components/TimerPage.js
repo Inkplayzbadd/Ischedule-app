@@ -20,6 +20,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
+import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
 import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
 import { previewAlarmSound, unlockAlarmAudio } from '../utils/alarmSounds';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
@@ -1848,6 +1849,11 @@ export default function TimerPage({ events = [] } = {}) {
   // ---- Add/Edit Alarm sheet (slide-up modal) ----
   const [alarmEditor, setAlarmEditor] = useState(null);
   const [alarmWheelActive, setAlarmWheelActive] = useState(false);
+  // sw182: alarm-editor keyboard avoidance — extra bottom
+  // padding + focus scroll so the Label field clears the
+  // keyboard like the other modal sheets.
+  const alarmScrollRef = useRef(null);
+  const keyboardHeight = useKeyboardHeight();
   const alarmSheetY = useRef(new Animated.Value(1000)).current;
   const alarmBackdropAnim = useRef(new Animated.Value(0)).current;
   const alarmClosingRef = useRef(false);
@@ -2161,8 +2167,9 @@ export default function TimerPage({ events = [] } = {}) {
               </Pressable>
             </View>
             <ScrollView
+              ref={alarmScrollRef}
               style={styles.alarmEditorScroll}
-              contentContainerStyle={[styles.alarmEditorContent, { paddingBottom: insets.bottom + 24 }]}
+              contentContainerStyle={[styles.alarmEditorContent, { paddingBottom: insets.bottom + 24 + keyboardHeight }]}
               showsVerticalScrollIndicator={false}
               bounces={false}
               scrollEnabled={!alarmWheelActive}
@@ -2220,7 +2227,10 @@ export default function TimerPage({ events = [] } = {}) {
                   <TextInput
                     value={draft.label}
                     onChangeText={(text) => updateAlarmDraft({ label: text })}
-                    onFocus={(event) => placeCursorAtEnd(event, draft.label)}
+                    onFocus={(event) => {
+                      placeCursorAtEnd(event, draft.label);
+                      scrollToFocusedInput(alarmScrollRef, event, 'center');
+                    }}
                     style={styles.alarmLabelInput}
                     placeholder="Alarm"
                     placeholderTextColor="#8E8E93"

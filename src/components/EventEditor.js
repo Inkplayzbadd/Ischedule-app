@@ -40,6 +40,7 @@ import AccordionRow from './AccordionRow';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
+import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
 
 const DEFAULT_QUICK_TIMES = [
   { label: 'Morning', start: 9 * 60, end: 10 * 60 },
@@ -107,6 +108,11 @@ export default function EventEditor({
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const scrollRef = useRef(null);
+  // sw182: live keyboard height — added to the ScrollView's
+  // bottom padding below so Description (and any field) can
+  // scroll clear of the keyboard, esp. on web where
+  // KeyboardAvoidingView does not lift (behavior is iOS-only).
+  const keyboardHeight = useKeyboardHeight();
 
   // Load the user's customised preset times once.
   useEffect(() => {
@@ -404,7 +410,10 @@ export default function EventEditor({
             <ScrollView
               ref={scrollRef}
               style={styles.scroll}
-              contentContainerStyle={styles.scrollContent}
+              contentContainerStyle={[
+                styles.scrollContent,
+                { paddingBottom: spacing.lg + keyboardHeight },
+              ]}
               keyboardShouldPersistTaps="handled"
               decelerationRate="normal"
               showsVerticalScrollIndicator
@@ -426,6 +435,7 @@ export default function EventEditor({
                   }}
                   onFocus={(event) => {
                     placeCursorAtEnd(event, title);
+                    scrollToFocusedInput(scrollRef, event, 'start');
                     focusAccessoryTarget(
                       (text) => {
                         setTitle(text);
@@ -556,6 +566,7 @@ export default function EventEditor({
                   }}
                   onFocus={(event) => {
                     placeCursorAtEnd(event, notes);
+                    scrollToFocusedInput(scrollRef, event, 'end');
                     focusAccessoryTarget(setNotes, notes, 200);
                   }}
                   onBlur={blurAccessoryTarget}

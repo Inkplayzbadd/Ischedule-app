@@ -28,6 +28,7 @@ import { parseRestoreText } from '../utils/restoreTextParser';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
+import { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -143,6 +144,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
   const [saving, setSaving] = useState(false);
   const [drag, setDrag] = useState(null);
   const [kbHeight, setKbHeight] = useState(0);
+  const inputScrollRef = useRef(null);
 
   const sheetY = useRef(new Animated.Value(windowHeight)).current;
   const backdropAnim = useRef(new Animated.Value(0)).current;
@@ -215,9 +217,31 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
   }, [visible, sheetY, heightAnim, backdropAnim]);
 
   // Track the keyboard so the sheet can shrink + lift above it
-  // instead of being pushed under the status bar.
+  // instead of being pushed under the status bar. Web/WKWebView
+  // gets the visual-viewport gap (sw182) — the native Keyboard
+  // events never fire there, so kbHeight stayed 0 and the sheet
+  // slid under the keyboard.
   useEffect(() => {
     if (!visible) return undefined;
+    if (Platform.OS === 'web') {
+      const viewport =
+        typeof window !== 'undefined' ? window.visualViewport : null;
+      if (!viewport) return undefined;
+      const update = () =>
+        setKbHeight(
+          Math.max(
+            0,
+            Math.round(window.innerHeight - viewport.height - viewport.offsetTop),
+          ),
+        );
+      viewport.addEventListener('resize', update);
+      viewport.addEventListener('scroll', update);
+      update();
+      return () => {
+        viewport.removeEventListener('resize', update);
+        viewport.removeEventListener('scroll', update);
+      };
+    }
     const show = (e) => setKbHeight(Math.round(e?.endCoordinates?.height || 0));
     const hide = () => setKbHeight(0);
     const subs = [
@@ -658,6 +682,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
             >
               {stage === 'input' ? (
                 <ScrollView
+                  ref={inputScrollRef}
                   style={styles.flex}
                   contentContainerStyle={styles.inputScrollContent}
                   keyboardShouldPersistTaps="handled"
@@ -671,7 +696,10 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                         setText(value);
                         if (inputError) setInputError('');
                       }}
-                      onFocus={(event) => placeCursorAtEnd(event, text)}
+                      onFocus={(event) => {
+                        placeCursorAtEnd(event, text);
+                        scrollToFocusedInput(inputScrollRef, event, 'end');
+                      }}
                       placeholder={TEXT_BOX_PLACEHOLDER}
                       placeholderTextColor={palette.textFaint}
                       multiline
@@ -753,6 +781,11 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                                 }}
                                 onFocus={(event) => {
                                   placeCursorAtEnd(event, renameDraft);
+                                  // sw182: center the rename field
+                                  // above the keyboard on web (the
+                                  // sheet already shrinks/lifts by
+                                  // kbHeight); native keeps place.
+                                  scrollToFocusedInput(null, event, 'center');
                                   focusAccessoryTarget(
                                     setRenameDraft,
                                     renameDraft,
