@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { accentGlossOverlay, accentGradient } from '../theme';
+import { accentGlossOverlay, accentGradient, dangerGradient } from '../theme';
 
 /**
  * Full-surface glossy blue fill for primary blue surfaces (selected-day
@@ -40,6 +40,32 @@ export default function AccentGlossFill() {
     <>
       <LinearGradient
         colors={accentGradient}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+      <LinearGradient
+        colors={accentGlossOverlay}
+        locations={[0, 0.45, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+    </>
+  );
+}
+
+/** Full-surface glossy RED fill for delete/destructive buttons - the
+ * red twin of AccentGlossFill (danger gradient + the same sheen).
+ * Parent needs borderRadius + overflow: 'hidden'; content on top of
+ * it should be white. */
+export function DangerGlossFill() {
+  return (
+    <>
+      <LinearGradient
+        colors={dangerGradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 0, y: 1 }}
         style={StyleSheet.absoluteFill}

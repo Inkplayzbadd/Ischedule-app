@@ -15,7 +15,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -90,11 +90,26 @@ import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
 import StartupErrorBoundary from './src/components/StartupErrorBoundary';
 
+// Web (incl. the Capacitor WebView): public/index.html already
+// pads #root by env(safe-area-inset-top/bottom), so RN's measured
+// web insets are zeroed here to avoid counting the same padding
+// twice. Native platforms keep the real insets untouched.
+function WebInsetsReset({ children }) {
+  if (Platform.OS !== 'web') return children;
+  return (
+    <SafeAreaInsetsContext.Provider value={{ top: 0, left: 0, right: 0, bottom: 0 }}>
+      {children}
+    </SafeAreaInsetsContext.Provider>
+  );
+}
+
 export default function App() {
   return (
     <StartupErrorBoundary>
       <SafeAreaProvider>
-        <AppShell />
+        <WebInsetsReset>
+          <AppShell />
+        </WebInsetsReset>
       </SafeAreaProvider>
     </StartupErrorBoundary>
   );
@@ -391,9 +406,22 @@ function AppShell() {
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
-  const [menuAnchor, setMenuAnchor] = useState(null);
+  // Estimated from the fixed header geometry up front so the
+  // pre-mounted menu popover can render (invisibly) from the first
+  // frame; toggleMenu refines it with a real measure on open.
+  const [menuAnchor, setMenuAnchor] = useState(() => {
+    const columnLeft = Math.max(0, (width - Math.min(width, 640)) / 2);
+    return {
+      x: columnLeft + spacing.lg,
+      y: insets.top + spacing.md,
+      width: 44,
+      height: 44,
+    };
+  });
   const searchAnim = useRef(new Animated.Value(0)).current;
   const searchDropAnim = useRef(new Animated.Value(0)).current;
+  // Edit-mode row entrance: drops down from behind the top pill.
+  const editModeDropAnim = useRef(new Animated.Value(0)).current;
   const selectedISORef = useRef(selectedISO);
   selectedISORef.current = selectedISO;
   // Blue + FAB: measured on demand while an assignment carries over
@@ -968,8 +996,10 @@ function AppShell() {
     setScopedDeleteKey(null);
   }, []);
 
-  // Per-category settings (gear beside a box's +): edit/delete modes
-  // scoped to just that category's rows.
+  // Per-category settings (gear beside a box's +): edit mode scoped
+  // to just that category's rows. Delete there removes the whole
+  // category (see handleDeleteCategory) instead of entering
+  // delete mode.
   const enterScopedEdit = useCallback((categoryKeyValue) => {
     setScopedEditKey(categoryKeyValue);
     setScopedDeleteKey(null);
@@ -977,12 +1007,19 @@ function AppShell() {
     setDeleteMode(false);
   }, []);
 
-  const enterScopedDelete = useCallback((categoryKeyValue) => {
-    setScopedDeleteKey(categoryKeyValue);
-    setScopedEditKey(null);
-    setEditMode(false);
-    setDeleteMode(false);
-  }, []);
+  // Each time edit mode appears, the "Edit Mode + Done" row drops
+  // down from behind the top pill (see editModeRow in render).
+  const editModeVisible = editMode || Boolean(scopedEditKey);
+  useEffect(() => {
+    if (!editModeVisible) return;
+    editModeDropAnim.setValue(0);
+    Animated.timing(editModeDropAnim, {
+      toValue: 1,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [editModeVisible, editModeDropAnim]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -2077,20 +2114,31 @@ function AppShell() {
     [todoCategories],
   );
 
-  const handleDeleteEmptyCategory = useCallback(
+  const handleDeleteCategory = useCallback(
     async (group) => {
+      const items = todos.filter(
+        (t) => categoryKey(t.category) === group.key,
+      );
       const confirmed = await confirmDelete({
         title: 'Delete category?',
-        message: `"${group.category}" will be removed from Tasks.`,
         confirmLabel: 'Delete',
       });
       if (!confirmed) return;
+      for (const item of items) {
+        try {
+          await removeTodo(item.id);
+        } catch (error) {
+          // Keep going: one failed delete must not block the rest.
+        }
+      }
       setSavedCategories((prev) => prev.filter((item) => item.key !== group.key));
       setScopedDeleteKey(null);
+      setScopedEditKey(null);
       setDeleteMode(false);
+      setEditMode(false);
       showToast('Category deleted');
     },
-    [confirmDelete, showToast],
+    [confirmDelete, showToast, todos, removeTodo],
   );
 
   // Rename a category from edit mode (pencil beside its name): every
@@ -3227,9 +3275,31 @@ function AppShell() {
             >
             {/* ---------- to-do board ---------- */}
             {editMode || scopedEditKey ? (
-              <View style={[styles.deleteModeBar, styles.editModeBar]}>
-                  <BlurView intensity={50} tint="dark" style={[styles.modeBlur, styles.modeBlurEdit]} pointerEvents="none" />
-                <Text style={styles.deleteModeText}>Edit mode enabled</Text>
+              <Animated.View
+                style={[
+                  styles.editModeRow,
+                  {
+                    opacity: editModeDropAnim.interpolate({
+                      inputRange: [0, 0.35, 1],
+                      outputRange: [0, 1, 1],
+                    }),
+                    transform: [
+                      {
+                        translateY: editModeDropAnim.interpolate({
+                          inputRange: [0, 1],
+                          // Starts tucked up behind the top pill
+                          // (header), drops down to its place.
+                          outputRange: [-72, 0],
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              >
+                <View style={styles.editModeLabel}>
+                  <Text style={styles.editModeText}>Edit Mode</Text>
+                  <Ionicons name="checkmark" size={16} color={palette.accent} />
+                </View>
                 <Pressable
                   onPress={() => {
                     setEditMode(false);
@@ -3244,7 +3314,7 @@ function AppShell() {
                 >
                   <Text style={styles.doneButtonText}>Done</Text>
                 </Pressable>
-              </View>
+              </Animated.View>
             ) : null}
 
             {deleteMode || scopedDeleteKey ? (
@@ -3296,7 +3366,6 @@ function AppShell() {
                 onToggle={handleToggleTodo}
                 onRenameTodo={handleRenameTodo}
                 onEnterEditMode={enterScopedEdit}
-                onEnterDeleteMode={enterScopedDelete}
                 onGlobalEditMode={enableEditMode}
                 onGlobalDeleteMode={enableDeleteMode}
                 editCategoryKey={scopedEditKey}
@@ -3306,7 +3375,7 @@ function AppShell() {
                 onReorderTodos={handleReorderTodos}
                 onMoveTodoToCategory={handleMoveTodoToCategory}
                 onDelete={handleDeleteTodo}
-                onDeleteCategory={handleDeleteEmptyCategory}
+                onDeleteCategory={handleDeleteCategory}
                 onRenameCategory={handleRenameCategory}
                 onDropTodoOnDate={handleDropTodoOnDate}
                 onAdd={openCreateTodo}
@@ -3355,6 +3424,7 @@ function AppShell() {
         anchorRect={menuAnchor}
         onClose={closeMenu}
         onClosed={flushPendingSheet}
+        keepMounted
         width={MENU_POPOVER.width}
         borderRadius={MENU_POPOVER.borderRadius}
         contentStyle={styles.menuPopContent}
@@ -3509,6 +3579,7 @@ function AppShell() {
         visible={restoreOpen}
         onClose={() => { setRestoreOpen(false); clearPendingSharedImage(); }}
         onSave={handleSaveRestoreData}
+        currentText={buildTodoShareText(todos)}
       />
 
       <StorageWars
@@ -4024,6 +4095,29 @@ function createStyles(palette) {
     fontWeight: '600',
     color: palette.text,
   },
+  /* Plain edit-mode label row: no rectangle container. The
+     "Edit Mode" word + tick sit immediately left of Done; the pair
+     is centred as a group in the middle of the line, on the same
+     line and vertically centred with each other. */
+  editModeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+  },
+  editModeLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  editModeText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.text,
+  },
   doneButton: {
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -4128,7 +4222,6 @@ function createStyles(palette) {
     borderRadius: 3,
     backgroundColor: palette.textFaint,
   },
-  editModeBar: {},
   modeBlur: {
     position: 'absolute',
     top: 0,
@@ -4140,9 +4233,6 @@ function createStyles(palette) {
     borderColor: palette.separator,
     overflow: 'hidden',
     backgroundColor: palette.material,
-  },
-  modeBlurEdit: {
-    backgroundColor: 'rgba(37, 99, 235, 0.20)',
   },
   modeBlurDelete: {
     backgroundColor: palette.dangerSoft,

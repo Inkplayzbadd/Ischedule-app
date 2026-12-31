@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import AccentGlossFill from './AccentGlossFill';
+import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 import { parseRestoreText } from '../utils/restoreTextParser';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
@@ -50,7 +50,7 @@ import {
 // Muted dot colours assigned per category, in order.
 const MUTED_DOTS = ['#8D99AE', '#93A29B', '#A79B8A', '#9B8FA6', '#8FA0B5', '#A69A90'];
 
-const TEXT_BOX_PLACEHOLDER = 'Category - School\nList\nHomework\n- Essay\n- Reading';
+const TEXT_BOX_PLACEHOLDER = 'Category - name\nList\n- Item\n- Item\n- Item';
 
 /** Format edited categories back into the share/restore text
  *  format (used by the header Save-to-file action). */
@@ -118,13 +118,14 @@ function RestoreItemRow({ item, sectionId, isDragSource, registerNode, onDelete,
         accessibilityLabel={`Delete ${item.text}`}
         style={({ pressed }) => [styles.deleteButton, pressed && styles.rowPressed]}
       >
-        <Ionicons name="trash-outline" size={20} color={palette.textFaint} />
+        <DangerGlossFill />
+        <Ionicons name="trash-outline" size={20} color="#FFFFFF" />
       </Pressable>
     </View>
   );
 }
 
-export default function RestoreDataSheet({ visible, onClose, onSave }) {
+export default function RestoreDataSheet({ visible, onClose, onSave, currentText = '' }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
@@ -354,10 +355,18 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
 
   const handleSaveFile = useCallback(async () => {
     try {
-      const content =
+      let content =
         stage === 'editing' && categories.length > 0
           ? formatRestoreCategories(categories)
           : text;
+      if (!content || !String(content).trim()) {
+        // Nothing pasted or edited: save the categories and lists
+        // already on the board, in the same share format the Tasks
+        // share button writes, instead of erroring out. The text
+        // is also dropped into the box so it can be imported back.
+        content = currentText || '';
+        if (content.trim()) setText(content);
+      }
       if (!content || !String(content).trim()) {
         if (stage === 'input') {
           setInputError('Nothing to save yet — add or paste list text first.');
@@ -375,7 +384,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave }) {
     } catch (e) {
       // Best-effort: no file system / share sheet (e.g. web).
     }
-  }, [stage, categories, text]);
+  }, [stage, categories, text, currentText]);
 
   // ---- editor: measuring, dragging, renaming, deleting ----
 
@@ -1053,6 +1062,8 @@ function createStyles(palette) {
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 10,
+    overflow: 'hidden',
   },
   dragGhost: {
     position: 'absolute',

@@ -6,7 +6,7 @@ import { BlurView } from 'expo-blur';
 import { EVENT_COLORS, MENU_POPOVER, colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
-import AccentGlossFill from './AccentGlossFill';
+import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 import { animateExpand, PANEL_EXPAND_SPRING } from '../utils/motion';
 import HsvColorPicker from './HsvColorPicker';
 import RingCheckmark from './RingCheckmark';
@@ -42,7 +42,6 @@ export default function TodoCard({
   onToggle,
   onRenameTodo,
   onEnterEditMode,
-  onEnterDeleteMode,
   onDelete,
   onDeleteCategory,
   onRenameCategory,
@@ -69,7 +68,8 @@ export default function TodoCard({
   const [expanded, setExpanded] = useState(false);
 
   // Header settings (gear beside the +): anchored popover with Edit
-  // (pencil) and Delete (red trash) scoped to this category.
+  // (pencil, scoped edit mode) and Delete (red trash, removes the
+  // whole category after confirmation).
   const [actionsOpen, setActionsOpen] = useState(false);
   const [gearAnchor, setGearAnchor] = useState(null);
   const gearRef = useRef(null);
@@ -666,9 +666,11 @@ export default function TodoCard({
     if (onEnterEditMode) onEnterEditMode(group.key);
   };
 
+  // Delete in the category settings removes the whole category
+  // (App confirms first) instead of entering delete mode.
   const handleEnterDelete = () => {
     setActionsOpen(false);
-    if (onEnterDeleteMode) onEnterDeleteMode(group.key);
+    if (onDeleteCategory) onDeleteCategory(group);
   };
 
   // Icon buttons fire on press-in (no release delay).
@@ -932,7 +934,7 @@ export default function TodoCard({
         <Pressable
           {...popDeletePress}
           accessibilityRole="button"
-          accessibilityLabel={`Delete ${group.category} assignments`}
+          accessibilityLabel={`Delete ${group.category} category`}
           style={({ pressed }) => [
             styles.popRow,
             pressed && styles.popRowPressed,
@@ -1003,7 +1005,8 @@ export default function TodoCard({
             pressed && styles.emptyDeleteButtonPressed,
           ]}
         >
-          <Ionicons name="trash-outline" size={24} color={palette.danger} />
+          <DangerGlossFill />
+          <Ionicons name="trash-outline" size={24} color="#FFFFFF" />
         </Pressable>
       ) : null}
       </View>
@@ -1217,7 +1220,7 @@ export default function TodoCard({
                     {itemRenameTodo ? `Edit mode - ${itemRenameTodo.title}` : 'Edit mode'}
                   </Text>
                 </View>
-                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput autoCapitalize="none" keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={itemRenameDraft}
                   onChangeText={(text) => {
@@ -1320,7 +1323,7 @@ export default function TodoCard({
                     Add new item
                   </Text>
                 </View>
-                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput autoCapitalize="none" keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={addDraft}
                   onChangeText={(text) => {
@@ -1620,7 +1623,8 @@ function TodoRow({
       >
         {deleteMode ? (
           <View style={styles.deleteCircle}>
-            <Ionicons name="trash-outline" size={12} color={palette.danger} />
+            <DangerGlossFill />
+            <Ionicons name="trash-outline" size={12} color="#FFFFFF" />
           </View>
         ) : editMode ? (
           <View style={styles.editCircle}>
@@ -1946,7 +1950,6 @@ function createStyles(palette) {
     marginTop: spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.dangerSoft,
     overflow: 'hidden',
   },
   emptyDeleteButtonPressed: {
@@ -1972,11 +1975,11 @@ function createStyles(palette) {
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: palette.dangerSoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
     flexShrink: 0,
+    overflow: 'hidden',
   },
   editCircle: {
     width: 20,
@@ -1993,7 +1996,9 @@ function createStyles(palette) {
     minWidth: 0,
     fontSize: 19,
     lineHeight: 25,
-    fontWeight: '600',
+    // Items read lighter/thinner than the category name (which
+    // keeps its own bolder style).
+    fontWeight: '400',
     letterSpacing: 0.1,
     color: palette.text,
   },

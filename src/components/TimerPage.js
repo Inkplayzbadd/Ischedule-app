@@ -18,8 +18,8 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
-import { cancelAlarmKitAlarm, scheduleAlarmKitAlarm } from '../utils/alarmKit';
-import AccentGlossFill from './AccentGlossFill';
+import { cancelAlarmKitAlarm, cancelTimerBridge, scheduleAlarmKitAlarm, startTimerBridge } from '../utils/alarmKit';
+import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
  * The Timer page (third top-level pill, beside Schedule/Tasks),
@@ -301,10 +301,20 @@ function timerSublabel(totalSeconds, label) {
 }
 
 async function scheduleTimerEnd(endsAt, label, totalSeconds) {
+  // Native AlarmKit countdown first (Capacitor bridge when present,
+  // else the Expo AlarmKit module): a real system alarm that rings
+  // through Silent mode and Focus. Local notification only as the
+  // fallback when no native bridge is available.
+  const remainingSeconds = Math.max(1, Math.round((endsAt - Date.now()) / 1000));
+  const alarmKitId = await startTimerBridge({
+    seconds: remainingSeconds,
+    label: label || 'Timer',
+  });
+  if (alarmKitId) return { notifId: null, alarmKitId };
   try {
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
-    if (!status.granted) return null;
+    if (!status.granted) return { notifId: null, alarmKitId: null };
     try {
       await Notifications.setNotificationChannelAsync('alarms', {
         name: 'Alarms',
@@ -316,7 +326,7 @@ async function scheduleTimerEnd(endsAt, label, totalSeconds) {
     } catch (e) {
       // Android-only; harmless on iOS.
     }
-    return await Notifications.scheduleNotificationAsync({
+    const notifId = await Notifications.scheduleNotificationAsync({
       content: {
         title: label || 'Timer',
         body: `${formatTimerDuration(totalSeconds)} timer ringing now`,
@@ -326,8 +336,9 @@ async function scheduleTimerEnd(endsAt, label, totalSeconds) {
       },
       trigger: { type: 'date', date: new Date(endsAt), channelId: 'alarms' },
     });
+    return { notifId, alarmKitId: null };
   } catch (e) {
-    return null;
+    return { notifId: null, alarmKitId: null };
   }
 }
 
@@ -338,6 +349,14 @@ async function cancelTimerNotif(notifId) {
   } catch (e) {
     // Already fired or gone; nothing to cancel.
   }
+}
+
+// Cancels whichever alert(s) a running/paused timer actually
+// scheduled: native AlarmKit bridge and/or local notification.
+async function cancelTimerAlerts(timer) {
+  if (!timer) return;
+  if (timer.notifId) await cancelTimerNotif(timer.notifId);
+  if (timer.alarmKitId) await cancelTimerBridge(timer.alarmKitId);
 }
 
 function formatStopwatch(ms) {
@@ -926,6 +945,8 @@ export default function TimerPage() {
   const progressValueRef = useRef(DEFAULT_TAB_INDEX);
   const dragStartProgressRef = useRef(0);
   const tapStartXRef = useRef(null);
+  const barLeftRef = useRef(0);
+  const tabBarRef = useRef(null);
   const tapMaxDxRef = useRef(0);
   const squashHeldRef = useRef(false);
   const segmentWidth = Math.max(0, (barWidth - 8) / SUBTABS.length);
@@ -1106,7 +1127,11 @@ export default function TimerPage() {
   const handleBottomPillRelease = () => {
     setPageDragLocked(false);
     const tappedX = tapStartXRef.current;
-    if (tapMaxDxRef.current < 10 && tappedX != null && segmentWidth > 0) {
+    if (
+      tapMaxDxRef.current < Math.max(10, segmentWidth * 0.45) &&
+      tappedX != null &&
+      segmentWidth > 0
+    ) {
       const targetIndex = Math.max(
         0,
         Math.min(
@@ -1128,10 +1153,12 @@ export default function TimerPage() {
     () =>
       PanResponder.create({
         onStartShouldSetPanResponderCapture: () => {
-          // Claim the touch the moment it lands on the pill so the
-          // page carousel can never steal it, however hard the
+          // Claim the touch the moment it lands on the pill bar so
+          // the page carousel can never steal it, however hard the
           // swipe: pill drags only ever settle on its own segments.
-          // (Taps still work via the release fallback below.)
+          // Taps then arrive via the release fallback below, which
+          // uses the window-relative start X recorded at touch
+          // start (pageX - barLeft) to pick the tapped segment.
           setPageDragLocked(true);
           return true;
         },
@@ -1143,7 +1170,12 @@ export default function TimerPage() {
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
-          tapStartXRef.current = event?.nativeEvent?.locationX ?? null;
+          const ne = event?.nativeEvent;
+          // Window-relative pageX minus the bar's window-left is
+          // bar-relative; locationX is relative to the tapped
+          // child segment and must not be used here.
+          tapStartXRef.current =
+            ne && ne.pageX != null ? ne.pageX - barLeftRef.current : ne?.locationX ?? null;
           tapMaxDxRef.current = 0;
           setPageDragLocked(true);
           progress.stopAnimation();
@@ -1205,9 +1237,9 @@ export default function TimerPage() {
 
   const pressStopwatchLeft = () => {
     if (swRunning) {
-      // While running the left button is Stop: same circle as
-      // Start, red. Stops (pauses) exactly like the right button.
-      toggleStopwatch();
+      // While running the left button is Lap (Stop lives only on
+      // the right button; Reset returns once stopped).
+      pressStopwatchLap();
     } else {
       swAccumRef.current = 0;
       swLastLapRef.current = 0;
@@ -1250,11 +1282,13 @@ export default function TimerPage() {
               setActiveTimer(null);
             } else {
               setActiveTimer(at);
-              if (at.endsAt && !at.notifId) {
-                scheduleTimerEnd(at.endsAt, at.label, at.totalSeconds).then((id) => {
-                  if (id) {
+              if (at.endsAt && !at.notifId && !at.alarmKitId) {
+                scheduleTimerEnd(at.endsAt, at.label, at.totalSeconds).then((scheduled) => {
+                  if (scheduled && (scheduled.notifId || scheduled.alarmKitId)) {
                     setActiveTimer((prev) =>
-                      prev && prev.endsAt === at.endsAt ? { ...prev, notifId: id } : prev,
+                      prev && prev.endsAt === at.endsAt
+                        ? { ...prev, notifId: scheduled.notifId, alarmKitId: scheduled.alarmKitId }
+                        : prev,
                     );
                   }
                 });
@@ -1310,10 +1344,10 @@ export default function TimerPage() {
       return [entry, ...prev.filter((r) => r.id !== entry.id)].slice(0, 20);
     });
     const previous = activeTimerRef.current;
-    if (previous?.notifId) cancelTimerNotif(previous.notifId);
+    cancelTimerAlerts(previous);
     const endsAt = Date.now() + totalSeconds * 1000;
-    const notifId = await scheduleTimerEnd(endsAt, labelText, totalSeconds);
-    setActiveTimer({ recentId, label: labelText, totalSeconds, endsAt, remainingMs: null, notifId });
+    const scheduled = await scheduleTimerEnd(endsAt, labelText, totalSeconds);
+    setActiveTimer({ recentId, label: labelText, totalSeconds, endsAt, remainingMs: null, notifId: scheduled.notifId, alarmKitId: scheduled.alarmKitId });
     setNowMs(Date.now());
   };
 
@@ -1321,22 +1355,22 @@ export default function TimerPage() {
     const at = activeTimerRef.current;
     if (!at?.endsAt) return;
     const remainingMs = Math.max(0, at.endsAt - Date.now());
-    cancelTimerNotif(at.notifId);
-    setActiveTimer({ ...at, endsAt: null, remainingMs, notifId: null });
+    cancelTimerAlerts(at);
+    setActiveTimer({ ...at, endsAt: null, remainingMs, notifId: null, alarmKitId: null });
   };
 
   const resumeTimer = async () => {
     const at = activeTimerRef.current;
     if (!at || at.endsAt || at.remainingMs == null) return;
     const endsAt = Date.now() + at.remainingMs;
-    const notifId = await scheduleTimerEnd(endsAt, at.label, at.totalSeconds);
-    setActiveTimer({ ...at, endsAt, remainingMs: null, notifId });
+    const scheduled = await scheduleTimerEnd(endsAt, at.label, at.totalSeconds);
+    setActiveTimer({ ...at, endsAt, remainingMs: null, notifId: scheduled.notifId, alarmKitId: scheduled.alarmKitId });
     setNowMs(Date.now());
   };
 
   const cancelActiveTimer = () => {
     const at = activeTimerRef.current;
-    if (at?.notifId) cancelTimerNotif(at.notifId);
+    cancelTimerAlerts(at);
     setActiveTimer(null);
     timerHmsRef.current = { h: 0, m: 0, s: 0 };
     setTimerHms(timerHmsRef.current);
@@ -1358,16 +1392,17 @@ export default function TimerPage() {
     setTimerHms(timerHmsRef.current);
     setTimerLabel(recent.label || 'Timer');
     const at = activeTimerRef.current;
-    if (at?.notifId) cancelTimerNotif(at.notifId);
+    cancelTimerAlerts(at);
     const endsAt = Date.now() + recent.totalSeconds * 1000;
-    const notifId = await scheduleTimerEnd(endsAt, recent.label, recent.totalSeconds);
+    const scheduled = await scheduleTimerEnd(endsAt, recent.label, recent.totalSeconds);
     setActiveTimer({
       recentId: recent.id,
       label: recent.label,
       totalSeconds: recent.totalSeconds,
       endsAt,
       remainingMs: null,
-      notifId,
+      notifId: scheduled.notifId,
+      alarmKitId: scheduled.alarmKitId,
     });
     setNowMs(Date.now());
   };
@@ -1376,7 +1411,7 @@ export default function TimerPage() {
     setRecents((prev) => prev.filter((r) => r.id !== recent.id));
     const at = activeTimerRef.current;
     if (at && at.recentId === recent.id) {
-      if (at.notifId) cancelTimerNotif(at.notifId);
+      cancelTimerAlerts(at);
       setActiveTimer(null);
     }
   };
@@ -1462,6 +1497,7 @@ export default function TimerPage() {
                   accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`}
                   style={styles.swipeUnderlayHit}
                 >
+                  <DangerGlossFill />
                   <Ionicons name="trash" size={20} color="#FFFFFF" />
                 </Pressable>
               )}
@@ -1472,6 +1508,7 @@ export default function TimerPage() {
               </View>
               {editing ? (
                 <Pressable onPress={() => deleteRecent(recent)} accessibilityRole="button" accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`} style={styles.recentDeleteBtn}>
+                  <DangerGlossFill />
                   <Ionicons name="trash" size={15} color="#FFFFFF" />
                 </Pressable>
               ) : (
@@ -1919,6 +1956,7 @@ export default function TimerPage() {
                   accessibilityLabel="Delete alarm"
                   style={styles.alarmDeleteBtn}
                 >
+                  <DangerGlossFill />
                   <Text style={styles.alarmDeleteText}>Delete Alarm</Text>
                 </Pressable>
               ) : null}
@@ -1948,6 +1986,7 @@ export default function TimerPage() {
               accessibilityLabel={`Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
               style={styles.swipeUnderlayHit}
             >
+              <DangerGlossFill />
               <Ionicons name="trash" size={20} color="#FFFFFF" />
             </Pressable>
           )}
@@ -1999,24 +2038,11 @@ export default function TimerPage() {
         <Pressable
           onPress={pressStopwatchLeft}
           accessibilityRole="button"
-          accessibilityLabel={swRunning ? 'Stop stopwatch' : 'Reset stopwatch'}
-          style={[styles.stopwatchLeftButton, swRunning ? styles.stopwatchStopButton : null]}
+          accessibilityLabel={swRunning ? 'Lap' : 'Reset stopwatch'}
+          style={styles.stopwatchLeftButton}
         >
-          <Text style={swRunning ? [styles.stopwatchLeftText, styles.stopwatchStopText] : styles.stopwatchLeftText}>
-            {swRunning ? 'Stop' : 'Reset'}
-          </Text>
+          <Text style={styles.stopwatchLeftText}>{swRunning ? 'Lap' : 'Reset'}</Text>
         </Pressable>
-        {swRunning || swElapsed > 0 ? (
-          <Pressable
-            onPress={pressStopwatchLap}
-            accessibilityRole="button"
-            accessibilityLabel="Lap"
-            accessibilityState={{ disabled: !swRunning }}
-            style={[styles.stopwatchLeftButton, !swRunning ? styles.stopwatchBtnDisabled : null]}
-          >
-            <Text style={[styles.stopwatchLeftText, !swRunning ? styles.stopwatchBtnDisabledText : null]}>Lap</Text>
-          </Pressable>
-        ) : null}
         <Pressable
           onPress={toggleStopwatch}
           accessibilityRole="button"
@@ -2077,10 +2103,29 @@ export default function TimerPage() {
       </Pressable>
 
       <View
+        ref={tabBarRef}
         {...bottomPillPanResponder.panHandlers}
         style={[styles.tabBar, { bottom: insets.bottom + 10 }]}
-        onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
-        onTouchStartCapture={() => setPageDragLocked(true)}
+        onLayout={(event) => {
+          setBarWidth(event.nativeEvent.layout.width);
+          tabBarRef.current?.measureInWindow((x) => {
+            barLeftRef.current = x;
+          });
+        }}
+        onTouchStartCapture={(event) => {
+          // Contain the gesture to the pill bar from the first
+          // touch: while locked the outer pager declines, so a
+          // swipe here can only ever switch sub-tabs, never page
+          // away to Tasks. Also record the exact bar-relative
+          // start X for the release tap-fallback.
+          setPageDragLocked(true);
+          const t =
+            (event.nativeEvent && event.nativeEvent.touches && event.nativeEvent.touches[0]) ||
+            event.nativeEvent;
+          if (t && t.pageX != null) {
+            tapStartXRef.current = t.pageX - barLeftRef.current;
+          }
+        }}
         onTouchEnd={() => setPageDragLocked(false)}
         onTouchCancel={() => setPageDragLocked(false)}
       >
@@ -2511,10 +2556,10 @@ function createStyles(palette) {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: RED,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 12,
+    overflow: 'hidden',
   },
   // Add/Edit Alarm slide-up sheet (dark, iOS Clock style).
   alarmEditorRoot: {
@@ -2670,16 +2715,16 @@ function createStyles(palette) {
     backgroundColor: '#1E40AF',
   },
   alarmDeleteBtn: {
-    backgroundColor: '#1C1C1E',
     borderRadius: 16,
     height: 52,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
+    overflow: 'hidden',
   },
   alarmDeleteText: {
     fontSize: 17,
-    color: '#FF453A',
+    color: '#FFFFFF',
   },
   });
 }

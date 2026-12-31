@@ -25,7 +25,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { buildPdfFromItems, base64ToBytes, bytesToBase64, classifyFileAsset } from '../utils/pdfConvert';
+import { buildPdfFromItems, base64ToBytes, bytesToBase64, classifyFileAsset, sniffImageFormat } from '../utils/pdfConvert';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -278,14 +278,6 @@ async function readUriBytes(uri) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** Real image format from magic bytes — picker mimeTypes lie (iOS
- * HEIC assets often carry none, which used to default to JPEG). */
-function sniffImageFormat(bytes) {
-  if (!bytes || bytes.length < 4) return null;
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
-  return 'other';
-}
 
 const IMAGE_MIME_BY_EXT = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
@@ -316,27 +308,72 @@ async function preparePdfPayload(item) {
   }
   // Decide by the actual bytes, not the (unreliable) mimeType tag.
   // Sane-size JPEG/PNG embeds directly; HEIC/HEIF/WebP/GIF, mislabelled
-  // files and very large images go through ImageManipulator, which
-  // decodes everything iOS supports and re-encodes as JPEG — capping
-  // the long edge so big files convert instead of failing.
+  // files and very large images must be transcoded via ImageManipulator.
+  // A single strategy failing used to kill the WHOLE conversion (one
+  // camera HEIC = "Conversion failed"), so try three in order:
+  //   1. manipulate the picked uri straight to JPEG
+  //   2. copy the bytes to a cache file with the sniffed extension,
+  //      then manipulate that (picked URIs are sometimes
+  //      extension-less / awkward for the native loader)
+  //   3. manipulate to PNG with a forced downscale (different native
+  //      encode path, guaranteed non-empty actions)
   const raw = await readUriBytes(item.uri);
   const sniffed = sniffImageFormat(raw);
   if ((sniffed === 'jpg' || sniffed === 'png') && raw.length <= 12 * 1024 * 1024) {
     return { kind: 'image', bytes: raw, format: sniffed, name: item.name };
   }
-  const ops = [];
   const srcW = item.width || 0;
   const srcH = item.height || 0;
   const longest = Math.max(srcW, srcH);
-  if (longest > 3200) {
-    const s = 3200 / longest;
-    ops.push({ resize: { width: Math.round(srcW * s), height: Math.round(srcH * s) } });
+  const fitOps = (maxEdge) => {
+    if (longest > maxEdge) {
+      const k = maxEdge / longest;
+      return [{ resize: { width: Math.round(srcW * k), height: Math.round(srcH * k) } }];
+    }
+    return [];
+  };
+  const asJpeg = async (uri, ops) => {
+    const m = await ImageManipulator.manipulateAsync(uri, ops, {
+      compress: 0.9,
+      format: ImageManipulator.SaveFormat.JPEG,
+    });
+    return { bytes: await readUriBytes(m.uri), format: 'jpg' };
+  };
+  const attempts = [
+    () => asJpeg(item.uri, fitOps(3200)),
+    async () => {
+      const ext = sniffed === 'heic' ? 'heic' : sniffed === 'png' ? 'png' : 'jpg';
+      const tmpUri = `${FileSystem.cacheDirectory}pdf-src-${Date.now()}.${ext}`;
+      try {
+        await FileSystem.writeAsStringAsync(tmpUri, bytesToBase64(raw), {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        return await asJpeg(tmpUri, fitOps(3200));
+      } finally {
+        FileSystem.deleteAsync(tmpUri, { idempotent: true }).catch(() => {});
+      }
+    },
+    async () => {
+      const ops = fitOps(3200).length
+        ? fitOps(3200)
+        : [{ resize: srcH > srcW ? { height: 2400 } : { width: 2400 } }];
+      const m = await ImageManipulator.manipulateAsync(item.uri, ops, {
+        format: ImageManipulator.SaveFormat.PNG,
+      });
+      return { bytes: await readUriBytes(m.uri), format: 'png' };
+    },
+  ];
+  let lastErr = null;
+  for (const attempt of attempts) {
+    try {
+      const r = await attempt();
+      return { kind: 'image', bytes: r.bytes, format: r.format, name: item.name };
+    } catch (e) {
+      lastErr = e;
+      console.warn('[pdf] image transcode attempt failed:', item.name, e?.message || e);
+    }
   }
-  const manipulated = await ImageManipulator.manipulateAsync(item.uri, ops, {
-    compress: 0.9,
-    format: ImageManipulator.SaveFormat.JPEG,
-  });
-  return { kind: 'image', bytes: await readUriBytes(manipulated.uri), format: 'jpg', name: item.name };
+  throw lastErr || new Error('Could not process image');
 }
 
 export default function SettingsSheet({ visible, origin, startView, settings = {}, onToggleSetting = () => {}, onSelect, onClose }) {
@@ -498,13 +535,28 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       return;
     }
     setPdfBusy(true);
-    setPdfStatus({ tone: 'info', text: 'Converting…' });
+    setPdfStatus({ tone: 'info', text: 'Converting… 0%' });
     try {
+      // Per-item isolation: one unconvertible file (e.g. a single
+      // HEIC whose transcode fails) must not kill the whole batch.
+      // Progress % tracks prepared items (the slow part: transcodes).
       const payloads = [];
-      for (const item of pdfItems) {
-        payloads.push(await preparePdfPayload(item));
+      const prepareFailed = [];
+      for (let idx = 0; idx < pdfItems.length; idx += 1) {
+        const item = pdfItems[idx];
+        try {
+          payloads.push(await preparePdfPayload(item));
+        } catch (e) {
+          prepareFailed.push(item.name || 'item');
+          console.warn('[pdf] prepare failed:', item.name, e?.message || e);
+        }
+        setPdfStatus({
+          tone: 'info',
+          text: `Converting… ${Math.round(((idx + 1) / pdfItems.length) * 100)}%`,
+        });
       }
       const { bytes, failed } = await buildPdfFromItems(payloads);
+      const allFailed = [...prepareFailed, ...failed];
       const fileName = `schedule-${Date.now()}.pdf`;
       if (Platform.OS === 'web') {
         const blob = new Blob([bytes], { type: 'application/pdf' });
@@ -527,8 +579,8 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       }
       setPdfStatus({
         tone: 'done',
-        text: failed.length
-          ? `PDF ready — ${failed.length} item${failed.length === 1 ? '' : 's'} couldn't be added.`
+        text: allFailed.length
+          ? `PDF ready — ${allFailed.length} item${allFailed.length === 1 ? '' : 's'} couldn't be added.`
           : Platform.OS === 'web' ? 'PDF downloaded.' : 'PDF ready — save it from the share sheet.',
       });
     } catch (e) {
@@ -568,13 +620,19 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
+        // Claim downward drags in capture phase too, so a drag
+        // starting on the "Main Settings" bar always engages this
+        // responder even if a child view takes the initial touch.
+        // (Taps are unaffected: capture only claims once moving.)
+        onMoveShouldSetPanResponderCapture: (_event, gesture) =>
+          gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.abs(gesture.dy) > 3,
         onPanResponderMove: (_event, gesture) => {
           dragY.setValue(Math.max(0, gesture.dy));
         },
         onPanResponderRelease: (_event, gesture) => {
-          if (gesture.dy > 90 || gesture.vy > 0.5) {
+          if (gesture.dy > 48 || gesture.vy > 0.35) {
             Animated.timing(dragY, {
               toValue: windowHeight,
               duration: 160,

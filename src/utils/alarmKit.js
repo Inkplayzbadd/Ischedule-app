@@ -100,3 +100,73 @@ export async function cancelAlarmKitAlarm(alarmKitId) {
     // Already fired or gone; nothing to cancel.
   }
 }
+
+// ---- countdown-timer bridge ----
+// Timer start/stop goes native-first. Inside a Capacitor shell
+// (window.Capacitor.Plugins.AlarmKitPlugin present) the native
+// plugin owns timers EXCLUSIVELY: startTimer({ seconds, label })
+// on start, cancelTimer() on stop, and callers must not fall back
+// to expo-notifications/web notifications (the 'capacitor' /
+// 'capacitor-failed' results exist to signal exactly that).
+// Outside a Capacitor shell the Expo AlarmKit module schedules
+// the same countdown as a one-shot fixed-timestamp alarm, and
+// only when no native bridge answers does the caller fall back
+// to a scheduled local notification. (No browser Notification
+// API is used anywhere.)
+export function getCapacitorAlarmKitPlugin() {
+  try {
+    if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.AlarmKitPlugin) {
+      return window.Capacitor.Plugins.AlarmKitPlugin;
+    }
+  } catch (e) {}
+  return null;
+}
+
+export async function startTimerBridge({ seconds, label }) {
+  const plugin = getCapacitorAlarmKitPlugin();
+  if (plugin) {
+    // Running inside a Capacitor shell: the native AlarmKitPlugin
+    // owns timers exclusively. Never fall back to expo-notifications
+    // or web notifications here, even if the call fails.
+    try {
+      await plugin.startTimer({ seconds, label: label || 'Timer' });
+      return 'capacitor';
+    } catch (e) {
+      console.warn('[AlarmKit] Capacitor startTimer failed:', e?.message || e);
+      return 'capacitor-failed';
+    }
+  }
+  const mod = getAlarmKitModule();
+  if (!mod) return null;
+  try {
+    if (!(await isAlarmKitAvailable())) return null;
+    const auth = await mod.requestAuthorization();
+    if (auth !== 'authorized') return null;
+    const alarmKitId = makeUuid();
+    const result = await mod.scheduleAlarm({
+      id: alarmKitId,
+      hour: 0,
+      minute: 0,
+      weekdays: [],
+      title: label || 'Timer',
+      fixedTimestampMs: Date.now() + Math.max(1, Math.round(seconds)) * 1000,
+    });
+    return result || alarmKitId;
+  } catch (e) {
+    console.warn('[AlarmKit] timer schedule failed:', e?.message || e);
+    return null;
+  }
+}
+
+export async function cancelTimerBridge(alarmKitId) {
+  const plugin = getCapacitorAlarmKitPlugin();
+  if (plugin?.cancelTimer) {
+    try {
+      await plugin.cancelTimer();
+    } catch (e) {}
+    return;
+  }
+  if (alarmKitId && !String(alarmKitId).startsWith('capacitor')) {
+    await cancelAlarmKitAlarm(alarmKitId);
+  }
+}

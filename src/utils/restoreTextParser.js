@@ -20,16 +20,24 @@
  *   name on the next line is the first item. The same-line form
  *   "List - Homework" written by the Tasks share button is also
  *   accepted, with that name as the first item.
+ * - A whole line in square brackets ("[School]") also starts a
+ *   new category.
  * - Every other non-empty line is an item, with leading bullets,
- *   checkboxes ("[ ]" / "[x]"), box glyphs and "1." numbering
- *   stripped.
+ *   a leading dot (". item" or "(dot) item"), checkboxes
+ *   ("[ ]" / "[x]"), box glyphs and "1." numbering stripped.
  * - Items before the first Category line land in a "Restored"
  *   category so nothing is ever dropped.
  */
 
 const CATEGORY_RE = /^category\b\s*(?:[-–—:]\s*)?(.*)$/i;
 const LIST_RE = /^(?:list\s*items?|list)\b\s*(?:[-–—:]\s*)?(.*)$/i;
-const ITEM_PREFIX_RE = /^(?:[-–—•*]\s+|\[\s*[xX]?\s*\]\s*|□\s*|\d+\s*[.)]\s*)+/;
+// A whole line wrapped in square brackets is a category name:
+//   [School]
+const BRACKET_CATEGORY_RE = /^\[\s*(.+?)\s*\]$/;
+// Item markers stripped from the front of a line: dashes/bullets,
+// a leading dot, the literal word (dot), checkboxes, box glyphs
+// and "1." numbering.
+const ITEM_PREFIX_RE = /^(?:[-–—•*]\s+|\.\s+|\(dot\)\s*|\[\s*[xX]?\s*\]\s*|□\s*|\d+\s*[.)]\s*)+/i;
 const TITLE_LINE_RE = /^(assignments|ink'?s list)$/i;
 
 const FALLBACK_CATEGORY = 'Restored';
@@ -77,6 +85,18 @@ export function parseRestoreText(text) {
     if (categoryMatch) {
       const name =
         String(categoryMatch[1] || '')
+          .replace(/\s+/g, ' ')
+          .trim() || FALLBACK_CATEGORY;
+      current = { name, items: [] };
+      categories.push(current);
+      awaitingListName = false;
+      continue;
+    }
+
+    const bracketMatch = line.match(BRACKET_CATEGORY_RE);
+    if (bracketMatch && !/^[\sxX]$/.test(bracketMatch[1])) {
+      const name =
+        String(bracketMatch[1] || '')
           .replace(/\s+/g, ' ')
           .trim() || FALLBACK_CATEGORY;
       current = { name, items: [] };
