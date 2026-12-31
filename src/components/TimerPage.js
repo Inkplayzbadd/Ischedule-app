@@ -18,7 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
-import { cancelTimerBridge, getLocalNotificationsPlugin, playAlarmChime, startTimerBridge } from '../utils/alarmKit';
+import { cancelTimerBridge, getLocalNotificationsPlugin, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
@@ -208,8 +208,7 @@ function alarmTriggerSpecs(alarm) {
 
 // Seconds from now until this alarm's next occurrence, honouring
 // repeatDays (index 0 = Sunday, matching derivedRepeatFromLabel).
-// Used to drive the Capacitor AlarmKitPlugin, which only takes a
-// countdown in seconds.
+// Used to schedule the Capacitor local notification.
 function secondsUntilAlarm(alarm) {
   const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
   const days = Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
@@ -288,7 +287,7 @@ async function cancelAlarm(alarm) {
   // Capacitor shell: stopping/deleting an alarm cancels its
   // scheduled local notification (same exclusivity as timers).
   if (getLocalNotificationsPlugin()) {
-    await cancelTimerBridge(alarm.alarmKitId);
+    await cancelTimerBridge(`alarm-${alarm.id}`);
     return;
   }
   const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
@@ -372,7 +371,7 @@ async function cancelTimerNotif(notifId) {
 }
 
 // Cancels whichever alert(s) a running/paused timer actually
-// scheduled: native AlarmKit bridge and/or local notification.
+// scheduled: Capacitor or expo local notification.
 async function cancelTimerAlerts(timer) {
   if (!timer) return;
   if (timer.notifId) await cancelTimerNotif(timer.notifId);
@@ -1352,7 +1351,7 @@ export default function TimerPage() {
       const now = Date.now();
       setNowMs(now);
       if (activeEndsAt <= now) {
-        playAlarmChime();
+        startAlarmChime(activeTimerRef.current?.label || 'Timer');
         setActiveTimer(null);
       }
     }, 200);
@@ -1385,7 +1384,7 @@ export default function TimerPage() {
           !alarmChimeFiredRef.current.has(key)
         ) {
           alarmChimeFiredRef.current.add(key);
-          playAlarmChime();
+          startAlarmChime(alarm.label || 'Alarm');
         }
       }
     }, 500);

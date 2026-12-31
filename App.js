@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
-import { scheduleAlarmKitAlarm } from './src/utils/alarmKit';
+import { scheduleSnoozeNotification } from './src/utils/alarmKit';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -91,6 +91,7 @@ import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
 import { APP_VERSION } from './src/version';
 import StartupErrorBoundary from './src/components/StartupErrorBoundary';
+import AlarmChimeOverlay from './src/components/AlarmChimeOverlay';
 
 export default function App() {
   return (
@@ -183,7 +184,7 @@ function AppShell() {
     setFiredAlarm(null);
     const minutes = Math.max(1, fired.snoozeMinutes || 5);
     const when = new Date(Date.now() + minutes * 60000);
-    const alarmKitId = await scheduleAlarmKitAlarm({
+    const alarmKitId = await scheduleSnoozeNotification({
       id: null,
       fixedTimestampMs: when.getTime(),
       hour24: when.getHours(),
@@ -3683,6 +3684,8 @@ function AppShell() {
           </View>
         </Pressable>
       ) : null}
+
+      <AlarmChimeOverlay />
 
       {firedAlarm ? (
         <View

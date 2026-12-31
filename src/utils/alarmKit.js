@@ -5,8 +5,7 @@
 // EXCLUSIVE there - no expo-notifications fallback (callers treat
 // any non-null bridge result, including 'capacitor-failed', as
 // handled). Outside Capacitor the bridge resolves null and
-// callers fall back to expo-notifications. (File name kept from
-// the AlarmKit era.)
+// callers fall back to expo-notifications.
 
 export function makeUuid() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
@@ -100,8 +99,7 @@ export async function cancelLocalNotification(key) {
   }
 }
 
-// Timer/alarm bridge used by TimerPage (signatures kept from the
-// AlarmKit era). Resolves to the scheduling key, or
+// Timer/alarm bridge used by TimerPage. Resolves to the scheduling key, or
 // 'capacitor-failed' (plugin present but failed), or null (no
 // Capacitor plugin - caller falls back).
 export async function startTimerBridge({ seconds, label, key }) {
@@ -117,9 +115,8 @@ export async function cancelTimerBridge(key) {
   await cancelLocalNotification(key);
 }
 
-// Compatibility shim for the App.js snooze path (fixed-timestamp
-// one-shot): schedules via LocalNotifications when available.
-export async function scheduleAlarmKitAlarm({ id, fixedTimestampMs, title }) {
+// App.js snooze path (fixed-timestamp one-shot): schedules via LocalNotifications when available.
+export async function scheduleSnoozeNotification({ id, fixedTimestampMs, title }) {
   if (!fixedTimestampMs) return null;
   const seconds = Math.max(1, Math.round((fixedTimestampMs - Date.now()) / 1000));
   return scheduleLocalNotification({
@@ -130,21 +127,40 @@ export async function scheduleAlarmKitAlarm({ id, fixedTimestampMs, title }) {
   });
 }
 
-// Synthesized Web Audio alarm chime: three sine beeps. Played
-// when a timer or alarm reaches zero while the app is open on
-// screen; scheduled notifications carry their own sound when
-// backgrounded/locked.
-let sharedAudioCtx = null;
-export function playAlarmChime() {
+// Synthesized Web Audio alarm chime. Loops while the app is on
+// screen until stopAlarmChime() is called; scheduled
+// notifications carry their own sound when backgrounded.
+let audioCtx = null;
+let chimeLoop = null;
+let chimeGain = null;
+let chimeLabel = null;
+const chimeListeners = new Set();
+
+function getAudioContext() {
+  const AC =
+    typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : null;
+  if (!AC) return null;
+  audioCtx = audioCtx || new AC();
+  if (audioCtx.state !== 'running') audioCtx.resume()?.catch?.(() => {});
+  return audioCtx;
+}
+
+// iOS only lets audio start from a user gesture, so unlock the
+// context on taps before any alarm is due.
+if (typeof window !== 'undefined' && window.addEventListener) {
+  const unlock = () => {
+    try {
+      getAudioContext();
+    } catch (e) {}
+  };
+  window.addEventListener('touchend', unlock, true);
+  window.addEventListener('click', unlock, true);
+}
+
+function playBurst() {
   try {
-    const AC =
-      typeof window !== 'undefined'
-        ? window.AudioContext || window.webkitAudioContext
-        : null;
-    if (!AC) return;
-    sharedAudioCtx = sharedAudioCtx || new AC();
-    const ctx = sharedAudioCtx;
-    if (ctx.state === 'suspended') ctx.resume();
+    const ctx = getAudioContext();
+    if (!ctx || !chimeGain) return;
     const t0 = ctx.currentTime + 0.01;
     [0, 0.28, 0.56].forEach((off, i) => {
       const osc = ctx.createOscillator();
@@ -155,12 +171,47 @@ export function playAlarmChime() {
       gain.gain.exponentialRampToValueAtTime(0.22, t0 + off + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.24);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(chimeGain);
       osc.start(t0 + off);
       osc.stop(t0 + off + 0.26);
     });
   } catch (e) {
-    // Audio unavailable (autoplay policy etc.); the scheduled
-    // notification sound still fires.
+    // Audio unavailable; the dismiss prompt still shows.
   }
+}
+
+function silence() {
+  if (chimeLoop) clearInterval(chimeLoop);
+  chimeLoop = null;
+  try {
+    chimeGain?.disconnect();
+  } catch (e) {}
+  chimeGain = null;
+}
+
+export function startAlarmChime(label) {
+  silence();
+  chimeLabel = label || 'Alarm';
+  try {
+    const ctx = getAudioContext();
+    if (ctx) {
+      chimeGain = ctx.createGain();
+      chimeGain.connect(ctx.destination);
+    }
+  } catch (e) {}
+  playBurst();
+  chimeLoop = setInterval(playBurst, 1400);
+  chimeListeners.forEach((fn) => fn(chimeLabel));
+}
+
+export function stopAlarmChime() {
+  silence();
+  chimeLabel = null;
+  chimeListeners.forEach((fn) => fn(null));
+}
+
+export function subscribeAlarmChime(fn) {
+  chimeListeners.add(fn);
+  fn(chimeLabel);
+  return () => chimeListeners.delete(fn);
 }
