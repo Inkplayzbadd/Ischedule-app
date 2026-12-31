@@ -198,6 +198,7 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
             ]}
           >
             <Text
+              allowFontScaling={false}
               style={[
                 styles.label,
                 compact ? styles.labelCompact : null,
@@ -252,10 +253,10 @@ function createStyles(palette) {
   },
   optionCompact: {
     gap: 0,
-    paddingHorizontal: spacing.xs,
+    paddingHorizontal: spacing.xs / 2,
   },
   labelCompact: {
-    fontSize: 11,
+    fontSize: 10,
   },
   label: {
     fontSize: 13,

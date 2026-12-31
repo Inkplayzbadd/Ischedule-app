@@ -20,7 +20,7 @@ import AnchoredPopover from './AnchoredPopover';
 import AccentGlossFill from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
-import { getAlarmKitStatus } from '../utils/alarmKit';
+import { getLocalNotificationStatus } from '../utils/alarmKit';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -89,14 +89,12 @@ function SettingsSwitch({ value }) {
 }
 
 /** One switch row in the settings card: icon, label, switch. */
-function alarmKitStatusLabel(status) {
-  if (!status.linked) return 'Not in this build — rebuild from latest main';
-  if (!status.available) return 'Needs iOS 26 or newer';
-  if (status.authorization === 'authorized') return 'Active — rings through Silent/Focus';
-  if (status.authorization === 'denied') return 'Permission denied — allow in iPhone Settings';
-  if (status.authorization === 'notDetermined') return 'Tap to allow AlarmKit permission';
-  if (status.authorization === 'error') return 'Check failed — tap to retry';
-  return 'Tap to check AlarmKit permission';
+function notificationStatusLabel(status) {
+  if (!status.linked) return 'Local Notifications unavailable';
+  if (status.permission === 'granted') return 'Enabled';
+  if (status.permission === 'denied') return 'Denied — enable in iPhone Settings';
+  if (status.permission === 'error') return 'Check failed — tap to retry';
+  return 'Tap to allow notifications';
 }
 
 function SettingRow({ icon, label, checked, onPress, children }) {
@@ -434,18 +432,18 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     return () => clearTimeout(safety);
   }, [visible, progress]);
 
-  // AlarmKit diagnostics row: filled silently on open (linked +
-  // iOS 26 check only); a tap runs the full check, which is also
-  // what surfaces the system permission prompt when undetermined.
-  const [alarmKitStatusText, setAlarmKitStatusText] = useState('Checking…');
-  const refreshAlarmKitStatus = useCallback(async (requestAuth) => {
-    setAlarmKitStatusText('Checking…');
-    const status = await getAlarmKitStatus(requestAuth);
-    setAlarmKitStatusText(alarmKitStatusLabel(status));
+  // Local notifications permission row: silent check on open
+  // (checkPermissions, never prompts); a tap requests permission,
+  // which surfaces the system prompt when undetermined (sw131).
+  const [notifStatusText, setNotifStatusText] = useState('Checking…');
+  const refreshNotificationStatus = useCallback(async (request) => {
+    setNotifStatusText('Checking…');
+    const status = await getLocalNotificationStatus(request);
+    setNotifStatusText(notificationStatusLabel(status));
   }, []);
   useEffect(() => {
-    if (visible) refreshAlarmKitStatus(false);
-  }, [visible, refreshAlarmKitStatus]);
+    if (visible) refreshNotificationStatus(false);
+  }, [visible, refreshNotificationStatus]);
 
   const appendPdfItems = useCallback((next) => {
     if (!next.length) return;
@@ -813,26 +811,26 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           </SettingRow>
           <View style={styles.rowSeparator} />
           <Pressable
-            onPress={() => refreshAlarmKitStatus(true)}
+            onPress={() => refreshNotificationStatus(true)}
             accessibilityRole="button"
-            accessibilityLabel="System alarms (AlarmKit)"
+            accessibilityLabel="Local notifications"
             style={({ pressed }) => [
               styles.settingRow,
               pressed && styles.settingRowPressed,
             ]}
           >
             <Ionicons
-              name="alarm-outline"
+              name="notifications-outline"
               size={23}
               color={palette.text}
               style={styles.settingRowIcon}
             />
             <View style={styles.alarmKitTextWrap}>
               <Text style={styles.settingRowLabel} numberOfLines={1}>
-                System alarms (AlarmKit)
+                Local notifications
               </Text>
               <Text style={styles.alarmKitStatus} numberOfLines={2}>
-                {alarmKitStatusText}
+                {notifStatusText}
               </Text>
             </View>
           </Pressable>

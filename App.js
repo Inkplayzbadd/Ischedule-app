@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
-import { scheduleAlarmKitAlarm } from './src/utils/alarmKit';
+import { onLocalNotificationTap, scheduleSnoozeNotification } from './src/utils/alarmKit';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -32,6 +32,7 @@ import KeyboardDoneAccessory, {
 import { DEFAULT_TODO_COLOR, MENU_POPOVER, TEXT_SCALES, ThemeContext, palette as paletteDark, paletteLight, radius, shadow, spacing, useTheme } from './src/theme';
 import {
   addDays,
+  addMonths,
   eventsOn,
   formatDayHeading,
   formatMinutes,
@@ -88,7 +89,9 @@ import TimerPage from './src/components/TimerPage';
 import IconButton from './src/components/IconButton';
 import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
+import { APP_VERSION } from './src/version';
 import StartupErrorBoundary from './src/components/StartupErrorBoundary';
+import AlarmChimeOverlay from './src/components/AlarmChimeOverlay';
 
 export default function App() {
   return (
@@ -181,13 +184,23 @@ function AppShell() {
     setFiredAlarm(null);
     const minutes = Math.max(1, fired.snoozeMinutes || 5);
     const when = new Date(Date.now() + minutes * 60000);
-    const alarmKitId = await scheduleAlarmKitAlarm({
+    const alarmKitId = await scheduleSnoozeNotification({
       id: null,
       fixedTimestampMs: when.getTime(),
       hour24: when.getHours(),
       minute: when.getMinutes(),
       weekdays: [],
       title: fired.label || 'Alarm',
+      extra: {
+        kind: 'alarm',
+        alarmId: fired.alarmId ?? null,
+        hour: fired.hour ?? null,
+        minute: fired.minute ?? null,
+        period: fired.period || null,
+        label: fired.label || 'Alarm',
+        snoozeMinutes: fired.snoozeMinutes ?? 5,
+        snoozeOn: fired.snoozeOn !== false,
+      },
     });
     if (alarmKitId) return;
     try {
@@ -285,13 +298,20 @@ function AppShell() {
           return;
         }
         const fired = toFiredAlarm(response?.notification);
-        if (!fired) return;
+        if (!fired) {
+          // Timer notification tap: just bring the user to Timer.
+          switchViewRef.current?.('timer');
+          return;
+        }
         if (response?.actionIdentifier === 'RESTART_ALARM') {
           scheduleSnooze(fired);
         } else if (response?.actionIdentifier === 'DISMISS_ALARM') {
           setFiredAlarm(null);
         } else {
+          // Plain tap: open right at the alarm (Timer page +
+          // fired-alarm banner), same as the Capacitor tap path.
           setFiredAlarm(fired);
+          switchViewRef.current?.('timer');
         }
       });
     } catch (e) {
@@ -835,6 +855,29 @@ function AppShell() {
     [activeView, activateTodos],
   );
 
+  // Tapping a Capacitor local notification brings the user
+  // straight to the alarm: Timer page + fired-alarm banner for
+  // alarms, Timer page for timers. The plugin retains the tap
+  // event until a listener attaches, so cold-start taps (app
+  // opened FROM the notification) land here too.
+  useEffect(() => {
+    return onLocalNotificationTap((evt) => {
+      const extra = evt?.notification?.extra || evt?.extra || {};
+      if (extra.kind === 'alarm') {
+        setFiredAlarm({
+          alarmId: extra.alarmId ?? null,
+          hour: typeof extra.hour === 'number' ? extra.hour : null,
+          minute: typeof extra.minute === 'number' ? extra.minute : null,
+          period: extra.period || null,
+          label: extra.label || evt?.notification?.title || 'Alarm',
+          snoozeMinutes: typeof extra.snoozeMinutes === 'number' ? extra.snoozeMinutes : 5,
+          snoozeOn: extra.snoozeOn !== false,
+        });
+      }
+      switchViewRef.current?.('timer');
+    });
+  }, []);
+
   // The hamburger menu is a compact popover anchored to the button
   // (same treatment as Restore Data): measure the button, then let
   // AnchoredPopover scale/fade it in from that spot.
@@ -1174,6 +1217,7 @@ function AppShell() {
       touchStartRef.current = { x, y };
       monthPagedRef.current = false;
       lockedGestureRef.current = isPageDragLocked();
+      dragSwitchedRef.current = false;
       // A gesture starting inside the schedule container (dates
       // or the month/year label) pages months, not views: both
       // tag the flag during touch-start capture above (the label
@@ -1227,7 +1271,7 @@ function AppShell() {
           !monthPagedRef.current &&
           !monthSwishRef.current &&
           Math.abs(dx) > 28 &&
-          Math.abs(dx) > Math.abs(dy) * 1.5
+          Math.abs(dx) > Math.abs(dy)
         ) {
           if (wasLabelGesture) {
             stepSelectedDayRef.current?.(dx < 0 ? 1 : -1);
@@ -1348,6 +1392,10 @@ function AppShell() {
   const settleCarouselTo = useCallback(
     (targetX, duration = 320) => {
       stopDragSmoothing();
+      // Never let two settles fight over dragX: a fresh settle
+      // wins outright (competing timings flicker the whole
+      // screen between curves - the Timer -> Tasks breakage).
+      dragX.stopAnimation();
       dragTargetRef.current = targetX;
       if (dragCurrentRef.current === targetX && !swishingRef.current) {
         dragX.setValue(targetX);
@@ -1357,6 +1405,10 @@ function AppShell() {
         clearTimeout(swishingTimeoutRef.current);
         swishingTimeoutRef.current = null;
       }
+      // One smooth settle, single writer (sw117 proper pager):
+      // finger-follow during the drag, this timing on release.
+      // stopAnimation above + the handled-gesture tags
+      // (sw109/sw110) mean nothing else ever writes dragX.
       swishingRef.current = true;
       setSwishing(true);
       const endSwish = () => {
@@ -1367,9 +1419,14 @@ function AppShell() {
         swishingRef.current = false;
         setSwishing(false);
       };
+      const startX = dragX.__getValue ? dragX.__getValue() : dragCurrentRef.current;
+      const settleDuration =
+        pageInnerWidth > 0
+          ? Math.max(120, Math.min(duration, Math.round((duration * Math.abs(targetX - startX)) / pageInnerWidth)))
+          : duration;
       Animated.timing(dragX, {
         toValue: targetX,
-        duration,
+        duration: settleDuration,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: false,
       }).start(({ finished }) => {
@@ -1378,7 +1435,7 @@ function AppShell() {
           endSwish();
         }
       });
-      swishingTimeoutRef.current = setTimeout(endSwish, duration + 250);
+      swishingTimeoutRef.current = setTimeout(endSwish, settleDuration + 250);
     },
     [dragX, stopDragSmoothing],
   );
@@ -1393,19 +1450,38 @@ function AppShell() {
   const finishPageDrag = useCallback(
     (dx, dy, vx = 0) => {
       const current = activeViewRef.current;
+      // Calendar-box gestures never switch views (sw125): a
+      // touch that started inside the calendar container pages
+      // the month (month responder / touch-end owns it), however
+      // hard the scroll - settle back here.
+      if (monthGestureRef.current) {
+        settleDragToCenter();
+        return;
+      }
       let target = current;
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
       if (horizontal) {
-        // Leftward flick -> page on the right; rightward -> page
-        // on the left (neighbour in the current page order).
-        if (dx < -64 || (dx < -36 && vx < -0.6)) {
-          target = pageOnRight(current) || current;
-        } else if (dx > 64 || (dx > 36 && vx > 0.6)) {
-          target = pageOnLeft(current) || current;
+        // Pill-style settle (sw118): project the release point
+        // by fling velocity and pull to the NEAREST page rest -
+        // the same nearest-segment rule as dragging the top
+        // Schedule/Tasks/Timer pill, animated the same way.
+        const projectedX = restingXFor(current) + dx + (vx || 0) * 140;
+        let best = null;
+        for (const view of pageOrder()) {
+          const rest = restingXFor(view);
+          if (best === null || Math.abs(rest - projectedX) < Math.abs(best.rest - projectedX)) {
+            best = { view, rest };
+          }
         }
+        if (best) target = best.view;
       }
       if (target !== current) {
         stopDragSmoothing();
+        // Tag BEFORE switching: the root touch-end handler runs
+        // right after this release and must stand down, or it
+        // pages a second time from the same dx (e.g. Timer ->
+        // Tasks overshooting on to Schedule).
+        dragSwitchedRef.current = true;
         switchViewRef.current(target); // swishes to the new page
       } else {
         settleDragToCenter();
@@ -1420,6 +1496,7 @@ function AppShell() {
   // (input locked during the slide).
   const switchViaDrag = useCallback(
     (target) => {
+      if (monthGestureRef.current) return false;
       if (target === activeViewRef.current) return false;
       dragSwitchedRef.current = true;
       stopDragSmoothing();
@@ -1516,10 +1593,14 @@ function AppShell() {
         },
         onPanResponderRelease: (_event, gestureState) => {
           if (dragSwitchedRef.current) {
-            dragSwitchedRef.current = false;
             return; // settle animation from the switch is already running
           }
           finishPageDrag(gestureState.dx, gestureState.dy, gestureState.vx);
+          // Tag the gesture handled: the root touch-end handler
+          // runs right after this and must not page a second time
+          // from the same dx (double-skip race). Cleared at the
+          // next touch start / PanResponder grant.
+          dragSwitchedRef.current = true;
         },
         onPanResponderTerminate: () => {
           dragSwitchedRef.current = false;
@@ -1546,7 +1627,7 @@ function AppShell() {
           !monthSwishRef.current &&
           !monthPagedRef.current &&
           Math.abs(gestureState.dx) > 12 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onPanResponderGrant: () => {
           monthGestureRef.current = true;
         },
@@ -1554,7 +1635,7 @@ function AppShell() {
           if (monthPagedRef.current || monthSwishRef.current) return;
           if (
             Math.abs(gestureState.dx) <= 28 ||
-            Math.abs(gestureState.dx) <= Math.abs(gestureState.dy) * 1.5
+            Math.abs(gestureState.dx) <= Math.abs(gestureState.dy)
           ) {
             return;
           }
@@ -1589,11 +1670,11 @@ function AppShell() {
       const startX = nativeEvent?.clientX;
       const startY = nativeEvent?.clientY;
       if (startX == null || startY == null) return;
-      // Starting anywhere inside the schedule container (the
-      // month/year label included) pages months on swipe
-      // immediately - the mouse-down capture above normally flags
-      // it already; the cached rects are the fallback if it
-      // missed. Starting outside falls through to the page drag.
+      // Calendar-box presses page the month (sw124, parity with
+      // native capture): the label rect day-steps, the rest of
+      // the card rect pages months. The "show all" line sits
+      // BELOW the card, outside this rect, so swipes starting
+      // there still switch pages.
       if (activeViewRef.current === 'schedule') {
         if (pointInRect(monthNavRectRef.current, startX, startY)) {
           monthGestureRef.current = true;
@@ -1650,7 +1731,7 @@ function AppShell() {
           if (monthSwishRef.current) return;
           const mdx = moveEvent.clientX - drag.startX;
           const mdy = moveEvent.clientY - drag.startY;
-          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
+          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy)) {
             monthGestureRef.current = false;
             if (labelGestureRef.current) {
               labelGestureRef.current = false;
@@ -1675,23 +1756,11 @@ function AppShell() {
         }
         if (!drag.claimed) return;
 
-        const current = activeViewRef.current;
-        // Flip at the threshold; the row then swishes (locked).
-        // Leftward brings in the right-hand page, rightward the
-        // left-hand one (neighbour in the current page order).
-        if (dx < -72) {
-          const rightPage = pageOnRight(current);
-          if (rightPage && switchViaDrag(rightPage)) {
-            mouseDragRef.current = null;
-            cleanup();
-          }
-        } else if (dx > 72) {
-          const leftPage = pageOnLeft(current);
-          if (leftPage && switchViaDrag(leftPage)) {
-            mouseDragRef.current = null;
-            cleanup();
-          }
-        }
+        // Follow the cursor 1:1 like a finger drag (sw120);
+        // release settles via finishPageDrag (nearest page).
+        const restX = restingXFor(activeViewRef.current);
+        const minX = -(pageOrder().length - 1) * Math.round(pageWidthRef.current);
+        dragX.setValue(Math.max(minX, Math.min(0, restX + dx)));
       };
 
       const onMouseUp = (upEvent) => {
@@ -1714,7 +1783,7 @@ function AppShell() {
         ) {
           const mdx = upEvent.clientX - drag.startX;
           const mdy = upEvent.clientY - drag.startY;
-          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
+          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy)) {
             if (wasLabelGesture) {
               stepSelectedDayRef.current?.(mdx < 0 ? 1 : -1);
             } else {
@@ -1775,18 +1844,37 @@ function AppShell() {
     }).start();
   }, [weekStart, weekSlide]);
 
-  const selectDay = useCallback((iso) => setSelectedISO(iso), []);
+  const selectDay = useCallback((iso) => {
+    setSelectedISO(iso);
+    setWeekStart(startOfWeek(fromISODate(iso)));
+  }, []);
 
   // While the calendar is expanded the header arrows step months;
   // collapsed they step weeks (goWeek).
-  // Month paging lands on the 1st of the target month, so the
-  // collapsed strip shows that month's first week - e.g. paging
-  // into January shows Mon Dec 28 - Sun Jan 3 ("28-3") with Jan 1
-  // selected, not the week containing the same day-of-month.
+  // Month paging (sw128): if the currently displayed week
+  // straddles into the target month (e.g. Mon Dec 28 - Sun
+  // Jan 3), stay on that SAME week - January shows exactly
+  // what December showed (and vice versa), landing on the
+  // boundary day inside the target month. Otherwise land on
+  // the same day-of-month (clamped), so the strip always
+  // shows that day's actual week (Jan 15 -> Dec 15).
   const goCalendarMonth = useCallback(
     (delta) => {
       const cur = fromISODate(selectedISO);
-      const next = new Date(cur.getFullYear(), cur.getMonth() + delta, 1);
+      const weekMon = startOfWeek(cur);
+      const weekSun = addDays(weekMon, 6);
+      const targetFirst = new Date(cur.getFullYear(), cur.getMonth() + delta, 1);
+      const targetLast = new Date(cur.getFullYear(), cur.getMonth() + delta + 1, 0);
+      if (weekSun >= targetFirst && weekMon <= targetLast) {
+        const landed =
+          delta > 0
+            ? new Date(Math.max(weekMon.getTime(), targetFirst.getTime()))
+            : new Date(Math.min(weekSun.getTime(), targetLast.getTime()));
+        setSelectedISO(toISODate(landed));
+        setWeekStart(weekMon);
+        return;
+      }
+      const next = addMonths(cur, delta);
       setSelectedISO(toISODate(next));
       setWeekStart(startOfWeek(next));
     },
@@ -2820,6 +2908,7 @@ function AppShell() {
     transform: [{ translateX: dragX }],
   };
 
+
   // Dark Mode off swaps the page backdrop (and status bar icons)
   // to the light palette; cards/sheets keep their own surfaces.
   const lightTheme = appSettings.darkMode === false;
@@ -3016,6 +3105,10 @@ function AppShell() {
           ) : null}
         </View>
 
+        {/* Version counter: centred on its own line right below
+            the Schedule/Tasks/Timer pill. */}
+        <Text style={styles.versionText}>Version {APP_VERSION}</Text>
+
         {activeNotice ? (
           <Banner tone="warn" icon="cloud-offline-outline" message={activeNotice} />
         ) : null}
@@ -3081,7 +3174,10 @@ function AppShell() {
                   // one move, but touches lock; pointerEvents stay
                   // auto during a row drag so the dragged row's
                   // responder survives a mid-drag page flip.
-                  opacity: swishing || activeView === 'schedule' ? 1 : 0,
+                  // Always painted (sw117): exact-width slots
+                  // behind the overflow-hidden clip hide inactive
+                  // pages; incoming page visible during drags.
+                  opacity: 1,
                 },
               ]}
               pointerEvents={
@@ -3260,7 +3356,7 @@ function AppShell() {
                   top: 0,
                   bottom: 0,
                   left: scheduleFirst ? pageInnerWidth : 0,
-                  opacity: swishing || activeView === 'todos' ? 1 : 0,
+                  opacity: 1,
                 },
               ]}
               pointerEvents={
@@ -3400,7 +3496,7 @@ function AppShell() {
                   // Timer is always the last page on the right,
                   // whichever way Schedule/Tasks are ordered.
                   left: pageInnerWidth * 2,
-                  opacity: swishing || activeView === 'timer' ? 1 : 0,
+                  opacity: 1,
                 },
               ]}
               pointerEvents={
@@ -3629,6 +3725,8 @@ function AppShell() {
         </Pressable>
       ) : null}
 
+      <AlarmChimeOverlay />
+
       {firedAlarm ? (
         <View
           style={[styles.firedAlarmBanner, { top: insets.top + spacing.md }]}
@@ -3815,6 +3913,12 @@ function createStyles(palette) {
   },
 
   /* top bar */
+  versionText: {
+    textAlign: 'center',
+    fontSize: 12,
+    color: palette.textFaint,
+    marginTop: spacing.xs,
+  },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',

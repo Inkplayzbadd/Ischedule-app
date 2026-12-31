@@ -430,6 +430,9 @@ function createStyles(palette) {
   return StyleSheet.create({
   grid: {
     gap: 10,
+    // 16pt breathing room so cards sit evenly inside the screen
+    // edges with all four rounded corners visible (never clip).
+    paddingHorizontal: spacing.lg,
   },
   // Pushes the category boxes down from the top of the Tasks page
   // (they sat flush under the header); skipped when a mode bar
@@ -441,9 +444,6 @@ function createStyles(palette) {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    // Bleed 6pt into the page padding each side so boxes land at
-    // ~202pt wide with ~9pt screen insets / 10pt gaps (reference).
-    marginHorizontal: -6,
   },
   gridCell: {
     flex: 1,

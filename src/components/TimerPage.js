@@ -18,7 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
-import { cancelAlarmKitAlarm, cancelTimerBridge, scheduleAlarmKitAlarm, startTimerBridge } from '../utils/alarmKit';
+import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
@@ -206,27 +206,82 @@ function alarmTriggerSpecs(alarm) {
   return [{ type: 'date', date: next, channelId: 'alarms' }];
 }
 
+// Seconds from now until this alarm's next occurrence, honouring
+// repeatDays (index 0 = Sunday, matching derivedRepeatFromLabel).
+// Used for one-time alarms; repeat-day alarms use native weekly
+// repeating schedules instead (see scheduleAlarm).
+function secondsUntilAlarm(alarm) {
+  const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+  const days = Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+    ? alarm.repeatDays
+    : derivedRepeatFromLabel(alarm.label);
+  const now = new Date();
+  for (let add = 0; add < 8; add++) {
+    const candidate = new Date(now);
+    candidate.setDate(candidate.getDate() + add);
+    if (days.some(Boolean) && !days[candidate.getDay()]) continue;
+    candidate.setHours(hour24, alarm.minute, 0, 0);
+    if (candidate.getTime() > now.getTime()) {
+      return Math.max(1, Math.round((candidate.getTime() - now.getTime()) / 1000));
+    }
+  }
+  return 86400;
+}
+
 async function scheduleAlarm(alarm) {
   try {
-    // iOS 26+: prefer a real AlarmKit system alarm (rings through
-    // Silent mode + Focus, full-screen alert, survives force-quit).
-    // Falls back to a scheduled local notification everywhere else.
-    const hour24ForAlarmKit = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
-    const daysForAlarmKit =
-      Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
-        ? alarm.repeatDays
-        : derivedRepeatFromLabel(alarm.label);
-    const alarmKitId = await scheduleAlarmKitAlarm({
-      id: alarm.alarmKitId || null,
-      hour24: hour24ForAlarmKit,
-      minute: alarm.minute,
-      weekdays: daysForAlarmKit.map((d, i) => (d ? i + 1 : null)).filter(Boolean),
-      title: alarm.label || 'Alarm',
-    });
-    if (alarmKitId) return { ids: [], alarmKitId };
+    // Capacitor shell: standard local notifications own alarms.
+    // Convert the target time to total seconds from now and
+    // schedule; no expo-notifications fallback when present.
+    if (getLocalNotificationsPlugin()) {
+      const days =
+        Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+          ? alarm.repeatDays
+          : derivedRepeatFromLabel(alarm.label);
+      const body = `${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period} alarm`;
+      // Tap payload: tapping this notification in the app when
+      // it fires opens straight to the alarm (see App.js tap
+      // routing), mirroring the expo path's data.
+      const alarmExtra = {
+        kind: 'alarm',
+        alarmId: alarm.id,
+        hour: alarm.hour,
+        minute: alarm.minute,
+        period: alarm.period,
+        label: alarm.label || 'Alarm',
+        snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
+        snoozeOn: alarm.snoozeOn !== false,
+      };
+      if (days.some(Boolean)) {
+        // Repeat-day alarms: one native weekly repeating
+        // notification per selected weekday (plugin weekday:
+        // 1 = Sunday .. 7 = Saturday). Rings every week until
+        // cancelled - a one-shot would die after the first ring.
+        const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+        const res = await scheduleRepeatingLocalNotifications({
+          key: `alarm-${alarm.id}`,
+          title: alarm.label || 'Alarm',
+          body,
+          extra: alarmExtra,
+          specs: days
+            .map((selected, i) => (selected ? { weekday: i + 1, hour: hour24, minute: alarm.minute } : null))
+            .filter(Boolean),
+          fallbackSeconds: secondsUntilAlarm(alarm),
+        });
+        return { ids: [], alarmKitId: res || 'capacitor-failed' };
+      }
+      const res = await startTimerBridge({
+        seconds: secondsUntilAlarm(alarm),
+        label: alarm.label || 'Alarm',
+        body,
+        extra: alarmExtra,
+        key: `alarm-${alarm.id}`,
+      });
+      return { ids: [], alarmKitId: res || 'capacitor-failed' };
+    }
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
-    if (!status.granted) return { ids: [], alarmKitId: alarm.alarmKitId ?? null };
+    if (!status.granted) return { ids: [], alarmKitId: null };
     try {
       await Notifications.setNotificationChannelAsync('alarms', {
         name: 'Alarms',
@@ -263,12 +318,17 @@ async function scheduleAlarm(alarm) {
     }
     return { ids, alarmKitId: alarm.alarmKitId ?? null };
   } catch (e) {
-    return { ids: [], alarmKitId: alarm.alarmKitId ?? null };
+    return { ids: [], alarmKitId: null };
   }
 }
 
 async function cancelAlarm(alarm) {
-  if (alarm.alarmKitId) await cancelAlarmKitAlarm(alarm.alarmKitId);
+  // Capacitor shell: stopping/deleting an alarm cancels its
+  // scheduled local notification (same exclusivity as timers).
+  if (getLocalNotificationsPlugin()) {
+    await cancelTimerBridge(`alarm-${alarm.id}`);
+    return;
+  }
   const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
   for (const id of [...new Set(ids)]) {
     try {
@@ -301,14 +361,13 @@ function timerSublabel(totalSeconds, label) {
 }
 
 async function scheduleTimerEnd(endsAt, label, totalSeconds) {
-  // Native AlarmKit countdown first (Capacitor bridge when present,
-  // else the Expo AlarmKit module): a real system alarm that rings
-  // through Silent mode and Focus. Local notification only as the
-  // fallback when no native bridge is available.
+  // Capacitor LocalNotifications first when present (exclusive);
+  // expo local notification only when no Capacitor plugin exists.
   const remainingSeconds = Math.max(1, Math.round((endsAt - Date.now()) / 1000));
   const alarmKitId = await startTimerBridge({
     seconds: remainingSeconds,
     label: label || 'Timer',
+    extra: { kind: 'timer', label: label || 'Timer' },
   });
   if (alarmKitId) return { notifId: null, alarmKitId };
   try {
@@ -352,7 +411,7 @@ async function cancelTimerNotif(notifId) {
 }
 
 // Cancels whichever alert(s) a running/paused timer actually
-// scheduled: native AlarmKit bridge and/or local notification.
+// scheduled: Capacitor or expo local notification.
 async function cancelTimerAlerts(timer) {
   if (!timer) return;
   if (timer.notifId) await cancelTimerNotif(timer.notifId);
@@ -1022,7 +1081,7 @@ export default function TimerPage() {
             for (const alarm of effectiveAlarms) {
               if (!alarm.on) continue;
               await cancelAlarm(alarm);
-              const scheduled = await scheduleAlarm(alarm);
+              const scheduled = await scheduleAlarm(alarm, { alertOnError: false });
               if ((scheduled.ids.length > 0 || scheduled.alarmKitId) && !cancelled) {
                 setAlarms((prev) =>
                   prev.map((a) =>
@@ -1065,6 +1124,21 @@ export default function TimerPage() {
     }
     // Schedule first so the state we persist carries the id.
     const scheduled = await scheduleAlarm(alarm);
+    const armed =
+      (scheduled.ids && scheduled.ids.length > 0) ||
+      (scheduled.alarmKitId && scheduled.alarmKitId !== 'capacitor-failed');
+    if (!armed) {
+      // Nothing was actually scheduled (notification permission
+      // denied, or no notification plugin in this build) - the
+      // alarm could not ring with the screen locked or the app
+      // closed, so leave it off and say why instead of faking on.
+      try {
+        alert(
+          'Notifications are not allowed, so this alarm cannot ring when the app is closed. Allow notifications (Settings > Local notifications, or iPhone Settings > Ischedule > Notifications), then turn the alarm on again.',
+        );
+      } catch (e) {}
+      return;
+    }
     setAlarms((prev) =>
       prev.map((a) =>
         a.id === alarm.id
@@ -1174,8 +1248,13 @@ export default function TimerPage() {
           // Window-relative pageX minus the bar's window-left is
           // bar-relative; locationX is relative to the tapped
           // child segment and must not be used here.
-          tapStartXRef.current =
-            ne && ne.pageX != null ? ne.pageX - barLeftRef.current : ne?.locationX ?? null;
+          // Only overwrite with a window-relative pageX: the
+          // touch-start capture already recorded the start X,
+          // and the grant event's locationX is child-relative
+          // (would make every tap select segment 0).
+          if (ne && ne.pageX != null) {
+            tapStartXRef.current = ne.pageX - barLeftRef.current;
+          }
           tapMaxDxRef.current = 0;
           setPageDragLocked(true);
           progress.stopAnimation();
@@ -1326,10 +1405,46 @@ export default function TimerPage() {
     const iv = setInterval(() => {
       const now = Date.now();
       setNowMs(now);
-      if (activeEndsAt <= now) setActiveTimer(null);
+      if (activeEndsAt <= now) {
+        startAlarmChime(activeTimerRef.current?.label || 'Timer');
+        setActiveTimer(null);
+      }
     }, 200);
     return () => clearInterval(iv);
   }, [activeEndsAt]);
+
+  // In-app alarm chime (sw131): while the app is open, chime
+  // when an enabled alarm's time arrives (scheduled local
+  // notifications carry their own sound when backgrounded).
+  const alarmsLiveRef = useRef(alarms);
+  alarmsLiveRef.current = alarms;
+  const alarmChimeFiredRef = useRef(new Set());
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const now = new Date();
+      for (const alarm of alarmsLiveRef.current || []) {
+        if (!alarm.on) continue;
+        const days =
+          Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+            ? alarm.repeatDays
+            : derivedRepeatFromLabel(alarm.label);
+        if (days.some(Boolean) && !days[now.getDay()]) continue;
+        const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+        const occ = new Date(now);
+        occ.setHours(hour24, alarm.minute, 0, 0);
+        const key = `${alarm.id}@${occ.getTime()}`;
+        if (
+          now >= occ &&
+          now.getTime() < occ.getTime() + 1500 &&
+          !alarmChimeFiredRef.current.has(key)
+        ) {
+          alarmChimeFiredRef.current.add(key);
+          startAlarmChime(alarm.label || 'Alarm');
+        }
+      }
+    }, 500);
+    return () => clearInterval(iv);
+  }, []);
 
   const startTimerFromPicker = async () => {
     const hms = timerHmsRef.current;
@@ -1980,7 +2095,10 @@ export default function TimerPage() {
           isOpen={swipeDeleteId === `alarm-${alarm.id}`}
           deleteButton={(
             <Pressable
-              onPress={() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id))}
+              onPress={() => {
+                cancelAlarm(alarm).catch(() => {});
+                setAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
@@ -2018,7 +2136,7 @@ export default function TimerPage() {
             </View>
             <Text style={styles.rowLabel} numberOfLines={1}>{baseLabelFromLabel(alarm.label)}</Text>
           </Pressable>
-          {editing ? renderDeleteButton(() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)), `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : (
+          {editing ? renderDeleteButton(() => { cancelAlarm(alarm).catch(() => {}); setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)); }, `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : (
             <SwitchToggle
               styles={styles}
               on={alarm.on}
@@ -2108,9 +2226,12 @@ export default function TimerPage() {
         style={[styles.tabBar, { bottom: insets.bottom + 10 }]}
         onLayout={(event) => {
           setBarWidth(event.nativeEvent.layout.width);
-          tabBarRef.current?.measureInWindow((x) => {
-            barLeftRef.current = x;
-          });
+          // Bar's left edge WITHIN the Timer page (constant):
+          // when the pill is touchable the page sits at the
+          // window's left, so pageX - layout.x is bar-relative.
+          // (measureInWindow at mount measured the off-screen
+          // slot position ~2 pages right - wrong by a mile.)
+          barLeftRef.current = event.nativeEvent.layout.x;
         }}
         onTouchStartCapture={(event) => {
           // Contain the gesture to the pill bar from the first
