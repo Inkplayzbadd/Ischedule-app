@@ -4032,12 +4032,13 @@ function createStyles(palette) {
     color: palette.text,
   },
   /* Plain edit-mode label row: no rectangle container. The
-     "Edit Mode" word + tick sit immediately left of Done, on the
-     same line, vertically centred with it. */
+     "Edit Mode" word + tick sit immediately left of Done; the pair
+     is centred as a group in the middle of the line, on the same
+     line and vertically centred with each other. */
   editModeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
     gap: 12,
     marginTop: spacing.lg,
     marginBottom: spacing.md,
