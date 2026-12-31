@@ -394,6 +394,8 @@ function AppShell() {
   const [menuAnchor, setMenuAnchor] = useState(null);
   const searchAnim = useRef(new Animated.Value(0)).current;
   const searchDropAnim = useRef(new Animated.Value(0)).current;
+  // Edit-mode row entrance: drops down from behind the top pill.
+  const editModeDropAnim = useRef(new Animated.Value(0)).current;
   const selectedISORef = useRef(selectedISO);
   selectedISORef.current = selectedISO;
   // Blue + FAB: measured on demand while an assignment carries over
@@ -978,6 +980,20 @@ function AppShell() {
     setEditMode(false);
     setDeleteMode(false);
   }, []);
+
+  // Each time edit mode appears, the "Edit Mode + Done" row drops
+  // down from behind the top pill (see editModeRow in render).
+  const editModeVisible = editMode || Boolean(scopedEditKey);
+  useEffect(() => {
+    if (!editModeVisible) return;
+    editModeDropAnim.setValue(0);
+    Animated.timing(editModeDropAnim, {
+      toValue: 1,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [editModeVisible, editModeDropAnim]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -3233,7 +3249,27 @@ function AppShell() {
             >
             {/* ---------- to-do board ---------- */}
             {editMode || scopedEditKey ? (
-              <View style={styles.editModeRow}>
+              <Animated.View
+                style={[
+                  styles.editModeRow,
+                  {
+                    opacity: editModeDropAnim.interpolate({
+                      inputRange: [0, 0.35, 1],
+                      outputRange: [0, 1, 1],
+                    }),
+                    transform: [
+                      {
+                        translateY: editModeDropAnim.interpolate({
+                          inputRange: [0, 1],
+                          // Starts tucked up behind the top pill
+                          // (header), drops down to its place.
+                          outputRange: [-72, 0],
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              >
                 <View style={styles.editModeLabel}>
                   <Text style={styles.editModeText}>Edit Mode</Text>
                   <Ionicons name="checkmark" size={16} color={palette.accent} />
@@ -3252,7 +3288,7 @@ function AppShell() {
                 >
                   <Text style={styles.doneButtonText}>Done</Text>
                 </Pressable>
-              </View>
+              </Animated.View>
             ) : null}
 
             {deleteMode || scopedDeleteKey ? (
