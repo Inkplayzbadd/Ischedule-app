@@ -351,6 +351,21 @@ async function cancelAlarm(alarm) {
 }
 
 
+// Notification body (sw144): "[D MMM] [titles that day]" with
+// no year, e.g. "31 Dec Study Math". Matches events by local
+// YYYY-MM-DD (same field eventsOn uses). Falls back to the
+// timer/alarm label, else "No events planned".
+function formatEndNotificationBody(fireDateMs, eventsList, labelText) {
+  const d = new Date(fireDateMs);
+  const dateNoYear = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const isoDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const matchingEvents = (eventsList || []).filter((e) => e && e.date === isoDate);
+  if (matchingEvents.length > 0) {
+    return `${dateNoYear} ${matchingEvents.map((e) => e.title).join(', ')}`;
+  }
+  return labelText ? `${dateNoYear} ${labelText}` : `${dateNoYear} No events planned`;
+}
+
 function formatTimerDuration(totalSeconds) {
   const s = Math.max(0, Math.floor(totalSeconds));
   const h = Math.floor(s / 3600);
@@ -969,7 +984,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   );
 }
 
-export default function TimerPage() {
+export default function TimerPage({ events = [] } = {}) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
@@ -1133,26 +1148,34 @@ export default function TimerPage() {
 
   const toggleAlarm = async (alarm) => {
     if (alarm.on) {
+      await cancelDirectNotification(directAlarmNotifIdRef);
       await cancelAlarm(alarm);
       setAlarms((prev) =>
         prev.map((a) => (a.id === alarm.id ? { ...a, on: false, notifId: null, notifIds: [] } : a)),
       );
       return;
     }
-    // sw143: direct LocalNotifications wiring in the handler
-    // (before any early return below) - queues a system
+    // sw143/sw144: direct LocalNotifications wiring in the
+    // handler (before any early return below) - queues a system
     // notification straight from the tap, independent of the
-    // bridge burst scheduled under it. Missing plugin / throws
-    // surface as an alert instead of failing silently.
+    // bridge burst scheduled under it. Body shows the fire
+    // date + that day's events; id stored for toggle-off
+    // cancel. Missing plugin / throws alert visibly.
     {
       const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
       if (!directPlugin) {
         try { alert('LocalNotifications plugin missing'); } catch (e) {}
       } else {
         try {
+          if (directAlarmNotifIdRef.current) {
+            await window.Capacitor?.Plugins?.LocalNotifications?.cancel({ notifications: [{ id: directAlarmNotifIdRef.current }] });
+            directAlarmNotifIdRef.current = null;
+          }
+          const directId = Math.floor(Math.random() * 2000000000) + 1;
           await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
-            notifications: [{ id: Math.floor(Math.random() * 2000000000) + 1, title: alarm.label || 'Alarm', body: 'Timer finished!', schedule: { at: new Date(Date.now() + secondsUntilAlarm(alarm) * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') } }],
+            notifications: [{ id: directId, title: alarm.label || 'Alarm', body: formatEndNotificationBody(Date.now() + secondsUntilAlarm(alarm) * 1000, events, alarm.label), schedule: { at: new Date(Date.now() + secondsUntilAlarm(alarm) * 1000) } }],
           });
+          directAlarmNotifIdRef.current = directId;
         } catch (e) {
           try { alert('Notif Error: ' + (e?.message || e)); } catch (_) {}
         }
@@ -1381,6 +1404,19 @@ export default function TimerPage() {
     activeTimerRef.current = activeTimer;
   }, [activeTimer]);
 
+  // sw144: ids of the direct (handler-fired) notifications, so
+  // pause/cancel/toggle-off cancel them via the plugin.
+  const directTimerNotifIdRef = useRef(null);
+  const directAlarmNotifIdRef = useRef(null);
+  const cancelDirectNotification = async (ref) => {
+    const id = ref.current;
+    ref.current = null;
+    if (!id) return;
+    try {
+      await window.Capacitor?.Plugins?.LocalNotifications?.cancel({ notifications: [{ id }] });
+    } catch (e) {}
+  };
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -1486,19 +1522,27 @@ export default function TimerPage() {
     const hms = timerHmsRef.current;
     const totalSeconds = hms.h * 3600 + hms.m * 60 + hms.s;
     const labelText = timerLabel.trim() || 'Timer';
-    // sw143: direct LocalNotifications wiring in the handler
-    // (before any early return) - queues a system notification
-    // straight from the tap, independent of the bridge burst
-    // scheduled below. Missing plugin / throws alert visibly.
+    // sw143/sw144: direct LocalNotifications wiring in the
+    // handler (before any early return) - queues a system
+    // notification straight from the tap, independent of the
+    // bridge burst scheduled below. Body shows the fire date +
+    // that day's events; the id is stored so pause/cancel calls
+    // plugin.cancel. Missing plugin / throws alert visibly.
     {
       const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
       if (!directPlugin) {
         try { alert('LocalNotifications plugin missing'); } catch (e) {}
       } else {
         try {
+          if (directTimerNotifIdRef.current) {
+            await window.Capacitor?.Plugins?.LocalNotifications?.cancel({ notifications: [{ id: directTimerNotifIdRef.current }] });
+            directTimerNotifIdRef.current = null;
+          }
+          const directId = Math.floor(Math.random() * 2000000000) + 1;
           await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
-            notifications: [{ id: Math.floor(Math.random() * 2000000000) + 1, title: labelText, body: 'Timer finished!', schedule: { at: new Date(Date.now() + totalSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') } }],
+            notifications: [{ id: directId, title: labelText, body: formatEndNotificationBody(Date.now() + totalSeconds * 1000, events, labelText), schedule: { at: new Date(Date.now() + totalSeconds * 1000) } }],
           });
+          directTimerNotifIdRef.current = directId;
         } catch (e) {
           try { alert('Notif Error: ' + (e?.message || e)); } catch (_) {}
         }
@@ -1525,6 +1569,7 @@ export default function TimerPage() {
     if (!at?.endsAt) return;
     const remainingMs = Math.max(0, at.endsAt - Date.now());
     cancelTimerAlerts(at);
+    cancelDirectNotification(directTimerNotifIdRef).catch(() => {});
     setActiveTimer({ ...at, endsAt: null, remainingMs, notifId: null, alarmKitId: null });
   };
 
@@ -1540,6 +1585,7 @@ export default function TimerPage() {
   const cancelActiveTimer = () => {
     const at = activeTimerRef.current;
     cancelTimerAlerts(at);
+    cancelDirectNotification(directTimerNotifIdRef).catch(() => {});
     setActiveTimer(null);
     timerHmsRef.current = { h: 0, m: 0, s: 0 };
     setTimerHms(timerHmsRef.current);
@@ -1553,17 +1599,23 @@ export default function TimerPage() {
   };
 
   const playRecent = async (recent) => {
-    // sw143: direct LocalNotifications wiring in the handler
-    // (before any early return) - see startTimerFromPicker.
+    // sw143/sw144: direct LocalNotifications wiring in the
+    // handler (before any early return) - see startTimerFromPicker.
     {
       const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
       if (!directPlugin) {
         try { alert('LocalNotifications plugin missing'); } catch (e) {}
       } else {
         try {
+          if (directTimerNotifIdRef.current) {
+            await window.Capacitor?.Plugins?.LocalNotifications?.cancel({ notifications: [{ id: directTimerNotifIdRef.current }] });
+            directTimerNotifIdRef.current = null;
+          }
+          const directId = Math.floor(Math.random() * 2000000000) + 1;
           await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
-            notifications: [{ id: Math.floor(Math.random() * 2000000000) + 1, title: recent.label || 'Timer', body: 'Timer finished!', schedule: { at: new Date(Date.now() + recent.totalSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') } }],
+            notifications: [{ id: directId, title: recent.label || 'Timer', body: formatEndNotificationBody(Date.now() + recent.totalSeconds * 1000, events, recent.label), schedule: { at: new Date(Date.now() + recent.totalSeconds * 1000) } }],
           });
+          directTimerNotifIdRef.current = directId;
         } catch (e) {
           try { alert('Notif Error: ' + (e?.message || e)); } catch (_) {}
         }

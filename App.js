@@ -3516,7 +3516,7 @@ function AppShell() {
                   : 'none'
               }
             >
-              <TimerPage />
+              <TimerPage events={events} />
             </View>
           </Animated.View>
         </Animated.View>
