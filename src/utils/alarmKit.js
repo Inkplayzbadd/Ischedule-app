@@ -102,13 +102,17 @@ export async function cancelAlarmKitAlarm(alarmKitId) {
 }
 
 // ---- countdown-timer bridge ----
-// Timer start/stop goes native-first: if the app ever runs inside
-// a Capacitor shell, its AlarmKitPlugin is used exactly as
-// specified (startTimer({ seconds, label }) / cancelTimer());
-// otherwise the Expo AlarmKit module schedules the same thing as
-// a one-shot fixed-timestamp alarm. Resolves null when neither
-// bridge is available so callers fall back to scheduled local
-// notifications. (No browser Notification API is used anywhere.)
+// Timer start/stop goes native-first. Inside a Capacitor shell
+// (window.Capacitor.Plugins.AlarmKitPlugin present) the native
+// plugin owns timers EXCLUSIVELY: startTimer({ seconds, label })
+// on start, cancelTimer() on stop, and callers must not fall back
+// to expo-notifications/web notifications (the 'capacitor' /
+// 'capacitor-failed' results exist to signal exactly that).
+// Outside a Capacitor shell the Expo AlarmKit module schedules
+// the same countdown as a one-shot fixed-timestamp alarm, and
+// only when no native bridge answers does the caller fall back
+// to a scheduled local notification. (No browser Notification
+// API is used anywhere.)
 export function getCapacitorAlarmKitPlugin() {
   try {
     if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.AlarmKitPlugin) {
@@ -120,13 +124,16 @@ export function getCapacitorAlarmKitPlugin() {
 
 export async function startTimerBridge({ seconds, label }) {
   const plugin = getCapacitorAlarmKitPlugin();
-  if (plugin?.startTimer) {
+  if (plugin) {
+    // Running inside a Capacitor shell: the native AlarmKitPlugin
+    // owns timers exclusively. Never fall back to expo-notifications
+    // or web notifications here, even if the call fails.
     try {
       await plugin.startTimer({ seconds, label: label || 'Timer' });
       return 'capacitor';
     } catch (e) {
       console.warn('[AlarmKit] Capacitor startTimer failed:', e?.message || e);
-      // fall through to the Expo module below
+      return 'capacitor-failed';
     }
   }
   const mod = getAlarmKitModule();
@@ -159,7 +166,7 @@ export async function cancelTimerBridge(alarmKitId) {
     } catch (e) {}
     return;
   }
-  if (alarmKitId && alarmKitId !== 'capacitor') {
+  if (alarmKitId && !String(alarmKitId).startsWith('capacitor')) {
     await cancelAlarmKitAlarm(alarmKitId);
   }
 }
