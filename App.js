@@ -1350,6 +1350,10 @@ function AppShell() {
   const settleCarouselTo = useCallback(
     (targetX, duration = 320) => {
       stopDragSmoothing();
+      // Never let two settles fight over dragX: a fresh settle
+      // wins outright (competing timings flicker the whole
+      // screen between curves - the Timer -> Tasks breakage).
+      dragX.stopAnimation();
       dragTargetRef.current = targetX;
       if (dragCurrentRef.current === targetX && !swishingRef.current) {
         dragX.setValue(targetX);
