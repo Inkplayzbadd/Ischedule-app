@@ -60,7 +60,7 @@ import {
 } from './src/utils/todoDragSession';
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { DEFAULT_APP_SETTINGS, readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
-import { isPageDragLocked } from './src/utils/pageDragLock';
+import { isPageDragLocked, setBackgroundScrollLocked, setPageDragLocked } from './src/utils/pageDragLock';
 import useInstantPress from './src/utils/useInstantPress';
 import {
   blurAccessoryTarget,
@@ -691,6 +691,21 @@ function AppShell() {
   todoEditorOpenRef.current = todoEditorOpen;
   quickAddOpenRef.current = quickAddOpen;
   newCategoryOpenRef.current = newCategoryOpen;
+
+  // sw151: while a creator sheet is open (new category via its
+  // FAB, quick-add / event editor via the blue +, todo editor),
+  // the screen behind must not move: block the AppShell page
+  // swipe and lock document scrolling (web rubber-banding).
+  // The sheets' own inner scrollers stay usable.
+  const creatorSheetOpen = newCategoryOpen || quickAddOpen || eventEditorOpen || todoEditorOpen;
+  useEffect(() => {
+    setPageDragLocked(creatorSheetOpen);
+    setBackgroundScrollLocked(creatorSheetOpen);
+    return () => {
+      setPageDragLocked(false);
+      setBackgroundScrollLocked(false);
+    };
+  }, [creatorSheetOpen]);
 
   const {
     events,
@@ -3312,6 +3327,7 @@ function AppShell() {
             <ScrollView
               bounces={false}
               alwaysBounceVertical={false}
+              scrollEnabled={!creatorSheetOpen}
               showsVerticalScrollIndicator
               indicatorStyle="white"
               style={styles.dayScroll}
@@ -3453,6 +3469,7 @@ function AppShell() {
               <ScrollView
                 bounces={false}
                 alwaysBounceVertical={false}
+                scrollEnabled={!creatorSheetOpen}
                 showsVerticalScrollIndicator
                 indicatorStyle="white"
                 style={styles.boardScroll}
