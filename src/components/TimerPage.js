@@ -24,7 +24,7 @@ import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHei
 import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
 import { previewAlarmSound, unlockAlarmAudio } from '../utils/alarmSounds';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
-import AnchoredPopover from './AnchoredPopover';
+import AnchoredPopover, { MenuRow } from './AnchoredPopover';
 import WheelColumn from './WheelColumn';
 
 /**
@@ -1937,43 +1937,19 @@ export default function TimerPage({ events = [] } = {}) {
         {SUBTABS.map((option, index) => {
           const selected = index === tabIndex;
           return (
-            <Pressable
+            <MenuRow
               key={option.id}
+              label={option.label}
+              icon={option.icon}
+              selected={selected}
+              showCheckSlot
+              divider={index !== SUBTABS.length - 1}
+              accessibilityLabel={`${option.label} section`}
               onPress={() => {
                 selectTab(index);
                 setSectionMenuOpen(false);
               }}
-              accessibilityRole="button"
-              accessibilityLabel={`${option.label} section`}
-              accessibilityState={{ selected }}
-              style={({ pressed }) => [
-                styles.sectionMenuRow,
-                pressed && styles.sectionMenuRowPressed,
-              ]}
-            >
-              <Ionicons
-                name={option.icon}
-                size={MENU_POPOVER.iconSize}
-                color={palette.text}
-              />
-              <Text
-                style={[
-                  styles.sectionMenuText,
-                  selected && styles.sectionMenuTextSelected,
-                ]}
-              >
-                {option.label}
-              </Text>
-              <View style={styles.sectionMenuCheck}>
-                {selected ? (
-                  <Ionicons
-                    name="checkmark"
-                    size={MENU_POPOVER.iconSize}
-                    color={palette.accentText}
-                  />
-                ) : null}
-              </View>
-            </Pressable>
+            />
           );
         })}
       </AnchoredPopover>
@@ -2048,35 +2024,10 @@ function createStyles(palette) {
     letterSpacing: 0.2,
     color: palette.text,
   },
+  // sw198: rows are the shared MenuRow (AnchoredPopover).
   sectionMenuContent: {
-    paddingVertical: 4,
+    paddingVertical: 6,
     paddingHorizontal: 0,
-  },
-  sectionMenuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: MENU_POPOVER.rowMinHeight,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: MENU_POPOVER.rowBorderRadius,
-  },
-  sectionMenuRowPressed: {
-    backgroundColor: palette.glassStrong,
-  },
-  sectionMenuText: {
-    flex: 1,
-    fontSize: MENU_POPOVER.textSize,
-    fontWeight: MENU_POPOVER.textWeight,
-    color: palette.textDim,
-  },
-  sectionMenuTextSelected: {
-    color: palette.text,
-  },
-  sectionMenuCheck: {
-    width: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   scroll: {
     flex: 1,

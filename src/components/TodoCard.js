@@ -4,7 +4,7 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { EVENT_COLORS, MENU_POPOVER, colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import AnchoredPopover from './AnchoredPopover';
+import AnchoredPopover, { MenuRow } from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 import { animateExpand, PANEL_EXPAND_SPRING } from '../utils/motion';
@@ -920,30 +920,20 @@ export default function TodoCard({
         contentStyle={styles.popContent}
         solid
       >
-        <Pressable
+        <MenuRow
           {...popEditPress}
-          accessibilityRole="button"
+          label="Edit"
+          icon="pencil-outline"
           accessibilityLabel={`Edit ${group.category} assignments`}
-          style={({ pressed }) => [
-            styles.popRow,
-            pressed && styles.popRowPressed,
-          ]}
-        >
-          <Ionicons name="pencil-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
-          <Text style={styles.actionText}>Edit</Text>
-        </Pressable>
-        <Pressable
+        />
+        <MenuRow
           {...popDeletePress}
-          accessibilityRole="button"
+          label="Delete"
+          icon="trash-outline"
+          danger
+          divider={false}
           accessibilityLabel={`Delete ${group.category} category`}
-          style={({ pressed }) => [
-            styles.popRow,
-            pressed && styles.popRowPressed,
-          ]}
-        >
-          <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color={palette.danger} />
-          <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
-        </Pressable>
+        />
       </AnchoredPopover>
 
       <View ref={itemsRef} style={styles.items}>
@@ -1737,29 +1727,10 @@ function createStyles(palette) {
     alignItems: 'center',
     gap: 2,
   },
+  // sw198: rows are the shared MenuRow (AnchoredPopover).
   popContent: {
-    paddingVertical: spacing.xs,
+    paddingVertical: 6,
     paddingHorizontal: 0,
-  },
-  popRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: MENU_POPOVER.rowMinHeight,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: MENU_POPOVER.gearRowBorderRadius,
-  },
-  popRowPressed: {
-    backgroundColor: palette.surface3,
-  },
-  actionText: {
-    fontSize: MENU_POPOVER.textSize,
-    fontWeight: MENU_POPOVER.textWeight,
-    color: palette.text,
-  },
-  actionTextDanger: {
-    color: palette.danger,
   },
   renameButton: {
     width: 26,

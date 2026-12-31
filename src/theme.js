@@ -191,25 +191,24 @@ export function softHex(hex, alpha = 0.16) {
  * hamburger menu and every popover of the same family (per-category
  * Edit/Delete gear popovers, empty-box gear popover, Starting screen
  * selector). Single source of truth so they all render at exactly
- * the same size: 208 wide, radius 10, 36px rows, 20px icons, 15px
- * medium text.
+ * the same size.
  *
- * The Edit/Delete gear popovers deliberately break the width: at
- * 208x86 they read as a wide rectangle, so they use a shortened
- * 128px width at the same height — a squarer, snug fit for their
- * two short labels — with rounder 20px corners.
+ * sw198: native iOS UIMenu metrics — 14px corners everywhere,
+ * 44px rows, 18px icons, 16px regular text. The Edit/Delete gear
+ * popovers keep their shortened 128px width for their two short
+ * labels; corners now match the family (14px).
  */
 export const MENU_POPOVER = {
   width: 208,
-  borderRadius: 10,
-  rowMinHeight: 36,
-  rowBorderRadius: 8,
-  iconSize: 20,
-  textSize: 15,
-  textWeight: '500',
+  borderRadius: 14,
+  rowMinHeight: 44,
+  rowBorderRadius: 14,
+  iconSize: 18,
+  textSize: 16,
+  textWeight: '400',
   gearWidth: 128,
-  gearBorderRadius: 20,
-  gearRowBorderRadius: 12,
+  gearBorderRadius: 14,
+  gearRowBorderRadius: 14,
 };
 
 export const spacing = {

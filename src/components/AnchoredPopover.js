@@ -6,19 +6,22 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Text,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
+import { Ionicons } from '@expo/vector-icons';
 import { MENU_POPOVER, palette, radius, shadow, spacing, paletteLight, useTheme } from '../theme';
 import { animateExpand } from '../utils/motion';
 
 /**
- * Small popover anchored to a tapped element: a rounded panel with an
- * arrow on its top edge pointing at the trigger, scaling + fading in
- * from the anchor point (transformOrigin at the arrow tip). A
- * transparent backdrop fills the screen behind the panel — tapping
- * anywhere outside dismisses it via `onClose`.
+ * Small popover anchored to a tapped element: a native iOS
+ * UIMenu-style frosted dark-glass panel (sw198: no arrow nub — the
+ * panel simply floats 6px from its trigger, scaling + fading in
+ * from the anchor point). A transparent backdrop fills the screen
+ * behind the panel — tapping anywhere outside dismisses it via
+ * `onClose`.
  *
  * `anchorRect` is the trigger's window rect ({ x, y, width, height }
  * from measure()); the panel is centered under the trigger, clamped
@@ -26,9 +29,9 @@ import { animateExpand } from '../utils/motion';
  * runs before the modal unmounts.
  *
  * `solid` swaps the frosted BlurView fill for an opaque surface.
- * `arrowOffset` (px from the panel's left edge to the arrow centre)
- * shifts the panel so the arrow sits near its left edge while still
- * pointing at the trigger — used by the hamburger menu.
+ * `arrowOffset` (px from the panel's left edge to the trigger
+ * centre) shifts the panel so the trigger sits near its left edge
+ * — used by the hamburger menu.
  *
  * `keepMounted` (hamburger menu only): the tree stays mounted after
  * the first measure instead of unmounting on close. Only the Modal
@@ -139,14 +142,14 @@ export default function AnchoredPopover({
     8,
     Math.min(desiredLeft, windowWidth - popWidth - 8),
   );
-  const arrowX = centerX - left;
-  const arrowPct = (arrowX / popWidth) * 100;
+  const anchorX = centerX - left;
+  const anchorPct = (anchorX / popWidth) * 100;
   // sw175: keep the whole panel on screen vertically. Prefer
   // below the anchor; if that overflows, flip above it (arrow
   // moves to the bottom edge); if neither fits, clamp to the
   // screen and cap the height (content scrolls).
-  const belowTop = anchorRect.y + anchorRect.height + 8;
-  const aboveTop = anchorRect.y - panelHeight - 8;
+  const belowTop = anchorRect.y + anchorRect.height + 6;
+  const aboveTop = anchorRect.y - panelHeight - 6;
   const fitsBelow =
     panelHeight <= 0 || belowTop + panelHeight <= windowHeight - 8;
   const flipped = !fitsBelow && panelHeight > 0 && aboveTop >= 8;
@@ -189,7 +192,11 @@ export default function AnchoredPopover({
               borderRadius,
               opacity: anim,
               transform: [{ scale }],
-              transformOrigin: flipped ? `${arrowPct}% 100%` : `${arrowPct}% 0%`,
+              transformOrigin: flipped ? `${anchorPct}% 100%` : `${anchorPct}% 0%`,
+              // sw198: frosted glass on web (native frosts via the
+              // BlurView layer under the rgba container fill).
+              backdropFilter: 'blur(24px)',
+              WebkitBackdropFilter: 'blur(24px)',
             },
           ]}
           pointerEvents="box-none"
@@ -207,17 +214,7 @@ export default function AnchoredPopover({
               pointerEvents="none"
             />
           )}
-          <View
-            style={[
-              styles.arrow,
-              {
-                left: arrowX - 4,
-                backgroundColor: solid ? palette.surface2 : palette.materialStrong,
-              },
-              flipped ? { bottom: -4 } : { top: -4 },
-            ]}
-            pointerEvents="none"
-          />
+          {/* sw198: no arrow nub - panel floats 6px from its trigger. */}
           <ScrollView
             style={maxPanelHeight ? { maxHeight: maxPanelHeight } : undefined}
             contentContainerStyle={[styles.content, contentStyle]}
@@ -243,11 +240,24 @@ function createStyles(palette) {
     bottom: 0,
     left: 0,
   },
+  // sw198: unified frosted UIMenu glass — the container carries
+  // the tint, 1px border and deep shadow; the BlurView layer
+  // underneath (when not solid) frosts on native, and the inline
+  // backdropFilter above frosts on web. overflow clips pressed
+  // row highlights to the corners.
   popover: {
     position: 'absolute',
     borderRadius: radius.md,
     maxWidth: 300,
-    ...shadow.card,
+    backgroundColor: 'rgba(34, 34, 38, 0.88)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOpacity: 0.45,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
   },
   blur: {
     position: 'absolute',
@@ -256,10 +266,7 @@ function createStyles(palette) {
     bottom: 0,
     left: 0,
     borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.separator,
     overflow: 'hidden',
-    backgroundColor: palette.materialStrong,
   },
   solidFill: {
     position: 'absolute',
@@ -268,25 +275,111 @@ function createStyles(palette) {
     bottom: 0,
     left: 0,
     borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.separator,
     overflow: 'hidden',
-    backgroundColor: palette.surface2,
   },
   content: {
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-  },
-  arrow: {
-    position: 'absolute',
-    width: 8,
-    height: 8,
-    backgroundColor: palette.materialStrong,
-    borderRadius: 2,
-    transform: [{ rotate: '45deg' }],
+    paddingVertical: 6,
+    paddingHorizontal: 0,
   },
   });
 }
 
 const stylesDark = createStyles(palette);
 const stylesLight = createStyles(paletteLight);
+
+/**
+ * sw198: the one native UIMenu row used by every popover —
+ * 44pt tall, 14pt horizontal padding, an optional 16px checkmark
+ * slot on the LEFT (selectable menus, so labels stay aligned),
+ * label in the middle (16px regular), 18px icon far RIGHT, a
+ * 0.5px hairline divider below (omit on the last row) and a
+ * subtle pressed highlight. Extra props (ref, onLayout,
+ * instant-press handlers) forward to the underlying Pressable.
+ * Colours are literal dark-glass values so rows stay readable on
+ * the unified frosted panel in both themes.
+ */
+export const MenuRow = React.forwardRef(function MenuRow(
+  {
+    label,
+    icon,
+    iconColor,
+    selected = null,
+    showCheckSlot = false,
+    danger = false,
+    divider = true,
+    accessibilityLabel,
+    onPress,
+    ...rest
+  },
+  ref,
+) {
+  const { onPress: restOnPress, ...restProps } = rest;
+  return (
+    <>
+      <Pressable
+        ref={ref}
+        {...restProps}
+        onPress={onPress || restOnPress}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel || label}
+        accessibilityState={selected != null ? { selected } : undefined}
+        style={({ pressed }) => [
+          menuRowStyles.row,
+          pressed && menuRowStyles.rowPressed,
+        ]}
+      >
+        {showCheckSlot ? (
+          <View style={menuRowStyles.checkSlot}>
+            {selected ? (
+              <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+            ) : null}
+          </View>
+        ) : null}
+        <Text
+          style={[menuRowStyles.label, danger && menuRowStyles.labelDanger]}
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
+        {icon ? (
+          <Ionicons
+            name={icon}
+            size={18}
+            color={danger ? '#FF453A' : iconColor || '#FFFFFF'}
+          />
+        ) : null}
+      </Pressable>
+      {divider ? <View style={menuRowStyles.divider} /> : null}
+    </>
+  );
+});
+
+const menuRowStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    paddingHorizontal: 14,
+  },
+  rowPressed: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  checkSlot: {
+    width: 24,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  label: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '400',
+    color: '#FFFFFF',
+  },
+  labelDanger: {
+    color: '#FF453A',
+  },
+  divider: {
+    height: 0.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+});

@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MENU_POPOVER, palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import AnchoredPopover from './AnchoredPopover';
+import AnchoredPopover, { MenuRow } from './AnchoredPopover';
 import AccentGlossFill, { GlossSheenFill } from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
@@ -202,48 +202,22 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
         contentStyle={styles.popContent}
         solid
       >
-        {options.map((option) => {
+        {options.map((option, index) => {
           const selected = option.key === value;
           return (
-            <Pressable
+            <MenuRow
               key={option.key}
+              label={option.label}
+              icon={option.icon}
+              selected={selected}
+              showCheckSlot
+              divider={index !== options.length - 1}
+              accessibilityLabel={`${label}: ${option.label}`}
               onPress={() => {
                 onSelect(option.key);
                 setOpen(false);
               }}
-              accessibilityRole="button"
-              accessibilityLabel={`${label}: ${option.label}`}
-              accessibilityState={{ selected }}
-              style={({ pressed }) => [
-                styles.optionRow,
-                styles.popOptionRow,
-                pressed && styles.popOptionRowPressed,
-              ]}
-            >
-              <Ionicons
-                name={option.icon}
-                size={MENU_POPOVER.iconSize}
-                color={palette.text}
-              />
-              <Text
-                style={[
-                  styles.optionText,
-                  styles.optionTextSelected,
-                  styles.popOptionText,
-                ]}
-              >
-                {option.label}
-              </Text>
-              <View style={styles.checkSlot}>
-                {selected ? (
-                  <Ionicons
-                    name="checkmark"
-                    size={MENU_POPOVER.iconSize}
-                    color={palette.accentText}
-                  />
-                ) : null}
-              </View>
-            </Pressable>
+            />
           );
         })}
       </AnchoredPopover>
@@ -1225,29 +1199,10 @@ function createStyles(palette) {
   optionRowPressed: {
     opacity: 0.75,
   },
-  // Same treatment as the main hamburger dropdown (App.js menu popover):
-  // tight content padding, 36px rows with 8px radius, 15px medium text.
+  // sw198: rows are the shared MenuRow (AnchoredPopover).
   popContent: {
-    paddingVertical: spacing.xs,
+    paddingVertical: 6,
     paddingHorizontal: 0,
-  },
-  popOptionRow: {
-    minHeight: MENU_POPOVER.rowMinHeight,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: MENU_POPOVER.rowBorderRadius,
-  },
-  popOptionRowPressed: {
-    backgroundColor: palette.glassStrong,
-  },
-  popOptionText: {
-    fontSize: MENU_POPOVER.textSize,
-    fontWeight: MENU_POPOVER.textWeight,
-  },
-  checkSlot: {
-    width: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   optionText: {
     flex: 1,

@@ -81,7 +81,7 @@ import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
 import ConfirmDialog from './src/components/ConfirmDialog';
-import AnchoredPopover from './src/components/AnchoredPopover';
+import AnchoredPopover, { MenuRow } from './src/components/AnchoredPopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
 import StorageWars from './src/components/StorageWars';
 import MinigamesSheet from './src/components/MinigamesSheet';
@@ -3343,6 +3343,8 @@ function AppShell() {
                     {
                       width: searchMaxWidth,
                       maxHeight: searchDropdownMaxHeight,
+                      backdropFilter: 'blur(24px)',
+                      WebkitBackdropFilter: 'blur(24px)',
                       opacity: searchDropAnim,
                       transform: [
                         {
@@ -3837,7 +3839,7 @@ function AppShell() {
         solid
         arrowOffset={16}
       >
-        <Pressable
+        <MenuRow
           ref={settingsRowRef}
           {...settingsRowPress}
           onLayout={() => {
@@ -3847,29 +3849,15 @@ function AppShell() {
               }
             });
           }}
-          accessibilityRole="button"
-          accessibilityLabel="Settings"
-          style={({ pressed }) => [
-            styles.menuRow,
-            pressed && styles.menuRowPressed,
-          ]}
-        >
-          <Ionicons name="settings-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
-          <Text style={styles.menuRowText}>Settings</Text>
-        </Pressable>
-        <Pressable
+          label="Settings"
+          icon="settings-outline"
+        />
+        <MenuRow
           {...restoreRowPress}
-          accessibilityRole="button"
-          accessibilityLabel="Restore Data"
-          style={({ pressed }) => [
-            styles.menuRow,
-            pressed && styles.menuRowPressed,
-          ]}
-        >
-          <Ionicons name="images-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
-          <Text style={styles.menuRowText}>Restore Data</Text>
-        </Pressable>
-        <Pressable
+          label="Restore Data"
+          icon="images-outline"
+        />
+        <MenuRow
           ref={minigamesRowRef}
           {...minigamesRowPress}
           onLayout={() => {
@@ -3879,16 +3867,10 @@ function AppShell() {
               }
             });
           }}
-          accessibilityRole="button"
-          accessibilityLabel="Minigames"
-          style={({ pressed }) => [
-            styles.menuRow,
-            pressed && styles.menuRowPressed,
-          ]}
-        >
-          <Ionicons name="game-controller-outline" size={MENU_POPOVER.iconSize} color={palette.text} />
-          <Text style={styles.menuRowText}>Minigames</Text>
-        </Pressable>
+          label="Minigames"
+          icon="game-controller-outline"
+          divider={false}
+        />
       </AnchoredPopover>
 
       <CrossPageDragGhost />
@@ -4308,29 +4290,10 @@ function createStyles(palette) {
   bareIconButtonPressed: {
     opacity: 0.65,
   },
+  // sw198: rows are the shared MenuRow (AnchoredPopover).
   menuPopContent: {
-    paddingVertical: spacing.xs,
+    paddingVertical: 6,
     paddingHorizontal: 0,
-  },
-  menuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: MENU_POPOVER.rowMinHeight,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: MENU_POPOVER.rowBorderRadius,
-  },
-  menuRowPressed: {
-    backgroundColor: palette.glassStrong,
-  },
-  menuRowDisabled: {
-    opacity: 0.42,
-  },
-  menuRowText: {
-    fontSize: MENU_POPOVER.textSize,
-    fontWeight: MENU_POPOVER.textWeight,
-    color: palette.text,
   },
   searchOverlay: {
     position: 'absolute',
@@ -4369,17 +4332,22 @@ function createStyles(palette) {
     userSelect: 'auto',
     outlineStyle: 'none',
   },
+  // sw198: same frosted dark glass as every AnchoredPopover menu.
   searchDropdown: {
     position: 'absolute',
     top: 54,
     right: 100,
-    backgroundColor: palette.surface2,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.separator,
+    backgroundColor: 'rgba(34, 34, 38, 0.88)',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
     zIndex: 80,
-    ...shadow.card,
+    shadowColor: '#000000',
+    shadowOpacity: 0.45,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
   },
   searchResultRow: {
     paddingHorizontal: spacing.md,
