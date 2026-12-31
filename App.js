@@ -1877,16 +1877,26 @@ function AppShell() {
 
   // While the calendar is expanded the header arrows step months;
   // collapsed they step weeks (goWeek).
-  // Month paging (sw164, supersedes the sw128 same-week rule):
-  // always land on the SAME day-of-month in the target month
-  // (clamped to its last day, e.g. Dec 31 -> Nov 30). The old
-  // boundary-week behaviour turned Dec 1-6 into Nov 30 (and
-  // Dec 28-31 into Jan 1), so scrolling Dec -> Nov showed the
-  // wrong date. The week strip follows the landed day's week.
+  // Month paging (sw164/sw165, supersedes the sw128 same-week
+  // rule): land on the SAME day-of-month in the target month
+  // (clamped to its last day). The old boundary-week behaviour
+  // turned Dec 1-6 into Nov 30 (and Dec 28-31 into Jan 1), so
+  // scrolling Dec -> Nov showed the wrong date. sw165: when
+  // paging BACK and the landed day sits in a week that spills
+  // into the following month (e.g. Dec 30/31 clamped to Mon
+  // Nov 30, week Nov 30-Dec 6), step back one week to the same
+  // weekday in the last fully-in-month week (Nov 23-29 for
+  // November 2026), so the strip shows 23-29 as expected.
   const goCalendarMonth = useCallback(
     (delta) => {
       const cur = fromISODate(selectedISO);
-      const next = addMonths(cur, delta);
+      let next = addMonths(cur, delta);
+      if (delta < 0) {
+        const weekSun = addDays(startOfWeek(next), 6);
+        if (weekSun.getMonth() !== next.getMonth()) {
+          next = addDays(next, -7);
+        }
+      }
       setSelectedISO(toISODate(next));
       setWeekStart(startOfWeek(next));
     },
