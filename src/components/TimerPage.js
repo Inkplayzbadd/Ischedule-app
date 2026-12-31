@@ -17,13 +17,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
-import { palette, paletteLight, shadow, useTheme } from '../theme';
+import { MENU_POPOVER, palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
 import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
 import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
 import { previewAlarmSound, unlockAlarmAudio } from '../utils/alarmSounds';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
+import AnchoredPopover from './AnchoredPopover';
 
 /**
  * The Timer page (third top-level pill, beside Schedule/Tasks),
@@ -1070,56 +1071,13 @@ export default function TimerPage({ events = [] } = {}) {
   }, []);
   const timersLoadedRef = useRef(false);
 
-  // Bottom pill slide + squash (same motion as the top toggle).
-  const [barWidth, setBarWidth] = useState(0);
-  const progress = useRef(new Animated.Value(DEFAULT_TAB_INDEX)).current;
-  const squash = useRef(new Animated.Value(0)).current;
-  const progressValueRef = useRef(DEFAULT_TAB_INDEX);
-  const dragStartProgressRef = useRef(0);
-  const tapStartXRef = useRef(null);
-  const barLeftRef = useRef(0);
-  const tabBarRef = useRef(null);
-  const tapMaxDxRef = useRef(0);
-  const squashHeldRef = useRef(false);
-  const segmentWidth = Math.max(0, (barWidth - 8) / SUBTABS.length);
-  const pillTranslateX = progress.interpolate({
-    inputRange: SUBTABS.map((_, i) => i),
-    outputRange: SUBTABS.map((_, i) => i * segmentWidth),
-  });
-  const pillScaleX = squash.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.94, 1, 1.12] });
-  const pillScaleY = squash.interpolate({ inputRange: [-1, 0, 1], outputRange: [1.06, 1, 0.87] });
-
-  const pulseSquash = () => {
-    squash.stopAnimation();
-    squashHeldRef.current = false;
-    Animated.sequence([
-      Animated.timing(squash, { toValue: 1, duration: 110, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      Animated.timing(squash, { toValue: -0.5, duration: 130, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-      Animated.timing(squash, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-    ]).start();
-  };
-
   useEffect(() => () => setPageDragLocked(false), []);
 
-  useEffect(() => {
-    const listenerId = progress.addListener(({ value: nextValue }) => {
-      progressValueRef.current = nextValue;
-    });
-    return () => progress.removeListener(listenerId);
-  }, [progress]);
-
-  // Same motion as the top Schedule/Tasks/Timer toggle: eased
-  // slide plus squash-and-stretch pulse whenever the tab changes.
-  useEffect(() => {
-    Animated.timing(progress, {
-      toValue: tabIndex,
-      duration: 300,
-      easing: Easing.inOut(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-    pulseSquash();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progress, squash, tabIndex]);
+  // sw184: section switching lives in the top-left title dropdown
+  // (see render) — the floating bottom pill bar is gone.
+  const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
+  const [sectionMenuAnchor, setSectionMenuAnchor] = useState(null);
+  const sectionTitleRef = useRef(null);
 
   const tab = SUBTABS[tabIndex];
 
@@ -1302,6 +1260,7 @@ export default function TimerPage({ events = [] } = {}) {
     return () => clearInterval(id);
   }, [swRunning]);
 
+  // sw184: tab switches come from the section-title dropdown.
   const selectTab = (index) => {
     setTabIndex(index);
     setEditing(false);
@@ -1309,134 +1268,28 @@ export default function TimerPage({ events = [] } = {}) {
     // also drops the page-drag lock + syncs the wheel refs, so a
     // tab switch mid-wheel-settle can never strand the lock.
     handleWheelInteraction(false);
-    // Sync the pill refs NOW: the settle timing below is native-
-    // driven, so the listener-backed ref lags until it completes
-    // and a fast follow-up drag would start from the old tab.
-    progressValueRef.current = index;
-    dragStartProgressRef.current = index;
-    // Keep the pill highlight glued to the tab: taps (and any
-    // switch that bypasses a drag) must move the pill too, or
-    // the next drag starts from a stale position and snaps back.
-    progress.stopAnimation();
-    Animated.timing(progress, {
-      toValue: index,
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
   };
 
-  const settleBottomPill = () => {
-    const targetIndex = Math.max(
-      0,
-      Math.min(SUBTABS.length - 1, Math.round(progressValueRef.current)),
-    );
-    pulseSquash();
-    selectTab(targetIndex);
-  };
-
-  // A tap that drifted just past the drag threshold loses its
-  // press when this PanResponder claims the touch, so fall back
-  // to selecting whichever segment the touch started on. Also
-  // releases the page-drag lock taken on pill touch-start.
-  const handleBottomPillRelease = () => {
-    setPageDragLocked(false);
-    const tappedX = tapStartXRef.current;
-    if (
-      tapMaxDxRef.current < Math.max(10, segmentWidth * 0.45) &&
-      tappedX != null &&
-      segmentWidth > 0
-    ) {
-      const targetIndex = Math.max(
-        0,
-        Math.min(
-          SUBTABS.length - 1,
-          Math.floor((tappedX - 4) / segmentWidth),
-        ),
-      );
-      selectTab(targetIndex);
-      pulseSquash();
+  // Measure the title at tap time (the page sits in its carousel
+  // slot until active, so a mount-time measure would be pages
+  // off-screen) and anchor the dropdown to it.
+  const toggleSectionMenu = () => {
+    if (sectionMenuOpen) {
+      setSectionMenuOpen(false);
       return;
     }
-    settleBottomPill();
+    const node = sectionTitleRef.current;
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0 && height > 0) {
+          setSectionMenuAnchor({ x, y, width, height });
+        }
+        setSectionMenuOpen(true);
+      });
+    } else {
+      setSectionMenuOpen(true);
+    }
   };
-
-  // Hold-and-drag the bottom pill exactly like the top toggle:
-  // the segment follows the finger (squashed while held) and
-  // snaps to the nearest tab on release.
-  const bottomPillPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponderCapture: () => {
-          // Claim the touch the moment it lands on the pill bar so
-          // the page carousel can never steal it, however hard the
-          // swipe: pill drags only ever settle on its own segments.
-          // Taps then arrive via the release fallback below, which
-          // uses the window-relative start X recorded at touch
-          // start (pageX - barLeft) to pick the tapped segment.
-          setPageDragLocked(true);
-          return true;
-        },
-        onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
-          Math.abs(gestureState.dx) > 6 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onMoveShouldSetPanResponder: (_event, gestureState) =>
-          Math.abs(gestureState.dx) > 6 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: (event) => {
-          const ne = event?.nativeEvent;
-          // Window-relative pageX minus the bar's window-left is
-          // bar-relative; locationX is relative to the tapped
-          // child segment and must not be used here.
-          // Only overwrite with a window-relative pageX: the
-          // touch-start capture already recorded the start X,
-          // and the grant event's locationX is child-relative
-          // (would make every tap select segment 0).
-          if (ne && ne.pageX != null) {
-            tapStartXRef.current = ne.pageX - barLeftRef.current;
-          }
-          tapMaxDxRef.current = 0;
-          setPageDragLocked(true);
-          progress.stopAnimation();
-          dragStartProgressRef.current = progressValueRef.current;
-          squash.stopAnimation();
-          squashHeldRef.current = true;
-          Animated.timing(squash, {
-            toValue: 1,
-            duration: 110,
-            easing: Easing.out(Easing.cubic),
-            useNativeDriver: true,
-          }).start();
-        },
-        onPanResponderMove: (_event, gestureState) => {
-          tapMaxDxRef.current = Math.max(
-            tapMaxDxRef.current,
-            Math.abs(gestureState.dx),
-          );
-          if (segmentWidth <= 0) return;
-          const next = Math.max(
-            0,
-            Math.min(
-              SUBTABS.length - 1,
-              dragStartProgressRef.current + gestureState.dx / segmentWidth,
-            ),
-          );
-          progress.setValue(next);
-          progressValueRef.current = next;
-          if (squashHeldRef.current) {
-            squash.stopAnimation();
-            squashHeldRef.current = false;
-          }
-          const travel = Math.min(1, Math.abs(gestureState.dx) / segmentWidth);
-          squash.setValue(0.7 + travel * 0.3);
-        },
-        onPanResponderRelease: handleBottomPillRelease,
-        onPanResponderTerminate: handleBottomPillRelease,
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [progress, segmentWidth],
-  );
 
   const toggleStopwatch = () => {
     if (swRunning) {
@@ -2404,20 +2257,92 @@ export default function TimerPage({ events = [] } = {}) {
 
   return (
     <View style={styles.root}>
-      {showEdit ? (
+      <View style={styles.headerRow}>
         <Pressable
-          onPress={() => setEditing((v) => !v)}
+          ref={sectionTitleRef}
+          onPress={toggleSectionMenu}
           accessibilityRole="button"
-          accessibilityLabel={editing ? 'Done editing' : 'Edit'}
-          style={styles.editButton}
+          accessibilityLabel={`${tab.label} section. Switch section`}
+          accessibilityState={{ expanded: sectionMenuOpen }}
+          style={({ pressed }) => [
+            styles.sectionTitle,
+            pressed && styles.sectionTitlePressed,
+          ]}
         >
-          <Text style={styles.editButtonText}>{editing ? 'Done' : 'Edit'}</Text>
+          <Text style={styles.sectionTitleText}>{tab.label}</Text>
+          <Ionicons
+            name={sectionMenuOpen ? 'chevron-up' : 'chevron-down'}
+            size={20}
+            color={palette.textDim}
+          />
         </Pressable>
-      ) : null}
+        {showEdit ? (
+          <Pressable
+            onPress={() => setEditing((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel={editing ? 'Done editing' : 'Edit'}
+            style={styles.editButton}
+          >
+            <Text style={styles.editButtonText}>{editing ? 'Done' : 'Edit'}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <AnchoredPopover
+        open={sectionMenuOpen}
+        anchorRect={sectionMenuAnchor}
+        onClose={() => setSectionMenuOpen(false)}
+        width={MENU_POPOVER.width}
+        borderRadius={MENU_POPOVER.borderRadius}
+        contentStyle={styles.sectionMenuContent}
+        solid
+      >
+        {SUBTABS.map((option, index) => {
+          const selected = index === tabIndex;
+          return (
+            <Pressable
+              key={option.id}
+              onPress={() => {
+                selectTab(index);
+                setSectionMenuOpen(false);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`${option.label} section`}
+              accessibilityState={{ selected }}
+              style={({ pressed }) => [
+                styles.sectionMenuRow,
+                pressed && styles.sectionMenuRowPressed,
+              ]}
+            >
+              <Ionicons
+                name={option.icon}
+                size={MENU_POPOVER.iconSize}
+                color={palette.text}
+              />
+              <Text
+                style={[
+                  styles.sectionMenuText,
+                  selected && styles.sectionMenuTextSelected,
+                ]}
+              >
+                {option.label}
+              </Text>
+              <View style={styles.sectionMenuCheck}>
+                {selected ? (
+                  <Ionicons
+                    name="checkmark"
+                    size={MENU_POPOVER.iconSize}
+                    color={palette.accentText}
+                  />
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </AnchoredPopover>
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
         bounces={false}
         scrollEnabled={!wheelActive}
@@ -2431,72 +2356,12 @@ export default function TimerPage({ events = [] } = {}) {
         onPress={openAddAlarm}
         accessibilityRole="button"
         accessibilityLabel="Add"
-        style={[styles.addTimerButton, { bottom: insets.bottom + 88 }]}
+        style={[styles.addTimerButton, { bottom: insets.bottom + 24 }]}
       >
         <AccentGlossFill />
         <Ionicons name="add" size={32} color={palette.onAccent} />
       </Pressable>
 
-      <View
-        ref={tabBarRef}
-        {...bottomPillPanResponder.panHandlers}
-        style={[styles.tabBar, { bottom: insets.bottom + 10 }]}
-        onLayout={(event) => {
-          setBarWidth(event.nativeEvent.layout.width);
-          // Bar's left edge WITHIN the Timer page (constant):
-          // when the pill is touchable the page sits at the
-          // window's left, so pageX - layout.x is bar-relative.
-          // (measureInWindow at mount measured the off-screen
-          // slot position ~2 pages right - wrong by a mile.)
-          barLeftRef.current = event.nativeEvent.layout.x;
-        }}
-        onTouchStartCapture={(event) => {
-          // Contain the gesture to the pill bar from the first
-          // touch: while locked the outer pager declines, so a
-          // swipe here can only ever switch sub-tabs, never page
-          // away to Tasks. Also record the exact bar-relative
-          // start X for the release tap-fallback.
-          setPageDragLocked(true);
-          const t =
-            (event.nativeEvent && event.nativeEvent.touches && event.nativeEvent.touches[0]) ||
-            event.nativeEvent;
-          if (t && t.pageX != null) {
-            tapStartXRef.current = t.pageX - barLeftRef.current;
-          }
-        }}
-        onTouchEnd={() => setPageDragLocked(false)}
-        onTouchCancel={() => setPageDragLocked(false)}
-      >
-        {segmentWidth > 0 ? (
-          <Animated.View
-            style={[
-              styles.tabBarPill,
-              {
-                width: segmentWidth,
-                transform: [{ translateX: pillTranslateX }, { scaleX: pillScaleX }, { scaleY: pillScaleY }],
-              },
-            ]}
-          />
-        ) : null}
-        {SUBTABS.map((option, index) => {
-          const selected = index === tabIndex;
-          return (
-            <Pressable
-              key={option.id}
-              onPress={() => selectTab(index)}
-              accessibilityRole="tab"
-              accessibilityLabel={`${option.label} tab`}
-              accessibilityState={{ selected }}
-              style={styles.tabOption}
-            >
-              <Ionicons name={option.icon} size={30} color={selected ? palette.accentText : palette.textDim} />
-              <Text style={[styles.tabLabel, selected ? styles.tabLabelSelected : null]} numberOfLines={1}>
-                {option.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
       {renderAlarmEditorSheet()}
     </View>
   );
@@ -2514,10 +2379,6 @@ function createStyles(palette) {
     backgroundColor: palette.surface2,
     alignItems: 'center',
     justifyContent: 'center',
-    // sw179: docked to the right edge (no toolbar container).
-    alignSelf: 'flex-end',
-    marginTop: 2,
-    marginBottom: 6,
     marginRight: 4,
   },
   editButtonText: {
@@ -2525,11 +2386,66 @@ function createStyles(palette) {
     fontWeight: '600',
     color: palette.text,
   },
+  // sw184: section title (left) + Edit pill (right) share this row;
+  // the title opens the AnchoredPopover section menu.
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+    marginBottom: 6,
+  },
+  sectionTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+  },
+  sectionTitlePressed: {
+    opacity: 0.7,
+  },
+  sectionTitleText: {
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+    color: palette.text,
+  },
+  sectionMenuContent: {
+    paddingVertical: 4,
+    paddingHorizontal: 0,
+  },
+  sectionMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: MENU_POPOVER.rowMinHeight,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: MENU_POPOVER.rowBorderRadius,
+  },
+  sectionMenuRowPressed: {
+    backgroundColor: palette.glassStrong,
+  },
+  sectionMenuText: {
+    flex: 1,
+    fontSize: MENU_POPOVER.textSize,
+    fontWeight: MENU_POPOVER.textWeight,
+    color: palette.textDim,
+  },
+  sectionMenuTextSelected: {
+    color: palette.text,
+  },
+  sectionMenuCheck: {
+    width: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    // Clearance for the floating bottom pill.
+    // Base clearance; the ScrollView adds insets.bottom inline
+    // (sw184: clearance for the bottom-right + button).
     paddingBottom: 118,
   },
   row: {
@@ -2703,7 +2619,9 @@ function createStyles(palette) {
   addTimerButton: {
     position: 'absolute',
     right: 16,
-    bottom: 88,
+    // sw184: standard bottom-right corner (inline style adds
+    // insets.bottom + 24).
+    bottom: 24,
     width: 68,
     height: 68,
     borderRadius: 34,
@@ -2711,44 +2629,6 @@ function createStyles(palette) {
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.fab,
-  },
-  tabBar: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    bottom: 10,
-    height: 66,
-    borderRadius: 33,
-    backgroundColor: palette.glassStrong,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.separator,
-    flexDirection: 'row',
-    padding: 4,
-    overflow: 'hidden',
-  },
-  tabBarPill: {
-    position: 'absolute',
-    top: 4,
-    bottom: 4,
-    left: 4,
-    borderRadius: 29,
-    backgroundColor: palette === paletteLight ? '#FFFFFF' : '#000000',
-  },
-  tabOption: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1,
-  },
-  tabLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: palette.textDim,
-    marginTop: 2,
-  },
-  tabLabelSelected: {
-    color: palette.accentText,
   },
   // Timers drum wheel + controls (iOS Clock Timers tab).
   wheelWrap: {
