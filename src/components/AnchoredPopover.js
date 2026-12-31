@@ -4,6 +4,7 @@ import {
   Easing,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -50,7 +51,11 @@ export default function AnchoredPopover({
 }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  // sw175: measured panel height so the panel can flip/clamp to
+  // stay on screen vertically (it only clamped horizontally
+  // before, so a low anchor pushed it behind the bottom edge).
+  const [panelHeight, setPanelHeight] = useState(0);
   const anim = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(false);
   const mountedRef = useRef(false);
@@ -136,6 +141,24 @@ export default function AnchoredPopover({
   );
   const arrowX = centerX - left;
   const arrowPct = (arrowX / popWidth) * 100;
+  // sw175: keep the whole panel on screen vertically. Prefer
+  // below the anchor; if that overflows, flip above it (arrow
+  // moves to the bottom edge); if neither fits, clamp to the
+  // screen and cap the height (content scrolls).
+  const belowTop = anchorRect.y + anchorRect.height + 8;
+  const aboveTop = anchorRect.y - panelHeight - 8;
+  const fitsBelow =
+    panelHeight <= 0 || belowTop + panelHeight <= windowHeight - 8;
+  const flipped = !fitsBelow && panelHeight > 0 && aboveTop >= 8;
+  let top = flipped ? aboveTop : belowTop;
+  if (!flipped && panelHeight > 0) {
+    top = Math.min(top, Math.max(8, windowHeight - panelHeight - 8));
+  }
+  const needsCap =
+    panelHeight > 0 && !flipped && belowTop + panelHeight > windowHeight - 8;
+  const maxPanelHeight = needsCap
+    ? Math.max(0, windowHeight - top - 8)
+    : undefined;
   const scale = anim.interpolate({
     inputRange: [0, 1],
     outputRange: [0.92, 1],
@@ -152,16 +175,21 @@ export default function AnchoredPopover({
           accessibilityLabel="Close popover"
         />
         <Animated.View
+          onLayout={(event) => {
+            const h = event.nativeEvent.layout.height;
+            if (Math.abs(h - panelHeight) > 0.5) setPanelHeight(h);
+          }}
           style={[
             styles.popover,
             {
               left,
-              top: anchorRect.y + anchorRect.height + 8,
+              top,
               width: popWidth,
+              maxHeight: maxPanelHeight,
               borderRadius,
               opacity: anim,
               transform: [{ scale }],
-              transformOrigin: `${arrowPct}% 0%`,
+              transformOrigin: flipped ? `${arrowPct}% 100%` : `${arrowPct}% 0%`,
             },
           ]}
           pointerEvents="box-none"
@@ -186,10 +214,17 @@ export default function AnchoredPopover({
                 left: arrowX - 4,
                 backgroundColor: solid ? palette.surface2 : palette.materialStrong,
               },
+              flipped ? { bottom: -4 } : { top: -4 },
             ]}
             pointerEvents="none"
           />
-          <View style={[styles.content, contentStyle]}>{children}</View>
+          <ScrollView
+            style={maxPanelHeight ? { maxHeight: maxPanelHeight } : undefined}
+            contentContainerStyle={[styles.content, contentStyle]}
+            showsVerticalScrollIndicator={false}
+          >
+            {children}
+          </ScrollView>
         </Animated.View>
       </View>
     </Modal>
@@ -244,7 +279,6 @@ function createStyles(palette) {
   },
   arrow: {
     position: 'absolute',
-    top: -4,
     width: 8,
     height: 8,
     backgroundColor: palette.materialStrong,

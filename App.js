@@ -322,11 +322,17 @@ function AppShell() {
       try { responseSub?.remove(); } catch (e) {}
     };
   }, [scheduleSnooze]);
-  const { width } = useWindowDimensions();
+  const { width, height: windowHeight } = useWindowDimensions();
   const pageInnerWidth = Math.max(0, Math.min(width, 640) - spacing.lg * 2);
   const pageWidthRef = useRef(pageInnerWidth);
   pageWidthRef.current = pageInnerWidth;
   const searchMaxWidth = Math.max(120, pageInnerWidth - 156);
+  // sw175: cap the results panel to the space actually left on
+  // screen below the header, so it can never run off the bottom.
+  const searchDropdownMaxHeight = Math.max(
+    96,
+    windowHeight - (insets.top + spacing.md + 54) - spacing.sm,
+  );
 
   const [activeView, setActiveView] = useState('schedule');
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
@@ -3153,6 +3159,7 @@ function AppShell() {
                     styles.searchDropdown,
                     {
                       width: searchMaxWidth,
+                      maxHeight: searchDropdownMaxHeight,
                       opacity: searchDropAnim,
                       transform: [
                         {
@@ -3172,7 +3179,8 @@ function AppShell() {
                       </Text>
                     </View>
                   ) : (
-                    searchResults.map((result, index) => (
+                    <ScrollView showsVerticalScrollIndicator={false}>
+                      {searchResults.map((result, index) => (
                       <Pressable
                         key={result.key}
                         onPress={() => handleSearchResultPress(result)}
@@ -3214,7 +3222,8 @@ function AppShell() {
                           <View style={styles.searchResultSeparator} />
                         ) : null}
                       </Pressable>
-                    ))
+                      ))}
+                    </ScrollView>
                   )}
                 </Animated.View>
               ) : null}
