@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Animated,
+  DeviceEventEmitter,
   Easing,
   Linking,
   PanResponder,
@@ -85,7 +86,7 @@ import StorageWars from './src/components/StorageWars';
 import MinigamesSheet from './src/components/MinigamesSheet';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
-import TimerPage from './src/components/TimerPage';
+import TimerPage, { ALARMS_STORAGE_KEY, SCHEDULE_ALARM_ADDED_EVENT } from './src/components/TimerPage';
 import IconButton from './src/components/IconButton';
 import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
@@ -169,6 +170,140 @@ function buildTodoShareText(todos) {
   return buildRestoreFormatText(
     order.map((category) => ({ category, titles: titlesByCategory.get(category) })),
   );
+}
+
+// sw181: when an event saves with its Schedule alarm on, also
+// create an enabled Timer alarm for the wheel time and schedule
+// a local notification for the event's exact date at that time.
+// The alarm is appended to TimerPage's storage and emitted so
+// TimerPage merges it into its live Alarms list at once. The
+// event itself saves as usual (the alarm fields are not part of
+// the stored event). Best-effort: never fails the event save.
+async function addScheduleAlarmForEvent(payload) {
+  try {
+    const title = String(payload?.title || '').trim();
+    const notes = String(payload?.notes || '').trim();
+    const dateISO = String(payload?.date || '');
+    const minValue = Number(payload?.scheduleAlarmMin);
+    if (!title || !dateISO || !Number.isFinite(minValue)) return null;
+    const clampedMin = Math.max(0, Math.min(24 * 60 - 1, Math.round(minValue)));
+    const hour24 = Math.floor(clampedMin / 60);
+    const minute = clampedMin % 60;
+    const hour = ((hour24 + 11) % 12) + 1;
+    const period = hour24 < 12 ? 'AM' : 'PM';
+    const label = notes || title;
+    const fireDate = fromISODate(dateISO);
+    fireDate.setHours(hour24, minute, 0, 0);
+    const dateNoYear = fireDate.toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+    });
+    const body = notes || `${dateNoYear} ${title}`;
+
+    let existing = null;
+    try {
+      const raw = await AsyncStorage.getItem(ALARMS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) existing = parsed;
+    } catch (e) {
+      // Fall through to the fresh-install seed below.
+    }
+    if (!existing) {
+      existing = [
+        {
+          id: 1,
+          hour: 6,
+          minute: 0,
+          period: 'AM',
+          label: 'Alarm',
+          on: false,
+          notifId: null,
+          notifIds: [],
+          alarmKitId: null,
+          repeatDays: [false, false, false, false, false, false, false],
+          soundIdx: 0,
+          snoozeOn: true,
+          snoozeMinutes: 5,
+        },
+      ];
+    }
+    let alarmId = Date.now();
+    while (existing.some((a) => String(a?.id) === String(alarmId))) {
+      alarmId += 1;
+    }
+
+    let notifIds = [];
+    let notifId = null;
+    try {
+      const plugin =
+        typeof window !== 'undefined'
+          ? window.Capacitor?.Plugins?.LocalNotifications
+          : null;
+      if (plugin && typeof plugin.schedule === 'function') {
+        try {
+          if (typeof plugin.requestPermissions === 'function') {
+            await plugin.requestPermissions();
+          }
+        } catch (e) {
+          // Schedule attempt below still applies.
+        }
+        const notificationId = Math.floor(Math.random() * 2000000000) + 1;
+        await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
+          notifications: [
+            {
+              id: notificationId,
+              title,
+              body,
+              extra: {
+                kind: 'alarm',
+                alarmId,
+                hour,
+                minute,
+                period,
+                label,
+                snoozeMinutes: 5,
+                snoozeOn: true,
+                eventDate: dateISO,
+                eventTitle: title,
+              },
+              schedule: { at: fireDate },
+            },
+          ],
+        });
+        notifIds = [notificationId];
+        notifId = notificationId;
+      }
+    } catch (e) {
+      notifIds = [];
+      notifId = null;
+    }
+
+    const alarm = {
+      id: alarmId,
+      hour,
+      minute,
+      period,
+      label,
+      on: true,
+      notifId,
+      notifIds,
+      alarmKitId: notifId ? `alarm-${alarmId}` : null,
+      repeatDays: [false, false, false, false, false, false, false],
+      soundIdx: 0,
+      snoozeOn: true,
+      snoozeMinutes: 5,
+      eventDate: dateISO,
+      eventTitle: title,
+    };
+    await AsyncStorage.setItem(
+      ALARMS_STORAGE_KEY,
+      JSON.stringify([...existing, alarm]),
+    );
+    DeviceEventEmitter.emit(SCHEDULE_ALARM_ADDED_EVENT, alarm);
+    return alarm;
+  } catch (e) {
+    return null;
+  }
 }
 
 function AppShell() {
@@ -2115,6 +2250,16 @@ function AppShell() {
         } else {
           await addEvent(payload);
           showToast('Event added');
+        }
+        // sw181: Schedule alarm on -> also add the Timer alarm
+        // + exact-date notification (multi-date saves call this
+        // once per saved date, matching the events created).
+        if (payload.scheduleAlarmOn) {
+          try {
+            await addScheduleAlarmForEvent(payload);
+          } catch (e) {
+            // Event already saved; alarm creation is best-effort.
+          }
         }
         if (payload.date) {
           setSelectedISO(payload.date);

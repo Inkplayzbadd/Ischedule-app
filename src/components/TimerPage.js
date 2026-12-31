@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  DeviceEventEmitter,
   Easing,
   Modal,
   PanResponder,
@@ -52,7 +53,11 @@ const SUBTABS = [
 ];
 const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
 
-const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
+export const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
+// sw181: App emits this (with the new alarm) after a
+// Schedule-alarm event save writes it to storage, so TimerPage
+// merges it into its live Alarms list immediately.
+export const SCHEDULE_ALARM_ADDED_EVENT = 'ischedule:scheduleAlarmAdded';
 const ALARM_SOUNDS = ['None', 'Radar', 'Alerts', 'Timeless', 'iPhone Round N Round'];
 const SNOOZE_OPTIONS = [5, 10, 15, 20];
 const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -202,6 +207,17 @@ function alarmTriggerSpecs(alarm) {
       )
       .filter(Boolean);
   }
+  // sw181: schedule alarms fire once on their event date, not at
+  // the next daily occurrence. Past event dates never trigger.
+  if (alarm.eventDate) {
+    const [y, m, d] = String(alarm.eventDate).split('-').map(Number);
+    if (y && m && d) {
+      const exact = new Date(y, m - 1, d, hour24, alarm.minute || 0, 0, 0);
+      return exact.getTime() > Date.now()
+        ? [{ type: 'date', date: exact, channelId: 'alarms' }]
+        : [];
+    }
+  }
   const next = new Date();
   next.setHours(hour24, alarm.minute, 0, 0);
   if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
@@ -217,6 +233,16 @@ function secondsUntilAlarm(alarm) {
   const days = Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
     ? alarm.repeatDays
     : derivedRepeatFromLabel(alarm.label);
+  // sw181: schedule alarms count down to their exact event
+  // date/time (0 once passed, so nothing schedules in the past).
+  if (!days.some(Boolean) && alarm.eventDate) {
+    const [y, m, d] = String(alarm.eventDate).split('-').map(Number);
+    if (y && m && d) {
+      const exact = new Date(y, m - 1, d, hour24, alarm.minute || 0, 0, 0);
+      const diff = exact.getTime() - Date.now();
+      return diff > 0 ? Math.max(1, Math.round(diff / 1000)) : 0;
+    }
+  }
   const now = new Date();
   for (let add = 0; add < 8; add++) {
     const candidate = new Date(now);
@@ -275,6 +301,11 @@ async function scheduleAlarm(alarm) {
           ids: Array.isArray(res?.ids) ? res.ids : [],
           alarmKitId: res?.key || res || 'capacitor-failed',
         };
+      }
+      // sw181: a schedule alarm whose event date/time has
+      // passed must never arm a burst for "now".
+      if (alarm.eventDate && secondsUntilAlarm(alarm) <= 0) {
+        return { ids: [], alarmKitId: null };
       }
       const res = await startTimerBridge({
         seconds: secondsUntilAlarm(alarm),
@@ -997,6 +1028,10 @@ export default function TimerPage({ events = [] } = {}) {
   const [editing, setEditing] = useState(false);
   const [alarms, setAlarms] = useState(INITIAL_ALARMS);
   const [alarmsLoaded, setAlarmsLoaded] = useState(false);
+  // sw181: ids of schedule alarms added externally (App) while
+  // the initial storage load is still in flight, so the load
+  // merge below cannot overwrite them away.
+  const externalScheduleAlarmIdsRef = useRef(new Set());
   const [swipeDeleteId, setSwipeDeleteId] = useState(null);
   const alarmPressRef = useRef({ id: null, t: 0 });
   const revealSwipeDelete = useCallback((id) => setSwipeDeleteId(id), []);
@@ -1114,9 +1149,24 @@ export default function TimerPage({ events = [] } = {}) {
             const effectiveAlarms = isUntouchedLegacySeed(restored)
               ? INITIAL_ALARMS
               : restored;
-            setAlarms(effectiveAlarms);
+            setAlarms((prev) => {
+              const loadedIds = new Set(
+                effectiveAlarms.map((a) => String(a.id)),
+              );
+              const external = prev.filter(
+                (a) =>
+                  externalScheduleAlarmIdsRef.current.has(String(a.id)) &&
+                  !loadedIds.has(String(a.id)),
+              );
+              return external.length ? [...effectiveAlarms, ...external] : effectiveAlarms;
+            });
             for (const alarm of effectiveAlarms) {
               if (!alarm.on) continue;
+              // sw181: schedule alarms already have an exact-date
+              // notification pending (scheduled at save time in
+              // App) — cancelling/re-arming generically here
+              // would move them off their event date.
+              if (alarm.eventDate) continue;
               await cancelAlarm(alarm);
               const scheduled = await scheduleAlarm(alarm, { alertOnError: false });
               if ((scheduled.ids.length > 0 || scheduled.alarmKitId) && !cancelled) {
@@ -1151,6 +1201,29 @@ export default function TimerPage({ events = [] } = {}) {
     AsyncStorage.setItem(ALARMS_STORAGE_KEY, JSON.stringify(alarms)).catch(() => {});
   }, [alarms, alarmsLoaded]);
 
+  // sw181: a Schedule-alarm event save in App appends the alarm
+  // to storage and emits it here, so it appears under Alarms
+  // immediately (the persist effect above then re-saves state).
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(
+      SCHEDULE_ALARM_ADDED_EVENT,
+      (incoming) => {
+        if (!incoming || incoming.id == null) return;
+        externalScheduleAlarmIdsRef.current.add(String(incoming.id));
+        setAlarms((prev) => {
+          const exists = prev.some(
+            (a) => String(a.id) === String(incoming.id),
+          );
+          if (!exists) return [...prev, incoming];
+          return prev.map((a) =>
+            String(a.id) === String(incoming.id) ? { ...a, ...incoming } : a,
+          );
+        });
+      },
+    );
+    return () => sub.remove();
+  }, []);
+
   const toggleAlarm = async (alarm) => {
     if (alarm.on) {
       await cancelDirectNotification(directAlarmNotifIdRef);
@@ -1170,6 +1243,9 @@ export default function TimerPage({ events = [] } = {}) {
       const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
       if (!directPlugin) {
         try { alert('LocalNotifications plugin missing'); } catch (e) {}
+      } else if (alarm.eventDate && secondsUntilAlarm(alarm) <= 0) {
+        // sw181: passed schedule alarm — schedule nothing now;
+        // scheduleAlarm below also returns unarmed.
       } else {
         try {
           if (directAlarmNotifIdRef.current) {
