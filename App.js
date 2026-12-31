@@ -2079,10 +2079,6 @@ function AppShell() {
       );
       const confirmed = await confirmDelete({
         title: 'Delete category?',
-        message:
-          items.length > 0
-            ? `"${group.category}" and its ${items.length} assignment${items.length === 1 ? '' : 's'} will be removed from Tasks.`
-            : `"${group.category}" will be removed from Tasks.`,
         confirmLabel: 'Delete',
       });
       if (!confirmed) return;

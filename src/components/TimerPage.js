@@ -19,7 +19,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
 import { cancelAlarmKitAlarm, scheduleAlarmKitAlarm } from '../utils/alarmKit';
-import AccentGlossFill from './AccentGlossFill';
+import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
  * The Timer page (third top-level pill, beside Schedule/Tasks),
@@ -1475,6 +1475,7 @@ export default function TimerPage() {
                   accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`}
                   style={styles.swipeUnderlayHit}
                 >
+                  <DangerGlossFill />
                   <Ionicons name="trash" size={20} color="#FFFFFF" />
                 </Pressable>
               )}
@@ -1485,6 +1486,7 @@ export default function TimerPage() {
               </View>
               {editing ? (
                 <Pressable onPress={() => deleteRecent(recent)} accessibilityRole="button" accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`} style={styles.recentDeleteBtn}>
+                  <DangerGlossFill />
                   <Ionicons name="trash" size={15} color="#FFFFFF" />
                 </Pressable>
               ) : (
@@ -1932,6 +1934,7 @@ export default function TimerPage() {
                   accessibilityLabel="Delete alarm"
                   style={styles.alarmDeleteBtn}
                 >
+                  <DangerGlossFill />
                   <Text style={styles.alarmDeleteText}>Delete Alarm</Text>
                 </Pressable>
               ) : null}
@@ -1961,6 +1964,7 @@ export default function TimerPage() {
               accessibilityLabel={`Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
               style={styles.swipeUnderlayHit}
             >
+              <DangerGlossFill />
               <Ionicons name="trash" size={20} color="#FFFFFF" />
             </Pressable>
           )}
@@ -2530,10 +2534,10 @@ function createStyles(palette) {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: RED,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 12,
+    overflow: 'hidden',
   },
   // Add/Edit Alarm slide-up sheet (dark, iOS Clock style).
   alarmEditorRoot: {
@@ -2689,16 +2693,16 @@ function createStyles(palette) {
     backgroundColor: '#1E40AF',
   },
   alarmDeleteBtn: {
-    backgroundColor: '#1C1C1E',
     borderRadius: 16,
     height: 52,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
+    overflow: 'hidden',
   },
   alarmDeleteText: {
     fontSize: 17,
-    color: '#FF453A',
+    color: '#FFFFFF',
   },
   });
 }

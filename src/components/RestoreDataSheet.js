@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import AccentGlossFill from './AccentGlossFill';
+import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 import { parseRestoreText } from '../utils/restoreTextParser';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
@@ -118,7 +118,8 @@ function RestoreItemRow({ item, sectionId, isDragSource, registerNode, onDelete,
         accessibilityLabel={`Delete ${item.text}`}
         style={({ pressed }) => [styles.deleteButton, pressed && styles.rowPressed]}
       >
-        <Ionicons name="trash-outline" size={20} color={palette.textFaint} />
+        <DangerGlossFill />
+        <Ionicons name="trash-outline" size={20} color="#FFFFFF" />
       </Pressable>
     </View>
   );
@@ -1053,6 +1054,8 @@ function createStyles(palette) {
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 10,
+    overflow: 'hidden',
   },
   dragGhost: {
     position: 'absolute',

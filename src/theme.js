@@ -130,6 +130,14 @@ export const TEXT_SCALES = {
 export const accentGradient = ['#5E93FF', palette.accent, palette.accentDeep];
 
 /**
+ * Glossy vertical gradient for destructive (delete) buttons: light red
+ * at the top shading into danger and a deep red, mirroring
+ * accentGradient. Paired with the same sheen overlay (see
+ * DangerGlossFill in AccentGlossFill.js).
+ */
+export const dangerGradient = ['#FF8A7A', palette.danger, '#C81E12'];
+
+/**
  * Sheen layered over accentGradient (see AccentGlossFill): bright at
  * the top, clear through the middle, shaded at the bottom - covering
  * the whole surface rather than a single highlight spot.

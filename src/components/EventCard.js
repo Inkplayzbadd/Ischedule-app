@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { formatMinutes, timeToMinutes } from '../utils/date';
 import HighlightFlash from './HighlightFlash';
+import { DangerGlossFill } from './AccentGlossFill';
 
 /**
  * A single event row. Tapping opens the editor; the trash button arms itself
@@ -77,10 +78,11 @@ export default function EventCard({ event, onEdit, onDelete, highlighted = false
           pressed && styles.deletePressed,
         ]}
       >
+        <DangerGlossFill />
         {confirming ? (
           <Text style={styles.confirmText}>Sure?</Text>
         ) : (
-          <Ionicons name="trash-outline" size={22} color={palette.textDim} />
+          <Ionicons name="trash-outline" size={22} color="#FFFFFF" />
         )}
       </Pressable>
 
@@ -156,11 +158,10 @@ function createStyles(palette) {
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.glass,
     marginLeft: spacing.sm,
+    overflow: 'hidden',
   },
   deleteActive: {
-    backgroundColor: palette.dangerSoft,
     minWidth: 52,
   },
   deletePressed: {
@@ -169,7 +170,7 @@ function createStyles(palette) {
   confirmText: {
     fontSize: 13,
     fontWeight: '700',
-    color: palette.danger,
+    color: '#FFFFFF',
   },
   });
 }

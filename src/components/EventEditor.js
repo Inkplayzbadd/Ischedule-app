@@ -23,7 +23,7 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_EVENT_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import AccentGlossFill, { GlossSheenFill } from './AccentGlossFill';
+import AccentGlossFill, { DangerGlossFill, GlossSheenFill } from './AccentGlossFill';
 import {
   formatMinutes,
   formatTimeRange,
@@ -501,10 +501,11 @@ export default function EventEditor({
                     pressed && styles.deleteButtonPressed,
                   ]}
                 >
+                  <DangerGlossFill />
                   <Ionicons
                     name="trash-outline"
                     size={16}
-                    color={palette.danger}
+                    color="#FFFFFF"
                   />
                   <Text style={styles.deleteButtonText}>Delete event</Text>
                 </Pressable>
@@ -752,7 +753,7 @@ function createStyles(palette) {
     marginTop: spacing.xl,
     paddingVertical: 16,
     borderRadius: radius.md,
-    backgroundColor: palette.dangerSoft,
+    overflow: 'hidden',
   },
   deleteButtonPressed: {
     opacity: 0.75,
@@ -760,7 +761,7 @@ function createStyles(palette) {
   deleteButtonText: {
     fontSize: 16,
     fontWeight: '700',
-    color: palette.danger,
+    color: '#FFFFFF',
   },
   footer: {
     flexDirection: 'row',

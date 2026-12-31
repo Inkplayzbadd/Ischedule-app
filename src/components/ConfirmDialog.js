@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { palette, paletteLight, spacing } from '../theme';
+import { DangerGlossFill } from './AccentGlossFill';
 
 /**
  * Centered destructive-action confirmation (the Main Settings
@@ -119,10 +120,10 @@ export default function ConfirmDialog({
               accessibilityLabel={confirmLabel}
               style={({ pressed }) => [
                 styles.button,
-                { backgroundColor: palette.danger },
                 pressed && styles.buttonPressed,
               ]}
             >
+              <DangerGlossFill />
               <Text style={styles.confirmText}>{confirmLabel}</Text>
             </Pressable>
           </View>
@@ -175,6 +176,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   buttonPressed: {
     opacity: 0.8,

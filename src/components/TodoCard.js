@@ -6,7 +6,7 @@ import { BlurView } from 'expo-blur';
 import { EVENT_COLORS, MENU_POPOVER, colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
-import AccentGlossFill from './AccentGlossFill';
+import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 import { animateExpand, PANEL_EXPAND_SPRING } from '../utils/motion';
 import HsvColorPicker from './HsvColorPicker';
 import RingCheckmark from './RingCheckmark';
@@ -940,7 +940,8 @@ export default function TodoCard({
             pressed && styles.popRowPressed,
           ]}
         >
-          <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color={palette.danger} />
+          <DangerGlossFill />
+          <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color="#FFFFFF" />
           <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
         </Pressable>
       </AnchoredPopover>
@@ -1005,7 +1006,8 @@ export default function TodoCard({
             pressed && styles.emptyDeleteButtonPressed,
           ]}
         >
-          <Ionicons name="trash-outline" size={24} color={palette.danger} />
+          <DangerGlossFill />
+          <Ionicons name="trash-outline" size={24} color="#FFFFFF" />
         </Pressable>
       ) : null}
       </View>
@@ -1622,7 +1624,8 @@ function TodoRow({
       >
         {deleteMode ? (
           <View style={styles.deleteCircle}>
-            <Ionicons name="trash-outline" size={12} color={palette.danger} />
+            <DangerGlossFill />
+            <Ionicons name="trash-outline" size={12} color="#FFFFFF" />
           </View>
         ) : editMode ? (
           <View style={styles.editCircle}>
@@ -1745,6 +1748,7 @@ function createStyles(palette) {
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: MENU_POPOVER.gearRowBorderRadius,
+    overflow: 'hidden',
   },
   popRowPressed: {
     backgroundColor: palette.surface3,
@@ -1755,7 +1759,8 @@ function createStyles(palette) {
     color: palette.text,
   },
   actionTextDanger: {
-    color: palette.danger,
+    // Sits on the glossy red delete-row fill (DangerGlossFill).
+    color: '#FFFFFF',
   },
   renameButton: {
     width: 26,
@@ -1948,7 +1953,6 @@ function createStyles(palette) {
     marginTop: spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.dangerSoft,
     overflow: 'hidden',
   },
   emptyDeleteButtonPressed: {
@@ -1974,11 +1978,11 @@ function createStyles(palette) {
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: palette.dangerSoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
     flexShrink: 0,
+    overflow: 'hidden',
   },
   editCircle: {
     width: 20,
