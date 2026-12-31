@@ -866,6 +866,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
               accessibilityLabel="Reset PDF items"
               hitSlop={8}
               onPress={handleResetPdf}
+              style={styles.pdfResetBtn}
             >
               <Text style={styles.pdfResetText}>Reset</Text>
             </Pressable>
@@ -1164,14 +1165,23 @@ function createStyles(palette) {
     // instead of being pushed to the far edge of the row.
     pdfHeadingLabel: {
       fontSize: 16,
+      lineHeight: 20,
       fontWeight: '500',
       color: palette.text,
     },
+    // sw158: Reset vertically centered on the heading line's
+    // midline (same 20pt line-height as the label, button box
+    // centered in the row).
+    pdfResetBtn: {
+      alignSelf: 'center',
+      justifyContent: 'center',
+    },
     pdfResetText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: palette.danger,
-  },
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '600',
+      color: palette.danger,
+    },
   pdfConvertRow: {
     flexDirection: 'row',
     gap: spacing.sm,
