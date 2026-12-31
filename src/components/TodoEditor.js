@@ -13,7 +13,11 @@ import {
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
-import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
+import useKeyboardHeight, {
+  scrollToFocusedInput,
+  useSheetMaxHeight,
+  MODAL_SCROLL_WEB_STYLE,
+} from '../hooks/useKeyboardHeight';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -56,6 +60,10 @@ export default function TodoEditor({
   // can scroll clear of the keyboard (see EventEditor).
   const scrollRef = useRef(null);
   const keyboardHeight = useKeyboardHeight();
+  // sw206: live sheet max height - visualViewport.height - 24
+  // on web (shrinks as the keyboard opens), window minus the
+  // native keyboard height minus the same 24.
+  const sheetMaxHeight = useSheetMaxHeight();
 
   // Colour picks from the keyboard bar's dots: same recent-colour
   // memory as the picker's preset taps, plus the bar highlight sync.
@@ -136,7 +144,14 @@ export default function TodoEditor({
         />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.sheetWrap}
+          style={[
+            styles.sheetWrap,
+            // sw206 web: KAV 'padding' is iOS-only, so on web lift
+            // the whole sheet above the keyboard by the live
+            // keyboard gap - with the sheetMaxHeight cap it ends
+            // right above the keyboard, never behind it.
+            Platform.OS === 'web' ? { paddingBottom: keyboardHeight } : null,
+          ]}
           pointerEvents="box-none"
         >
           <Animated.View
@@ -167,10 +182,13 @@ export default function TodoEditor({
                 }),
                 transformOrigin: '50% 100%',
               },
+              // sw206: live-bound sheet height (visualViewport
+              // web / window-minus-keyboard native, minus 24).
+              { maxHeight: sheetMaxHeight },
             ]}
           >
           <View
-            style={styles.sheet}
+            style={[styles.sheet, { maxHeight: sheetMaxHeight }]}
           >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
@@ -188,7 +206,8 @@ export default function TodoEditor({
 
             <ScrollView
               ref={scrollRef}
-              style={styles.scroll}
+              dataSet={{ modalScroll: true }}
+              style={[styles.scroll, MODAL_SCROLL_WEB_STYLE]}
               contentContainerStyle={[
                 styles.scrollContent,
                 { paddingBottom: spacing.lg + keyboardHeight },

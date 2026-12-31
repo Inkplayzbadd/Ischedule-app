@@ -28,7 +28,7 @@ import SheetHeader from './SheetHeader';
 import { parseRestoreText } from '../utils/restoreTextParser';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
-import { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
+import { scrollToFocusedInput, MODAL_SCROLL_WEB_STYLE } from '../hooks/useKeyboardHeight';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -655,7 +655,8 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
               {stage === 'input' ? (
                 <ScrollView
                   ref={inputScrollRef}
-                  style={styles.flex}
+                  dataSet={{ modalScroll: true }}
+                  style={[styles.flex, MODAL_SCROLL_WEB_STYLE]}
                   contentContainerStyle={styles.inputScrollContent}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator
@@ -760,7 +761,8 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                     </Pressable>
                   </View>
                   <ScrollView
-                    style={styles.flex}
+                    dataSet={{ modalScroll: true }}
+                    style={[styles.flex, MODAL_SCROLL_WEB_STYLE]}
                     contentContainerStyle={styles.editorContent}
                     showsVerticalScrollIndicator
                     indicatorStyle="white"

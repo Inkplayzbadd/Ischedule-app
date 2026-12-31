@@ -77,6 +77,19 @@
          inner scrollers still pan by wheel/touch). */
       ::-webkit-scrollbar { display: none; }
       * { scrollbar-width: none; }
+      /* sw206: modal sheet scrollers ([data-modal-scroll="true"]
+         on the ScrollView in EventEditor/TodoEditor/the alarm
+         editor/Restore) stay finger-scrollable with the iOS
+         keyboard open - native momentum scrolling, pan-y only.
+         Sheet-dismiss PanResponders live on grab handles/zones
+         outside these scrollers, and the global swipe tracker
+         only observes (passive listeners), so nothing claims a
+         vertical drag inside them. */
+      [data-modal-scroll="true"] {
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-y !important;
+      }
     </style>
     <link rel="icon" href="/favicon.ico" />
   </head>

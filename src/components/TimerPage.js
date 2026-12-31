@@ -5,6 +5,7 @@ import {
   Easing,
   Modal,
   PanResponder,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,7 +22,11 @@ import { MENU_POPOVER, palette, paletteLight, shadow, useTheme } from '../theme'
 import { setPageDragLocked } from '../utils/pageDragLock';
 import { guardPress, isSwiping } from '../utils/swipeGuard';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
-import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
+import useKeyboardHeight, {
+  scrollToFocusedInput,
+  useSheetMaxHeight,
+  MODAL_SCROLL_WEB_STYLE,
+} from '../hooks/useKeyboardHeight';
 import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
 import { previewAlarmSound, unlockAlarmAudio } from '../utils/alarmSounds';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
@@ -1358,6 +1363,9 @@ export default function TimerPage({ events = [] } = {}) {
   // keyboard like the other modal sheets.
   const alarmScrollRef = useRef(null);
   const keyboardHeight = useKeyboardHeight();
+  // sw206: alarm sheet max height bound to the same live
+  // viewport-minus-keyboard-minus-24 as the editor sheets.
+  const sheetMaxHeight = useSheetMaxHeight();
   const alarmSheetY = useRef(new Animated.Value(1000)).current;
   const alarmBackdropAnim = useRef(new Animated.Value(0)).current;
   const alarmClosingRef = useRef(false);
@@ -1649,7 +1657,17 @@ export default function TimerPage({ events = [] } = {}) {
             />
           </Animated.View>
           <Animated.View
-            style={[styles.alarmEditorSheet, { transform: [{ translateY: alarmSheetY }] }]}
+            style={[
+              styles.alarmEditorSheet,
+              {
+                transform: [{ translateY: alarmSheetY }],
+                // sw206: cap at live viewport height - 24; on web
+                // also lift the sheet's bottom edge above the
+                // keyboard by the keyboard height (no KAV here).
+                maxHeight: sheetMaxHeight,
+                ...(Platform.OS === 'web' ? { bottom: keyboardHeight } : null),
+              },
+            ]}
           >
             <View {...alarmHeaderPanResponder.panHandlers}>
               <View style={styles.alarmEditorHandleWrap}>
@@ -1667,7 +1685,8 @@ export default function TimerPage({ events = [] } = {}) {
             </View>
             <ScrollView
               ref={alarmScrollRef}
-              style={styles.alarmEditorScroll}
+              dataSet={{ modalScroll: true }}
+              style={[styles.alarmEditorScroll, MODAL_SCROLL_WEB_STYLE]}
               contentContainerStyle={[styles.alarmEditorContent, { paddingBottom: insets.bottom + 24 + keyboardHeight }]}
               showsVerticalScrollIndicator={false}
               bounces={false}

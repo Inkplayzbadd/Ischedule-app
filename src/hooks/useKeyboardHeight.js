@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, Platform } from 'react-native';
+import { Dimensions, Keyboard, Platform } from 'react-native';
 
 /**
  * Live keyboard height in dp/pt (sw182), for modal sheets whose
@@ -52,18 +52,114 @@ export default function useKeyboardHeight() {
 }
 
 /**
+ * Live sheet max height (sw206): the height available to a
+ * bottom-sheet modal above the keyboard, minus 24.
+ * - web/WKWebView: window.visualViewport.height, tracked live
+ *   on visualViewport resize/scroll + window resize - iOS
+ *   shrinks the visual viewport when the keyboard opens, so a
+ *   sheet capped at this height ends above the keyboard (with
+ *   the web lift in the editors) instead of running behind it,
+ *   header still visible at the top.
+ * - native: window height minus the live Keyboard height,
+ *   minus the same 24.
+ * Bind it as a sheet/sheetAnimated maxHeight so the sheet
+ * shrinks dynamically the moment the keyboard opens.
+ */
+export function useSheetMaxHeight() {
+  const [available, setAvailable] = useState(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      return (
+        window.visualViewport?.height ??
+        window.innerHeight ??
+        Dimensions.get('window').height
+      );
+    }
+    return Dimensions.get('window').height;
+  });
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      const viewport =
+        typeof window !== 'undefined' ? window.visualViewport : null;
+      if (!viewport) return undefined;
+      const update = () => setAvailable(viewport.height);
+      viewport.addEventListener('resize', update);
+      viewport.addEventListener('scroll', update);
+      window.addEventListener('resize', update);
+      update();
+      return () => {
+        viewport.removeEventListener('resize', update);
+        viewport.removeEventListener('scroll', update);
+        window.removeEventListener('resize', update);
+      };
+    }
+    let winH = Dimensions.get('window').height;
+    let kb = 0;
+    const apply = () => setAvailable(Math.max(0, winH - kb));
+    const onDim = ({ window: next }) => {
+      winH = next.height;
+      apply();
+    };
+    const show = (e) => {
+      kb = Math.max(0, Math.round(e?.endCoordinates?.height || 0));
+      apply();
+    };
+    const hide = () => {
+      kb = 0;
+      apply();
+    };
+    const dimSub = Dimensions.addEventListener('change', onDim);
+    const subs = [
+      Keyboard.addListener('keyboardWillShow', show),
+      Keyboard.addListener('keyboardDidShow', show),
+      Keyboard.addListener('keyboardWillHide', hide),
+      Keyboard.addListener('keyboardDidHide', hide),
+    ];
+    apply();
+    return () => {
+      dimSub?.remove?.();
+      subs.forEach((sub) => sub?.remove?.());
+    };
+  }, []);
+  return Math.max(0, Math.round(available) - 24);
+}
+
+/**
+ * Web-only touch scrolling for modal sheet ScrollViews (sw206):
+ * native momentum scrolling with pan-y gestures, so dragging
+ * up/down inside the sheet scrolls smoothly even while the iOS
+ * keyboard is open. Null on native (the native ScrollView pans
+ * natively; RNW's scroll-disabled style still overrides this
+ * while a wheel drag disables scrolling). Pair with
+ * dataSet={{ modalScroll: true }} on the ScrollView - the
+ * matching [data-modal-scroll="true"] rule in public/index.html
+ * carries the same declarations as a guarantee, and no parent
+ * PanResponder/touchmove handler claims vertical drags inside
+ * these scrollers (sheet-dismiss responders live on the grab
+ * handle/grab zones outside them; the global swipe tracker is
+ * passive observation only).
+ */
+export const MODAL_SCROLL_WEB_STYLE =
+  Platform.OS === 'web'
+    ? {
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-y',
+      }
+    : null;
+
+/**
  * Scroll a modal sheet so the just-focused field sits clear of
- * the keyboard (sw182). Waits 120ms so the keyboard-height
- * padding/layout has settled, then:
- * - web/WKWebView: scrollIntoView({ block: 'center' }) on the
- *   actual input node (precise for any field position);
- * - native: scrollToEnd for bottom fields (anchor 'end'),
- *   scroll to top for top fields (anchor 'start'); anchor
- *   'center' is web-only (native keeps the current position
- *   and relies on the keyboard padding + manual scroll).
+ * the keyboard (sw182/sw206). Waits 180ms for the keyboard
+ * animation/layout to settle, then:
+ * - anchor 'end' (Description and other lower fields):
+ *   scrollToEnd({ animated: true }) on every platform;
+ * - web 'start'/'center': scrollIntoView({ block: 'center' })
+ *   on the actual input node (precise for any field position);
+ * - native 'start': scroll to top; native 'center' falls back
+ *   to scrollToEnd (lower fields like the alarm Label).
  * Pair with useKeyboardHeight paddingBottom on the same
  * ScrollView's contentContainerStyle so the target position
- * is reachable.
+ * is reachable, and useSheetMaxHeight on the sheet itself.
  */
 export function scrollToFocusedInput(scrollRef, event, anchor = 'end') {
   const node = event?.target || event?.currentTarget;
@@ -71,6 +167,7 @@ export function scrollToFocusedInput(scrollRef, event, anchor = 'end') {
     try {
       if (
         Platform.OS === 'web' &&
+        anchor !== 'end' &&
         node &&
         typeof node.scrollIntoView === 'function'
       ) {
@@ -84,8 +181,8 @@ export function scrollToFocusedInput(scrollRef, event, anchor = 'end') {
     if (!scroller) return;
     if (anchor === 'start' && typeof scroller.scrollTo === 'function') {
       scroller.scrollTo({ y: 0, animated: true });
-    } else if (anchor === 'end' && typeof scroller.scrollToEnd === 'function') {
+    } else if (typeof scroller.scrollToEnd === 'function') {
       scroller.scrollToEnd({ animated: true });
     }
-  }, 120);
+  }, 180);
 }
