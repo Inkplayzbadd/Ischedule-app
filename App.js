@@ -430,6 +430,10 @@ function AppShell() {
   const searchDropAnim = useRef(new Animated.Value(0)).current;
   // Edit-mode row entrance: drops down from behind the top pill.
   const editModeDropAnim = useRef(new Animated.Value(0)).current;
+  // sw173: Done button pop (scale) in edit mode; busy guard so a
+  // second tap mid-pop can't restart/conflict the exit.
+  const editDonePopAnim = useRef(new Animated.Value(1)).current;
+  const editDonePopBusyRef = useRef(false);
   const selectedISORef = useRef(selectedISO);
   selectedISORef.current = selectedISO;
   // Blue + FAB: measured on demand while an assignment carries over
@@ -1080,11 +1084,58 @@ function AppShell() {
     setDeleteMode(false);
   }, []);
 
+  // sw173: Done in edit mode pops (compress -> overshoot ->
+  // settle, ~230ms total) and only then exits edit mode, so the
+  // pop is actually visible before the row unmounts.
+  const handleEditDonePress = useCallback(() => {
+    if (editDonePopBusyRef.current) return;
+    editDonePopBusyRef.current = true;
+    const finish = () => {
+      editDonePopBusyRef.current = false;
+      editDonePopAnim.setValue(1);
+      setEditMode(false);
+      setScopedEditKey(null);
+    };
+    try {
+      editDonePopAnim.stopAnimation();
+      Animated.sequence([
+        Animated.timing(editDonePopAnim, {
+          toValue: 0.88,
+          duration: 65,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(editDonePopAnim, {
+          toValue: 1.09,
+          duration: 85,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(editDonePopAnim, {
+          toValue: 1,
+          duration: 80,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) finish();
+        else {
+          editDonePopBusyRef.current = false;
+          editDonePopAnim.setValue(1);
+        }
+      });
+    } catch (e) {
+      finish();
+    }
+  }, [editDonePopAnim]);
+
   // Each time edit mode appears, the "Edit Mode + Done" row drops
   // down from behind the top pill (see editModeRow in render).
   const editModeVisible = editMode || Boolean(scopedEditKey);
   useEffect(() => {
     if (!editModeVisible) return;
+    editDonePopAnim.setValue(1);
+    editDonePopBusyRef.current = false;
     editModeDropAnim.setValue(0);
     Animated.timing(editModeDropAnim, {
       toValue: 1,
@@ -1092,7 +1143,7 @@ function AppShell() {
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
-  }, [editModeVisible, editModeDropAnim]);
+  }, [editModeVisible, editModeDropAnim, editDonePopAnim]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -3460,20 +3511,21 @@ function AppShell() {
                   <Text style={styles.editModeText}>Edit Mode</Text>
                   <Ionicons name="checkmark" size={16} color={palette.accent} />
                 </View>
-                <Pressable
-                  onPress={() => {
-                    setEditMode(false);
-                    setScopedEditKey(null);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Done editing tasks"
-                  style={({ pressed }) => [
-                    styles.doneButton,
-                    pressed && styles.chipPressed,
-                  ]}
+                <Animated.View
+                  style={{ transform: [{ scale: editDonePopAnim }] }}
                 >
-                  <Text style={styles.doneButtonText}>Done</Text>
-                </Pressable>
+                  <Pressable
+                    onPress={handleEditDonePress}
+                    accessibilityRole="button"
+                    accessibilityLabel="Done editing tasks"
+                    style={({ pressed }) => [
+                      styles.doneButton,
+                      pressed && styles.chipPressed,
+                    ]}
+                  >
+                    <Text style={styles.doneButtonText}>Done</Text>
+                  </Pressable>
+                </Animated.View>
               </Animated.View>
             ) : null}
 
