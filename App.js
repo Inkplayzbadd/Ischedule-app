@@ -595,6 +595,10 @@ function AppShell() {
   const prevViewRef = useRef('schedule');
   const pendingEventIdRef = useRef(null);
   const touchStartRef = useRef(null);
+  // Tagged at touch start when a child surface (bottom pill,
+  // timer wheels) seized the page-drag lock during capture:
+  // such gestures must never page the outer carousel on release.
+  const lockedGestureRef = useRef(false);
   // Month/year swipe: the label's window rect (cached via
   // measureInWindow) decides whether a gesture that starts on it
   // pages the month instead of switching Schedule<->Tasks. The
@@ -1169,6 +1173,7 @@ function AppShell() {
       const y = touch.pageY ?? touch.locationY ?? 0;
       touchStartRef.current = { x, y };
       monthPagedRef.current = false;
+      lockedGestureRef.current = isPageDragLocked();
       // A gesture starting inside the schedule container (dates
       // or the month/year label) pages months, not views: both
       // tag the flag during touch-start capture above (the label
@@ -1190,10 +1195,19 @@ function AppShell() {
       touchStartRef.current = null;
       const wasMonthGesture = monthGestureRef.current;
       const wasLabelGesture = labelGestureRef.current;
+      const wasLockedGesture = lockedGestureRef.current;
       monthGestureRef.current = false;
       labelGestureRef.current = false;
+      lockedGestureRef.current = false;
       monthZoneStampRef.current = null;
       if (!start || dragSwitchedRef.current || swishingRef.current) return;
+      // Gestures that began under the page-drag lock (bottom pill
+      // drags, timer wheels) belong to that surface and must
+      // never page the carousel. The pill bar unlocks on its own
+      // touch-end during bubbling - before this handler runs -
+      // so the lock is read from the start-of-touch tag above,
+      // with the live lock as a secondary check.
+      if (wasLockedGesture || isPageDragLocked()) return;
 
       const touch =
         event.nativeEvent.changedTouches?.[0] || event.nativeEvent.touches?.[0];
@@ -1489,19 +1503,16 @@ function AppShell() {
         },
         onPanResponderMove: (_event, gestureState) => {
           if (isPageDragLocked()) return;
-          if (dragSwitchedRef.current) return;
-          const current = activeViewRef.current;
-          // No live follow: at the threshold the view flips and the
-          // row swishes to the new page (locked while it slides).
-          // Leftward brings in the right-hand page, rightward the
-          // left-hand one (neighbour in the current page order).
-          if (gestureState.dx < -72) {
-            const rightPage = pageOnRight(current);
-            if (rightPage) switchViaDrag(rightPage);
-          } else if (gestureState.dx > 72) {
-            const leftPage = pageOnLeft(current);
-            if (leftPage) switchViaDrag(leftPage);
-          }
+          // Seamless live follow: the page row tracks the finger
+          // 1:1, clamped to the first/last resting offsets, and
+          // the release handler settles it to the neighbouring
+          // page or back to centre - no threshold flip mid-drag.
+          const rest = restingXFor(activeViewRef.current);
+          const minX = -(pageOrder().length - 1) * Math.round(pageWidthRef.current);
+          const next = Math.max(minX, Math.min(0, rest + gestureState.dx));
+          dragX.setValue(next);
+          dragCurrentRef.current = next;
+          dragTargetRef.current = next;
         },
         onPanResponderRelease: (_event, gestureState) => {
           if (dragSwitchedRef.current) {
