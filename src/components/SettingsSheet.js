@@ -25,7 +25,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { buildPdfFromItems, base64ToBytes, bytesToBase64, classifyFileAsset, sniffImageFormat } from '../utils/pdfConvert';
+import { buildPdfFromItems, base64ToBytes, bytesToBase64, canEmbedImageBytes, classifyFileAsset, sniffImageFormat } from '../utils/pdfConvert';
 import { startAlarmChime } from '../utils/alarmKit';
 import { unlockAlarmAudio } from '../utils/alarmSounds';
 
@@ -321,7 +321,10 @@ async function preparePdfPayload(item) {
   //      encode path, guaranteed non-empty actions)
   const raw = await readUriBytes(item.uri);
   const sniffed = sniffImageFormat(raw);
-  if ((sniffed === 'jpg' || sniffed === 'png') && raw.length <= 12 * 1024 * 1024) {
+  // Direct embed only when pdf-lib can really embed the bytes
+  // (some JPEGs sniff fine but embedJpg throws) - otherwise fall
+  // through to the transcode attempts below (sw154).
+  if ((sniffed === 'jpg' || sniffed === 'png') && raw.length <= 12 * 1024 * 1024 && (await canEmbedImageBytes(raw, sniffed))) {
     return { kind: 'image', bytes: raw, format: sniffed, name: item.name };
   }
   const srcW = item.width || 0;
@@ -395,6 +398,8 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
   const [pdfItems, setPdfItems] = useState([]);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfStatus, setPdfStatus] = useState(null);
+  // Last converted PDF, kept for the Download button (sw154).
+  const [pdfResult, setPdfResult] = useState(null);
   const pdfSeqRef = useRef(0);
 
   useEffect(() => {
@@ -537,6 +542,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       return;
     }
     setPdfBusy(true);
+    setPdfResult(null);
     setPdfStatus({ tone: 'info', text: 'Converting… 0%' });
     try {
       // Per-item isolation: one unconvertible file (e.g. a single
@@ -559,7 +565,27 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       }
       const { bytes, failed } = await buildPdfFromItems(payloads);
       const allFailed = [...prepareFailed, ...failed];
-      const fileName = `schedule-${Date.now()}.pdf`;
+      // Keep the PDF for the Download button instead of pushing
+      // it out immediately (sw154): web downloads the blob,
+      // native opens the share/save sheet - both on tap.
+      setPdfResult({ bytes, fileName: `schedule-${Date.now()}.pdf` });
+      setPdfStatus({
+        tone: 'done',
+        text: allFailed.length
+          ? `PDF ready — ${allFailed.length} item${allFailed.length === 1 ? '' : 's'} couldn't be added. Tap Download to save it.`
+          : 'PDF ready — tap Download to save it.',
+      });
+    } catch (e) {
+      setPdfStatus({ tone: 'error', text: 'Conversion failed. Please try again.' });
+    } finally {
+      setPdfBusy(false);
+    }
+  }, [pdfBusy, pdfItems]);
+
+  const handleDownloadPdf = useCallback(async () => {
+    if (!pdfResult) return;
+    const { bytes, fileName } = pdfResult;
+    try {
       if (Platform.OS === 'web') {
         const blob = new Blob([bytes], { type: 'application/pdf' });
         const url = URL.createObjectURL(blob);
@@ -579,18 +605,16 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Save PDF' });
         }
       }
-      setPdfStatus({
-        tone: 'done',
-        text: allFailed.length
-          ? `PDF ready — ${allFailed.length} item${allFailed.length === 1 ? '' : 's'} couldn't be added.`
-          : Platform.OS === 'web' ? 'PDF downloaded.' : 'PDF ready — save it from the share sheet.',
-      });
     } catch (e) {
-      setPdfStatus({ tone: 'error', text: 'Conversion failed. Please try again.' });
-    } finally {
-      setPdfBusy(false);
+      setPdfStatus({ tone: 'error', text: 'Download failed. Please try again.' });
     }
-  }, [pdfBusy, pdfItems]);
+  }, [pdfResult]);
+
+  const handleResetPdf = useCallback(() => {
+    setPdfItems([]);
+    setPdfResult(null);
+    setPdfStatus(null);
+  }, []);
 
   const handleClose = useCallback(() => {
     if (closingRef.current) return;
@@ -837,6 +861,14 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
             <Text style={styles.settingRowLabel} numberOfLines={1}>
               Images to PDF
             </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Reset PDF items"
+              hitSlop={8}
+              onPress={handleResetPdf}
+            >
+              <Text style={styles.pdfResetText}>Reset</Text>
+            </Pressable>
           </View>
           <View style={styles.pdfUploadBox}>
             <Ionicons name="cloud-upload-outline" size={26} color={palette.textFaint} />
@@ -899,22 +931,37 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
               </Pressable>
             </View>
           ))}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Convert to PDF"
-            disabled={pdfBusy}
-            onPress={handleConvertPdf}
-            style={({ pressed }) => [
-              styles.pdfConvertBtn,
-              pressed && styles.settingRowPressed,
-              pdfBusy && styles.pdfBtnDisabled,
-            ]}
-          >
-            <AccentGlossFill />
-            <Text style={styles.pdfConvertText}>
-              {pdfBusy ? 'Converting…' : 'Convert to PDF'}
-            </Text>
-          </Pressable>
+          <View style={styles.pdfConvertRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Convert to PDF"
+              disabled={pdfBusy}
+              onPress={handleConvertPdf}
+              style={({ pressed }) => [
+                styles.pdfConvertBtn,
+                pressed && styles.settingRowPressed,
+                pdfBusy && styles.pdfBtnDisabled,
+              ]}
+            >
+              <AccentGlossFill />
+              <Text style={styles.pdfConvertText}>
+                {pdfBusy ? 'Converting…' : 'Convert to PDF'}
+              </Text>
+            </Pressable>
+            {pdfResult && !pdfBusy ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Download PDF"
+                onPress={handleDownloadPdf}
+                style={({ pressed }) => [
+                  styles.pdfDownloadBtn,
+                  pressed && styles.settingRowPressed,
+                ]}
+              >
+                <Text style={styles.pdfDownloadText}>Download</Text>
+              </Pressable>
+            ) : null}
+          </View>
           {pdfStatus ? (
             <Text
               style={[
@@ -1112,9 +1159,32 @@ function createStyles(palette) {
     fontSize: 14,
     color: palette.text,
   },
-  pdfConvertBtn: {
+  pdfResetText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: palette.accentText,
+  },
+  pdfConvertRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
     marginHorizontal: spacing.md,
     marginBottom: spacing.md,
+  },
+  pdfDownloadBtn: {
+    backgroundColor: '#8E8E93',
+    borderRadius: radius.lg,
+    paddingVertical: 12,
+    paddingHorizontal: spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pdfDownloadText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  pdfConvertBtn: {
+    flex: 1,
     backgroundColor: palette.accent,
     borderRadius: radius.lg,
     paddingVertical: 12,

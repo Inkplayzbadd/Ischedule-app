@@ -77,6 +77,9 @@ export function classifyFileAsset(asset) {
   const name = String(asset?.name || asset?.fileName || asset?.uri || '').toLowerCase();
   if (mime === 'application/pdf' || name.split(/[?#]/)[0].endsWith('.pdf')) return 'pdf';
   if (mime.startsWith('image/')) return 'image';
+  // Files-app picks often carry an empty mimeType - fall back to
+  // the extension so JPEG/PNG photos are never skipped (sw154).
+  if (/\.(jpe?g|png|webp|gif|heic|heif|avif|bmp)$/.test(name.split(/[?#]/)[0])) return 'image';
   if (
     mime.startsWith('text/') ||
     name.split(/[?#]/)[0].endsWith('.txt') ||
@@ -153,6 +156,26 @@ function wrapTextLines(font, text, fontSize, maxWidth) {
     if (current) lines.push(current);
   }
   return lines;
+}
+
+/**
+ * True when pdf-lib can embed these bytes as-is. Some JPEGs
+ * (CMYK, truncated, exotic markers) sniff as 'jpg' but throw in
+ * embedJpg - callers use this to route them to transcoding
+ * instead of losing the page (sw154).
+ */
+export async function canEmbedImageBytes(bytes, format) {
+  try {
+    const doc = await PDFDocument.create();
+    if (format === 'png') {
+      await doc.embedPng(bytes);
+    } else {
+      await doc.embedJpg(bytes);
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 /**
