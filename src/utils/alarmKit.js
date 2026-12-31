@@ -93,20 +93,65 @@ export async function cancelLocalNotification(key) {
   const plugin = getLocalNotificationsPlugin();
   if (!plugin || !key || key === 'capacitor-failed') return;
   try {
-    await plugin.cancel({ notifications: [{ id: numericIdForKey(key) }] });
+    // Base id (one-shot alarms/timers/snoozes) plus every possible
+    // weekly-repeat id for this key, so cancelling an alarm clears
+    // its whole repeating set regardless of current repeat days.
+    const ids = [
+      numericIdForKey(key),
+      ...[1, 2, 3, 4, 5, 6, 7].map((w) => numericIdForKey(`${key}-w${w}`)),
+    ];
+    await plugin.cancel({ notifications: ids.map((id) => ({ id })) });
   } catch (e) {
     // Already fired or gone; nothing to cancel.
+  }
+}
+
+// Schedules weekly-repeating notifications (one per weekday spec:
+// { weekday: 1-7 (1 = Sunday), hour, minute }). On iOS the plugin
+// turns schedule.on into a repeating calendar trigger, so the
+// alarm rings every week indefinitely until cancelled - the same
+// guarantee the expo path gets from weekly triggers. Returns the
+// base key on success (per-weekday ids derive from it), or
+// 'capacitor-failed' / null as in scheduleLocalNotification.
+export async function scheduleRepeatingLocalNotifications({ key, title, body, specs }) {
+  const plugin = getLocalNotificationsPlugin();
+  if (!plugin) return null;
+  if (!Array.isArray(specs) || specs.length === 0) return 'capacitor-failed';
+  const useKey = key || `alarm-${Date.now()}`;
+  try {
+    const perm = await plugin.requestPermissions();
+    if (perm?.receive !== 'granted') {
+      console.warn('[LocalNotifications] permission not granted:', perm?.receive);
+      return 'capacitor-failed';
+    }
+    await plugin.schedule({
+      notifications: specs.map((spec) => ({
+        id: numericIdForKey(`${useKey}-w${spec.weekday}`),
+        title: title || 'Alarm',
+        body: body || 'Alarm ringing now',
+        sound: 'default',
+        schedule: {
+          on: { weekday: spec.weekday, hour: spec.hour, minute: spec.minute },
+          repeats: true,
+          allowWhileIdle: true,
+        },
+      })),
+    });
+    return useKey;
+  } catch (err) {
+    console.warn('[LocalNotifications] repeating schedule failed:', err?.message || err);
+    return 'capacitor-failed';
   }
 }
 
 // Timer/alarm bridge used by TimerPage. Resolves to the scheduling key, or
 // 'capacitor-failed' (plugin present but failed), or null (no
 // Capacitor plugin - caller falls back).
-export async function startTimerBridge({ seconds, label, key }) {
+export async function startTimerBridge({ seconds, label, key, body }) {
   return scheduleLocalNotification({
     key: key || `timer-${Date.now()}`,
     title: label || 'Timer',
-    body: 'Time is up!',
+    body: body || 'Time is up!',
     seconds,
   });
 }

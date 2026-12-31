@@ -18,7 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
-import { cancelTimerBridge, getLocalNotificationsPlugin, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
+import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
@@ -208,7 +208,8 @@ function alarmTriggerSpecs(alarm) {
 
 // Seconds from now until this alarm's next occurrence, honouring
 // repeatDays (index 0 = Sunday, matching derivedRepeatFromLabel).
-// Used to schedule the Capacitor local notification.
+// Used for one-time alarms; repeat-day alarms use native weekly
+// repeating schedules instead (see scheduleAlarm).
 function secondsUntilAlarm(alarm) {
   const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
   const days = Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
@@ -233,9 +234,31 @@ async function scheduleAlarm(alarm) {
     // Convert the target time to total seconds from now and
     // schedule; no expo-notifications fallback when present.
     if (getLocalNotificationsPlugin()) {
+      const days =
+        Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+          ? alarm.repeatDays
+          : derivedRepeatFromLabel(alarm.label);
+      const body = `${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period} alarm`;
+      if (days.some(Boolean)) {
+        // Repeat-day alarms: one native weekly repeating
+        // notification per selected weekday (plugin weekday:
+        // 1 = Sunday .. 7 = Saturday). Rings every week until
+        // cancelled - a one-shot would die after the first ring.
+        const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+        const res = await scheduleRepeatingLocalNotifications({
+          key: `alarm-${alarm.id}`,
+          title: alarm.label || 'Alarm',
+          body,
+          specs: days
+            .map((selected, i) => (selected ? { weekday: i + 1, hour: hour24, minute: alarm.minute } : null))
+            .filter(Boolean),
+        });
+        return { ids: [], alarmKitId: res || 'capacitor-failed' };
+      }
       const res = await startTimerBridge({
         seconds: secondsUntilAlarm(alarm),
         label: alarm.label || 'Alarm',
+        body,
         key: `alarm-${alarm.id}`,
       });
       return { ids: [], alarmKitId: res || 'capacitor-failed' };
@@ -2040,7 +2063,10 @@ export default function TimerPage() {
           isOpen={swipeDeleteId === `alarm-${alarm.id}`}
           deleteButton={(
             <Pressable
-              onPress={() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id))}
+              onPress={() => {
+                cancelAlarm(alarm).catch(() => {});
+                setAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
@@ -2078,7 +2104,7 @@ export default function TimerPage() {
             </View>
             <Text style={styles.rowLabel} numberOfLines={1}>{baseLabelFromLabel(alarm.label)}</Text>
           </Pressable>
-          {editing ? renderDeleteButton(() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)), `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : (
+          {editing ? renderDeleteButton(() => { cancelAlarm(alarm).catch(() => {}); setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)); }, `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : (
             <SwitchToggle
               styles={styles}
               on={alarm.on}
