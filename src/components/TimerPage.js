@@ -1247,8 +1247,11 @@ export default function TimerPage({ events = [] } = {}) {
           <View style={styles.wheelInner}>
           <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
             <WheelColumn count={100} clamp value={timerHms.h} unit="hours" unitBoxW={68} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
-            <WheelColumn count={100} clamp value={timerHms.m} unit="min" unitBoxW={46} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, m: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
-            <WheelColumn count={100} clamp value={timerHms.s} unit="sec" unitBoxW={44} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, s: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            {/* sw201: identical unit boxes on all three columns so each
+                number's right edge and its unit label sit at the same
+                offset from the column centre (hours/min/sec register). */}
+            <WheelColumn count={100} clamp value={timerHms.m} unit="min" unitBoxW={68} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, m: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp value={timerHms.s} unit="sec" unitBoxW={68} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, s: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
           </View>
           <LinearGradient colors={[fadeColor, 'transparent']} style={styles.wheelFadeTop} pointerEvents="none" />
           <LinearGradient colors={['transparent', fadeColor]} style={styles.wheelFadeBottom} pointerEvents="none" />
@@ -2054,6 +2057,8 @@ function createStyles(palette) {
     fontSize: 56,
     fontWeight: '400',
     color: '#8E8E93',
+    textAlign: 'left',
+    fontVariant: ['tabular-nums'],
   },
   bigTimeOn: {
     color: palette.text,
@@ -2068,6 +2073,10 @@ function createStyles(palette) {
     fontSize: 16,
     color: palette.textDim,
     marginTop: 1,
+    // sw201: inset by the big number's left side-bearing so the
+    // label's first glyph lines up under the time's first digit.
+    marginLeft: 3,
+    textAlign: 'left',
   },
   deleteButton: {
     width: 28,
@@ -2348,6 +2357,8 @@ function createStyles(palette) {
     fontWeight: '300',
     color: palette.textDim,
     lineHeight: 50,
+    textAlign: 'left',
+    fontVariant: ['tabular-nums'],
   },
   recentTimeActive: {
     color: palette.text,
@@ -2356,6 +2367,9 @@ function createStyles(palette) {
     fontSize: 15,
     color: palette.textDim,
     marginTop: 2,
+    // sw201: same optical inset as the alarm rows (44pt bearing).
+    marginLeft: 2,
+    textAlign: 'left',
   },
   recentPlayBtn: {
     width: 56,
