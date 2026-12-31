@@ -4484,7 +4484,7 @@ function createStyles(palette) {
     // it (Today / Fri, 1 Jan), whatever sits under the heading.
     marginTop: -6,
     borderRadius: radius.pill,
-    // Flat accent fill is the AccentGlossFill child (full-surface).
+    // Blue gloss fill is the AccentGlossFill child (full-surface sheen).
     overflow: 'hidden',
   },
   addChipText: {
@@ -4602,7 +4602,7 @@ function createStyles(palette) {
     width: 68,
     height: 68,
     borderRadius: 34,
-    // Flat accent fill is the AccentGlossFill child (full-surface).
+    // Blue gloss fill is the AccentGlossFill child (full-surface sheen).
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -4619,7 +4619,7 @@ function createStyles(palette) {
     borderRadius: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    // Matte grey, same flat treatment as the blue +.
+    // Matte grey, no gloss sheen (unlike the blue +).
     backgroundColor: palette.surface3,
     overflow: 'hidden',
     ...shadow.card,

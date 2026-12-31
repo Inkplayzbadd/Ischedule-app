@@ -229,8 +229,8 @@ function createStyles(palette) {
   },
   activePill: {
     position: 'absolute',
-    // Flat accent fill is the AccentGlossFill child (same full-surface
-    // flat fill as the selected-day circle and + buttons).
+    // Blue gloss fill is the AccentGlossFill child (same full-surface
+    // sheen as the selected-day circle and + buttons).
     top: 4,
     bottom: 4,
     left: 4,

@@ -457,15 +457,16 @@ function createStyles(palette) {
     height: 40,
     borderRadius: 20,
     backgroundColor: palette.accent,
-    // sw207 (unslop): neutral shadow only - no accent glow halo.
-    shadowColor: '#000000',
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
+    shadowColor: palette.accent,
+    shadowOpacity: 0.55,
+    shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
-  // Flat accent fill (sw207): the gloss gradient layers are gone;
-  // AccentGlossFill paints this same flat accent underneath.
+  // Solid accent fill under the gloss gradient layers: on iOS
+  // the gradient alone can leave parts of the circle unpainted,
+  // so the circle's own background guarantees a full fill and
+  // the gradient just adds shading on top.
   cellBubble: {
     width: 40,
     height: 40,

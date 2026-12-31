@@ -1317,11 +1317,11 @@ function createStyles(palette) {
     borderRadius: radius.lg,
     paddingVertical: 12,
     alignItems: 'center',
-    // sw207 (unslop): flat accent fill + neutral shadow only, no glow.
+    // Same glow as the Add event button (gloss fill above + accent halo).
     overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
+    shadowColor: palette.accent,
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
     shadowOffset: { width: 0, height: 2 },
     elevation: 6,
   },
