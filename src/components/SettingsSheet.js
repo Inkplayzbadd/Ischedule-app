@@ -481,6 +481,11 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
   // Last converted PDF, kept for the Download button (sw154).
   const [pdfResult, setPdfResult] = useState(null);
   const pdfSeqRef = useRef(0);
+  // sw180: main sheet ScrollView ref + the PDF card's Y in the
+  // scroll content, so adding items can auto-scroll the card
+  // (and its Convert button) fully into view.
+  const bodyScrollRef = useRef(null);
+  const pdfCardYRef = useRef(0);
 
   useEffect(() => {
     if (!visible) return;
@@ -516,6 +521,17 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       const have = new Set(prev.map((item) => item.uri));
       return [...prev, ...next.filter((item) => !have.has(item.uri))];
     });
+    // sw180: once the new rows lay out, nudge the sheet so the
+    // whole Images to PDF card (Convert button included, now
+    // directly under the upload box) is fully visible.
+    setTimeout(() => {
+      if (bodyScrollRef.current && pdfCardYRef.current > 0) {
+        bodyScrollRef.current.scrollTo({
+          y: Math.max(0, pdfCardYRef.current - spacing.sm),
+          animated: true,
+        });
+      }
+    }, 60);
   }, []);
 
   const handleAddPdfPhotos = useCallback(async () => {
@@ -900,6 +916,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
         </View>
 
         <ScrollView
+          ref={bodyScrollRef}
           style={styles.body}
           contentContainerStyle={styles.bodyContent}
           showsVerticalScrollIndicator
@@ -993,7 +1010,12 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           />
         </View>
 
-        <View style={[styles.settingsCard, styles.pdfCard]}>
+        <View
+          style={[styles.settingsCard, styles.pdfCard]}
+          onLayout={(event) => {
+            pdfCardYRef.current = event.nativeEvent.layout.y;
+          }}
+        >
           <View style={styles.settingRow}>
             <Ionicons
               name="document-text-outline"
@@ -1045,32 +1067,9 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
               </Pressable>
             </View>
           </View>
-          {pdfItems.map((item) => (
-            <View key={item.id} style={styles.pdfItemRow}>
-              {item.kind === 'image' ? (
-                <Image source={{ uri: item.uri }} style={styles.pdfThumb} resizeMode="cover" />
-              ) : (
-                <View style={[styles.pdfThumb, styles.pdfFileThumb]}>
-                  <Ionicons
-                    name={item.kind === 'pdf' ? 'document-outline' : 'text-outline'}
-                    size={20}
-                    color={palette.textFaint}
-                  />
-                </View>
-              )}
-              <Text style={styles.pdfItemName} numberOfLines={1}>
-                {item.name}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Remove item"
-                hitSlop={8}
-                onPress={() => handleRemovePdfItem(item.id)}
-              >
-                <Ionicons name="close-circle" size={20} color={palette.textFaint} />
-              </Pressable>
-            </View>
-          ))}
+          {/* sw180: Convert sits directly below the upload box,
+              above the added rows, so it stays immediately
+              visible however many items are added. */}
           <View style={styles.pdfConvertRow}>
             <Pressable
               accessibilityRole="button"
@@ -1103,6 +1102,44 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
               </Pressable>
             ) : null}
           </View>
+          {/* sw180: rows scroll inside a 180pt cap (nested in the
+              sheet's own scroller) instead of growing the card
+              unbounded and pushing Convert off-screen. */}
+          {pdfItems.length ? (
+            <ScrollView
+              nestedScrollEnabled
+              style={styles.pdfItemsScroll}
+              showsVerticalScrollIndicator={false}
+            >
+              {pdfItems.map((item) => (
+            <View key={item.id} style={styles.pdfItemRow}>
+              {item.kind === 'image' ? (
+                <Image source={{ uri: item.uri }} style={styles.pdfThumb} resizeMode="cover" />
+              ) : (
+                <View style={[styles.pdfThumb, styles.pdfFileThumb]}>
+                  <Ionicons
+                    name={item.kind === 'pdf' ? 'document-outline' : 'text-outline'}
+                    size={20}
+                    color={palette.textFaint}
+                  />
+                </View>
+              )}
+              <Text style={styles.pdfItemName} numberOfLines={1}>
+                {item.name}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Remove item"
+                hitSlop={8}
+                onPress={() => handleRemovePdfItem(item.id)}
+              >
+                <Ionicons name="close-circle" size={20} color={palette.textFaint} />
+              </Pressable>
+            </View>
+              ))}
+            </ScrollView>
+          ) : null}
+
           {pdfStatus ? (
             <Text
               style={[
@@ -1272,6 +1309,11 @@ function createStyles(palette) {
     fontSize: 16,
     fontWeight: '500',
     color: palette.text,
+  },
+  // sw180: added-items list scrolls within 180pt so it can
+  // never push the Convert row off the bottom of the screen.
+  pdfItemsScroll: {
+    maxHeight: 180,
   },
   pdfItemRow: {
     flexDirection: 'row',
