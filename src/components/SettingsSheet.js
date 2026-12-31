@@ -21,7 +21,6 @@ import AccentGlossFill from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import { getAlarmKitStatus } from '../utils/alarmKit';
-import { APP_VERSION } from '../version';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -951,7 +950,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
             </Text>
           ) : null}
         </View>
-        <Text style={styles.versionText}>Version {APP_VERSION}</Text>
         </ScrollView>
 
       </Animated.View>
@@ -1200,13 +1198,6 @@ function createStyles(palette) {
     fontSize: 12,
     color: palette.textDim,
     marginTop: 2,
-  },
-  versionText: {
-    textAlign: 'center',
-    fontSize: 12,
-    color: palette.textFaint,
-    marginTop: spacing.lg,
-    marginBottom: spacing.md,
   },
   selectorValue: {
     fontSize: 15,

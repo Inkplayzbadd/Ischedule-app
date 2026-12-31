@@ -88,6 +88,7 @@ import TimerPage from './src/components/TimerPage';
 import IconButton from './src/components/IconButton';
 import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
+import { APP_VERSION } from './src/version';
 import StartupErrorBoundary from './src/components/StartupErrorBoundary';
 
 export default function App() {
@@ -3016,6 +3017,10 @@ function AppShell() {
           ) : null}
         </View>
 
+        {/* Version counter: centred on its own line right below
+            the Schedule/Tasks/Timer pill. */}
+        <Text style={styles.versionText}>Version {APP_VERSION}</Text>
+
         {activeNotice ? (
           <Banner tone="warn" icon="cloud-offline-outline" message={activeNotice} />
         ) : null}
@@ -3285,7 +3290,7 @@ function AppShell() {
                           inputRange: [0, 1],
                           // Starts tucked up behind the top pill
                           // (header), drops down to its place.
-                          outputRange: [-72, 0],
+                          outputRange: [-92, 0],
                         }),
                       },
                     ],
@@ -3815,6 +3820,12 @@ function createStyles(palette) {
   },
 
   /* top bar */
+  versionText: {
+    textAlign: 'center',
+    fontSize: 12,
+    color: palette.textFaint,
+    marginTop: spacing.xs,
+  },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
