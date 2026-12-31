@@ -5,7 +5,6 @@ import { MENU_POPOVER, colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing, p
 import { categoryKey } from '../data/todosRepository';
 import TodoCard from './TodoCard';
 import AnchoredPopover from './AnchoredPopover';
-import { DangerGlossFill } from './AccentGlossFill';
 import { animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 
@@ -389,8 +388,7 @@ export default function TodoBoard({
               pressed && styles.popRowPressed,
             ]}
           >
-            <DangerGlossFill />
-            <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color="#FFFFFF" />
+            <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color={palette.danger} />
             <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
           </Pressable>
         </AnchoredPopover>
@@ -513,7 +511,6 @@ function createStyles(palette) {
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: MENU_POPOVER.gearRowBorderRadius,
-    overflow: 'hidden',
   },
   popRowPressed: {
     backgroundColor: palette.surface3,
@@ -524,8 +521,7 @@ function createStyles(palette) {
     color: palette.text,
   },
   actionTextDanger: {
-    // Sits on the glossy red delete-row fill (DangerGlossFill).
-    color: '#FFFFFF',
+    color: palette.danger,
   },
   emptyBody: {
     height: 44,

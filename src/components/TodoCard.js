@@ -940,8 +940,7 @@ export default function TodoCard({
             pressed && styles.popRowPressed,
           ]}
         >
-          <DangerGlossFill />
-          <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color="#FFFFFF" />
+          <Ionicons name="trash-outline" size={MENU_POPOVER.iconSize} color={palette.danger} />
           <Text style={[styles.actionText, styles.actionTextDanger]}>Delete</Text>
         </Pressable>
       </AnchoredPopover>
@@ -1748,7 +1747,6 @@ function createStyles(palette) {
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: MENU_POPOVER.gearRowBorderRadius,
-    overflow: 'hidden',
   },
   popRowPressed: {
     backgroundColor: palette.surface3,
@@ -1759,8 +1757,7 @@ function createStyles(palette) {
     color: palette.text,
   },
   actionTextDanger: {
-    // Sits on the glossy red delete-row fill (DangerGlossFill).
-    color: '#FFFFFF',
+    color: palette.danger,
   },
   renameButton: {
     width: 26,
