@@ -6,7 +6,7 @@
     <!-- viewport-fit=cover lets env(safe-area-inset-*) report the real
          Dynamic Island / home-indicator insets inside a Capacitor
          WebView (iPhone 15 Plus and friends) instead of 0. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Schedule</title>
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
@@ -55,10 +55,23 @@
         box-sizing: border-box;
       }
       #root {
+        /* sw176: lock the mount point the same way as html/body so
+           the outer viewport can never pan or scroll behind the
+           app (inner RN scrollers are unaffected). */
+        position: fixed;
+        inset: 0;
+        width: 100%;
         box-sizing: border-box;
         height: 100%;
         height: 100dvh;
         overflow: hidden;
+        overscroll-behavior: none;
+      }
+      /* sw176: iOS WKWebView auto-zooms a focused field whose font
+         is smaller than 16px. Forcing every field to 16px removes
+         that zoom trigger app-wide (native and web shells). */
+      input, textarea, select {
+        font-size: 16px !important;
       }
     </style>
     <link rel="icon" href="/favicon.ico" />
@@ -94,16 +107,47 @@
       })();
     </script>
     <script>
-      // sw157: iOS WKWebView must never pan/scroll the outer
-      // viewport when the keyboard opens (e.g. New Category
-      // input). Force back to (0, 0) the moment the visual
-      // viewport shifts, and again shortly after any focusin.
-      if (window.visualViewport) {
-        window.visualViewport.addEventListener('scroll', function () { window.scrollTo(0, 0); });
-      }
-      document.addEventListener('focusin', function () {
-        setTimeout(function () { window.scrollTo(0, 0); }, 50);
-      });
+      // sw176: permanently pin the outer viewport at (0, 0) in
+      // iOS WKWebView. Tapping any TextInput or opening any
+      // modal/keyboard must never zoom, pan, or scroll the page
+      // behind the app — only inner RN scrollers move. Pin on
+      // every outer scroll/resize, and keep re-pinning on
+      // requestAnimationFrame for 400ms after any field focus so
+      // the keyboard animation itself cannot drag the viewport.
+      (function () {
+        var lockUntil = 0;
+        var rafId = null;
+        function pin() { window.scrollTo(0, 0); }
+        function tick() {
+          pin();
+          if (Date.now() < lockUntil) {
+            rafId = requestAnimationFrame(tick);
+          } else {
+            rafId = null;
+          }
+        }
+        function arm() {
+          lockUntil = Date.now() + 400;
+          pin();
+          if (rafId == null) rafId = requestAnimationFrame(tick);
+        }
+        window.addEventListener('scroll', pin, { passive: true });
+        window.addEventListener('resize', pin, { passive: true });
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('scroll', pin, { passive: true });
+          window.visualViewport.addEventListener('resize', pin, { passive: true });
+        }
+        document.addEventListener('focusin', function (event) {
+          var t = event.target;
+          var tag = t && t.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) {
+            arm();
+          } else {
+            pin();
+          }
+        });
+        document.addEventListener('focusout', pin);
+      })();
     </script>
   </body>
 </html>

@@ -55,8 +55,18 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
     if (Platform.OS === 'web') {
       const viewport = typeof window !== 'undefined' ? window.visualViewport : null;
       if (!viewport) return undefined;
-      const update = () =>
-        kbAnim.setValue(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+      const update = () => {
+        // sw176: glide to the visual-viewport gap (keyboard
+        // height) instead of snapping, so the sheet rises
+        // smoothly above the keyboard in WKWebView/web.
+        kbAnim.stopAnimation();
+        Animated.timing(kbAnim, {
+          toValue: Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop),
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: false,
+        }).start();
+      };
       viewport.addEventListener('resize', update);
       viewport.addEventListener('scroll', update);
       update();
@@ -277,6 +287,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                 onBlur={blurAccessoryTarget}
                 placeholder="New category"
                 placeholderTextColor={palette.textFaint}
+                autoFocus={false}
                 style={styles.input}
                 returnKeyType="done"
                 onSubmitEditing={handleCreate}
@@ -422,7 +433,9 @@ function createStyles(palette) {
     borderRadius: radius.lg,
     backgroundColor: '#000000',
     paddingHorizontal: spacing.md,
-    fontSize: 15,
+    // sw176: 16px = iOS WKWebView never auto-zooms this field on
+    // focus (the global CSS rule in index.html enforces it too).
+    fontSize: 16,
     color: palette.text,
     userSelect: 'auto',
   },
