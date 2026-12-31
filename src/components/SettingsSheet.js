@@ -587,46 +587,50 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       if (Platform.OS === 'web') {
         const blob = new Blob([bytes], { type: 'application/pdf' });
         const url = URL.createObjectURL(blob);
-        // sw159: <a download> clicks are swallowed by iOS
-        // WKWebView (no download manager), so on iOS hand the
-        // file to the share sheet instead, falling back to
-        // opening the blob in a viewer tab. Desktop keeps the
-        // plain download anchor. URL stays alive a minute so
-        // the viewer/share target can read it.
+        // sw159/sw160: <a download> clicks are swallowed by
+        // iOS WKWebView and by sandboxed preview iframes (no
+        // allow-downloads), so delivery depends on context:
+        //   - iOS or embedded (preview iframe): share sheet
+        //     with the actual File first, then a viewer tab,
+        //     then the blob in this same tab (back returns).
+        //   - plain desktop top-level: download anchor.
+        // URL stays alive a minute so the target can read it.
         const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
         const isIOS = /iPad|iPhone|iPod/.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        let inIframe = false;
+        try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
+        const clickAnchor = () => {
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = fileName;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+        };
         let delivered = false;
-        if (isIOS && typeof navigator !== 'undefined' && navigator.canShare && navigator.share) {
-          try {
-            const file = new File([blob], fileName, { type: 'application/pdf' });
-            if (navigator.canShare({ files: [file] })) {
-              await navigator.share({ files: [file], title: fileName });
-              delivered = true;
+        if (isIOS || inIframe) {
+          if (typeof navigator !== 'undefined' && navigator.canShare && navigator.share) {
+            try {
+              const file = new File([blob], fileName, { type: 'application/pdf' });
+              if (navigator.canShare({ files: [file] })) {
+                await navigator.share({ files: [file], title: fileName });
+                delivered = true;
+              }
+            } catch (e) {
+              delivered = e?.name === 'AbortError';
             }
-          } catch (e) {
-            if (e?.name !== 'AbortError') delivered = false;
-            else delivered = true; // user dismissed the share sheet themselves
           }
-        }
-        if (!delivered) {
-          if (isIOS) {
+          if (!delivered) {
             const opened = window.open(url, '_blank');
-            if (!opened) {
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = fileName;
-              document.body.appendChild(link);
-              link.click();
-              link.remove();
-            }
-          } else {
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = fileName;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
+            delivered = Boolean(opened);
           }
+          if (!delivered) {
+            window.location.href = url;
+            delivered = true;
+          }
+        } else {
+          clickAnchor();
+          delivered = true;
         }
         setTimeout(() => URL.revokeObjectURL(url), 60000);
       } else {
