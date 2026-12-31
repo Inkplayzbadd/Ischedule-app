@@ -27,6 +27,12 @@ export function getLocalNotificationsPlugin() {
 // Deterministic positive int32 id for a string key (Capacitor
 // notification ids must be int32 numbers). Same key -> same id,
 // so cancels derive the id without storing it.
+// Capacitor's iOS ISO8601DateFormatter rejects fractional
+// seconds (.123Z) - every `at` we pass must be millisecond-free.
+function isoNoMillis(date) {
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 export function numericIdForKey(key) {
   const s = String(key || 'timer');
   let h = 5381;
@@ -187,31 +193,33 @@ async function anyPending(plugin, expectedIds) {
   }
 }
 
-// Silent test probe (sw138, de-alerted sw140): schedules one
-// notification (id 12345, "Test Alarm" / "Ringing now!", +5s by
-// default) and reports status to the caller without popups.
+// Test probe (sw138/sw141): schedules one notification (id
+// 12345, "Test Alarm" / "Ringing now!", +5s by default), then
+// alerts "Scheduled for: <fireDate> | Pending: <json>" so the
+// tapped schedule can be eyeballed against getPending().
 // Used by the Settings test button.
 export async function diagnoseLocalNotifications({ id = 12345, title = 'Test Alarm', body = 'Ringing now!', seconds = 5 } = {}) {
   const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.LocalNotifications : null;
   if (!plugin) return { ok: false, missing: true };
   try {
     const perm = await plugin.requestPermissions();
+    const fireDate = isoNoMillis(new Date(Date.now() + seconds * 1000));
     await plugin.schedule({
       notifications: [
         {
           id,
           title,
           body,
-          schedule: { at: new Date(Date.now() + seconds * 1000).toISOString() },
+          schedule: { at: fireDate },
         },
       ],
     });
-    let pendingCount = 0;
+    let pending = null;
     try {
-      const pending = typeof plugin.getPending === 'function' ? await plugin.getPending() : null;
-      pendingCount = pending?.notifications?.length ?? 0;
+      pending = typeof plugin.getPending === 'function' ? await plugin.getPending() : null;
     } catch (e) {}
-    return { ok: true, perm, pendingCount };
+    try { alert('Scheduled for: ' + fireDate + ' | Pending: ' + JSON.stringify(pending)); } catch (e) {}
+    return { ok: true, perm, pendingCount: pending?.notifications?.length ?? 0, fireDate };
   } catch (e) {
     console.warn('[LocalNotifications] test schedule failed:', e?.message || e);
     return { ok: false, error: e };
@@ -244,13 +252,9 @@ export async function scheduleLocalNotification({ key, title, body, seconds, ext
           id,
           title: title || 'Timer',
           body: body || 'Time is up!',
-          // Plugin source (v9): a not-found sound name falls back
-          // to the system default chime, while omitting `sound`
-          // delivers silently - so each burst ring keeps 'default'.
-          sound: 'default',
           extra: burstExtra(extra, useKey, i, { burstScope: 'once', burstIds: expectedIds }),
           schedule: {
-            at: new Date(baseTime + i * BURST_INTERVAL_MS).toISOString(),
+            at: isoNoMillis(new Date(baseTime + i * BURST_INTERVAL_MS)),
           },
         })),
       });
@@ -389,7 +393,6 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
         id: seriesId,
         title: title || 'Alarm',
         body: body || 'Alarm ringing now',
-        sound: 'default',
         extra: burstExtra(extra, useKey, 0, { burstScope: 'weekly', weekday: spec.weekday, followerIds }),
         schedule: {
           on: { weekday: spec.weekday, hour: spec.hour, minute: spec.minute },
@@ -403,10 +406,9 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
           id: followerId,
           title: title || 'Alarm',
           body: body || 'Alarm ringing now',
-          sound: 'default',
           extra: burstExtra(extra, useKey, i, { burstScope: 'weekly', weekday: spec.weekday, followerIds }),
           schedule: {
-            at: new Date(occAt + i * BURST_INTERVAL_MS).toISOString(),
+            at: isoNoMillis(new Date(occAt + i * BURST_INTERVAL_MS)),
           },
         });
       }
