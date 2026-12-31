@@ -170,3 +170,23 @@ export async function cancelTimerBridge(alarmKitId) {
     await cancelAlarmKitAlarm(alarmKitId);
   }
 }
+
+// Diagnostics for the Main Settings status row. Without
+// requestAuth this never prompts: linked = native module in the
+// build, available = iOS 26+ runtime. With requestAuth it also
+// resolves the live authorization state (prompting the system
+// permission dialog only when undetermined) - call that from an
+// explicit user tap, e.g. the settings row.
+export async function getAlarmKitStatus(requestAuth = false) {
+  const mod = getAlarmKitModule();
+  if (!mod) return { linked: false, available: false, authorization: 'unavailable' };
+  const available = await isAlarmKitAvailable();
+  if (!available) return { linked: true, available: false, authorization: 'unavailable' };
+  if (!requestAuth) return { linked: true, available: true, authorization: 'unknown' };
+  try {
+    const authorization = await mod.requestAuthorization();
+    return { linked: true, available: true, authorization };
+  } catch (e) {
+    return { linked: true, available: true, authorization: 'error' };
+  }
+}
