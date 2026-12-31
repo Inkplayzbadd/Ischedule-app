@@ -22,7 +22,7 @@ import {
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { DEFAULT_EVENT_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
+import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AccentGlossFill, { DangerGlossFill, GlossSheenFill } from './AccentGlossFill';
 import {
   formatMinutes,
@@ -114,7 +114,10 @@ export default function EventEditor({
   // sw185: while a time wheel is being dragged, the sheet's
   // ScrollView stands still (like TimerPage's alarm editor).
   const [wheelActive, setWheelActive] = useState(false);
-  const [color, setColor] = useState(DEFAULT_EVENT_COLOR);
+  // sw195: no colour preselected on a fresh Add Event (editing
+  // seeds the event's own colour on open below); saving with none
+  // tapped still defaults to blue in the repository sanitizer.
+  const [color, setColor] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const scrollRef = useRef(null);
@@ -160,7 +163,7 @@ export default function EventEditor({
     );
     setEditingPresetIndex(null);
     setOpenTimeSection(null);
-    setColor(initial?.color || DEFAULT_EVENT_COLOR);
+    setColor(initial?.color || '');
     setNotes(initial?.notes || '');
     setError('');
   } else if (!visible && wasVisible) {

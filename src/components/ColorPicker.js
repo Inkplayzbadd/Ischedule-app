@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { EVENT_COLORS, colorFor, palette, spacing, paletteLight, useTheme } from '../theme';
+import { EVENT_COLORS, colorFor, isHexColor, palette, spacing, paletteLight, useTheme } from '../theme';
 import HsvColorPicker from './HsvColorPicker';
 import useRecentColors from '../hooks/useRecentColors';
 
@@ -28,18 +28,23 @@ export default function ColorPicker({ value, onChange }) {
   const current = colorFor(value);
   const { recents, record } = useRecentColors();
   const isPresetValue = EVENT_COLORS.some((color) => color.key === value);
+  const isHexValue = isHexColor(value);
+  // sw195: a fresh Add Event starts with no colour selected
+  // (value ''); only a preset key or a custom hex counts as a
+  // selection — no preset ring, no spectrum ring, picker closed.
+  const hasSelection = isPresetValue || isHexValue;
   // Spectrum ring lights up for a custom hex that is not simply
   // the recent swatch currently picked.
-  const spectrumSelected = !isPresetValue && !recents.includes(value);
-  const [customOpen, setCustomOpen] = useState(() => !isPresetValue);
+  const spectrumSelected = isHexValue && !recents.includes(value);
+  const [customOpen, setCustomOpen] = useState(() => isHexValue);
 
-  // An external reset to a preset (the editor re-seeds its colour
-  // every time it opens) collapses the custom section. Toggling
-  // the spectrum open does not change `value`, so manual opening
-  // is unaffected; preset/recent picks also close it directly.
+  // An external reset to a preset (or to no colour, on Add Event)
+  // collapses the custom section. Toggling the spectrum open does
+  // not change `value`, so manual opening is unaffected;
+  // preset/recent picks also close it directly.
   useEffect(() => {
-    if (isPresetValue) setCustomOpen(false);
-  }, [isPresetValue]);
+    if (isPresetValue || !hasSelection) setCustomOpen(false);
+  }, [isPresetValue, hasSelection]);
 
   const handlePreset = (color) => {
     record(color.key, { immediate: true });
@@ -132,7 +137,7 @@ export default function ColorPicker({ value, onChange }) {
         </Pressable>
       </View>
 
-      <Text style={styles.label}>{current.label}</Text>
+      {hasSelection ? <Text style={styles.label}>{current.label}</Text> : null}
 
       {customOpen ? (
         <View style={styles.section}>
