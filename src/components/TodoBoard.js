@@ -429,13 +429,13 @@ export default function TodoBoard({
 function createStyles(palette) {
   return StyleSheet.create({
   grid: {
-    gap: 8,
-    // sw147: boxes shifted left and slightly larger (8pt left /
-    // 12pt right inset instead of 16pt) with all four rounded
+    gap: 6,
+    // sw147/sw150: boxes shifted left and larger (4pt left /
+    // 8pt right inset, 6pt row gap) with all four rounded
     // corners still visible (never clip). Cells stay flex:1, so
     // the box beside each one keeps an equal share of the row.
-    paddingLeft: spacing.sm,
-    paddingRight: spacing.md,
+    paddingLeft: spacing.xs,
+    paddingRight: spacing.sm,
   },
   // Pushes the category boxes down from the top of the Tasks page
   // (they sat flush under the header); skipped when a mode bar
@@ -447,7 +447,7 @@ function createStyles(palette) {
   gridRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 8,
+    gap: 6,
   },
   gridCell: {
     flex: 1,
