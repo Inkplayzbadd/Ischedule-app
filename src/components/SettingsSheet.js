@@ -20,13 +20,14 @@ import AnchoredPopover from './AnchoredPopover';
 import AccentGlossFill from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
-import { getLocalNotificationStatus } from '../utils/alarmKit';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { buildPdfFromItems, base64ToBytes, bytesToBase64, classifyFileAsset, sniffImageFormat } from '../utils/pdfConvert';
+import { startAlarmChime } from '../utils/alarmKit';
+import { unlockAlarmAudio } from '../utils/alarmSounds';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -89,14 +90,6 @@ function SettingsSwitch({ value }) {
 }
 
 /** One switch row in the settings card: icon, label, switch. */
-function notificationStatusLabel(status) {
-  if (!status.linked) return 'Local Notifications unavailable';
-  if (status.permission === 'granted') return 'Enabled';
-  if (status.permission === 'denied') return 'Denied — enable in iPhone Settings';
-  if (status.permission === 'error') return 'Check failed — tap to retry';
-  return 'Tap to allow notifications';
-}
-
 function SettingRow({ icon, label, checked, onPress, children }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
@@ -431,19 +424,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     }, 900);
     return () => clearTimeout(safety);
   }, [visible, progress]);
-
-  // Local notifications permission row: silent check on open
-  // (checkPermissions, never prompts); a tap requests permission,
-  // which surfaces the system prompt when undetermined (sw131).
-  const [notifStatusText, setNotifStatusText] = useState('Checking…');
-  const refreshNotificationStatus = useCallback(async (request) => {
-    setNotifStatusText('Checking…');
-    const status = await getLocalNotificationStatus(request);
-    setNotifStatusText(notificationStatusLabel(status));
-  }, []);
-  useEffect(() => {
-    if (visible) refreshNotificationStatus(false);
-  }, [visible, refreshNotificationStatus]);
 
   const appendPdfItems = useCallback((next) => {
     if (!next.length) return;
@@ -811,26 +791,26 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           </SettingRow>
           <View style={styles.rowSeparator} />
           <Pressable
-            onPress={() => refreshNotificationStatus(true)}
+            onPress={() => { unlockAlarmAudio(); startAlarmChime('Test Sound', 'Radar'); }}
             accessibilityRole="button"
-            accessibilityLabel="Local notifications"
+            accessibilityLabel="Test Sound"
             style={({ pressed }) => [
               styles.settingRow,
               pressed && styles.settingRowPressed,
             ]}
           >
             <Ionicons
-              name="notifications-outline"
+              name="volume-high-outline"
               size={23}
               color={palette.text}
               style={styles.settingRowIcon}
             />
-            <View style={styles.alarmKitTextWrap}>
+            <View style={styles.testSoundTextWrap}>
               <Text style={styles.settingRowLabel} numberOfLines={1}>
-                Local notifications
+                Test Sound
               </Text>
-              <Text style={styles.alarmKitStatus} numberOfLines={2}>
-                {notifStatusText}
+              <Text style={styles.testSoundStatus} numberOfLines={2}>
+                Plays the alarm chime — tap Dismiss to stop
               </Text>
             </View>
           </Pressable>
@@ -1187,11 +1167,11 @@ function createStyles(palette) {
     fontWeight: '500',
     color: palette.text,
   },
-  alarmKitTextWrap: {
+  testSoundTextWrap: {
     flex: 1,
     minWidth: 0,
   },
-  alarmKitStatus: {
+  testSoundStatus: {
     fontSize: 12,
     color: palette.textDim,
     marginTop: 2,

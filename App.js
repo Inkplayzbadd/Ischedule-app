@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
-import { onLocalNotificationTap, scheduleSnoozeNotification } from './src/utils/alarmKit';
+import { cancelRemainingBurst, onLocalNotificationReceived, onLocalNotificationTap, scheduleSnoozeNotification, startAlarmChime } from './src/utils/alarmKit';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -878,6 +878,19 @@ function AppShell() {
     });
   }, []);
 
+  // A scheduled notification arriving while the app is OPEN:
+  // cancel the rest of its 3-second burst (the user is already
+  // here) and loop the Web Audio tone until Dismiss/Close.
+  useEffect(() => {
+    return onLocalNotificationReceived((evt) => {
+      const n = evt?.notification || evt || {};
+      const extra = n.extra || {};
+      if (extra.kind === 'test') return;
+      cancelRemainingBurst(extra).catch(() => {});
+      startAlarmChime(extra.label || n.title || 'Alarm', extra.soundName);
+    });
+  }, []);
+
   // The hamburger menu is a compact popover anchored to the button
   // (same treatment as Restore Data): measure the button, then let
   // AnchoredPopover scale/fade it in from that spot.
@@ -1177,9 +1190,7 @@ function AppShell() {
             reloadTimerRef.current = setTimeout(tryReload, 1000);
             return;
           }
-          const url = new URL(window.location.href);
-          url.searchParams.set('v', serverTag);
-          window.location.href = url.toString();
+          window.location.reload();
         };
         tryReload();
       } catch (e) {
@@ -3505,7 +3516,7 @@ function AppShell() {
                   : 'none'
               }
             >
-              <TimerPage />
+              <TimerPage events={events} />
             </View>
           </Animated.View>
         </Animated.View>

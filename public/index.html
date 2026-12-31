@@ -62,5 +62,27 @@
     </noscript>
     <!-- The root element for your Expo app. -->
     <div id="root"></div>
+    <script>
+      // Boot watchdog (sw148): if the app never mounts (e.g. a
+      // stale cached index pointing at a bundle a new deploy has
+      // already replaced), reload once to fetch the fresh index.
+      // Guarded to at most one retry per minute; a mounted app
+      // clears the flag, so this never loops over a healthy boot.
+      (function () {
+        var KEY = 'ischedule.bootRetry';
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.children.length > 0) {
+            try { sessionStorage.removeItem(KEY); } catch (e) {}
+            return;
+          }
+          var last = 0;
+          try { last = Number(sessionStorage.getItem(KEY) || 0); } catch (e) {}
+          if (Date.now() - last < 60000) return;
+          try { sessionStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+          window.location.reload();
+        }, 8000);
+      })();
+    </script>
   </body>
 </html>

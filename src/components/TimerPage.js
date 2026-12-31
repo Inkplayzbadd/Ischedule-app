@@ -19,6 +19,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
 import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
+import { previewAlarmSound, unlockAlarmAudio } from '../utils/alarmSounds';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
@@ -251,6 +252,7 @@ async function scheduleAlarm(alarm) {
         label: alarm.label || 'Alarm',
         snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
         snoozeOn: alarm.snoozeOn !== false,
+        soundName: ALARM_SOUNDS[alarm.soundIdx || 0] || 'None',
       };
       if (days.some(Boolean)) {
         // Repeat-day alarms: one native weekly repeating
@@ -268,7 +270,10 @@ async function scheduleAlarm(alarm) {
             .filter(Boolean),
           fallbackSeconds: secondsUntilAlarm(alarm),
         });
-        return { ids: [], alarmKitId: res || 'capacitor-failed' };
+        return {
+          ids: Array.isArray(res?.ids) ? res.ids : [],
+          alarmKitId: res?.key || res || 'capacitor-failed',
+        };
       }
       const res = await startTimerBridge({
         seconds: secondsUntilAlarm(alarm),
@@ -277,7 +282,10 @@ async function scheduleAlarm(alarm) {
         extra: alarmExtra,
         key: `alarm-${alarm.id}`,
       });
-      return { ids: [], alarmKitId: res || 'capacitor-failed' };
+      return {
+        ids: Array.isArray(res?.ids) ? res.ids : [],
+        alarmKitId: res?.key || res || 'capacitor-failed',
+      };
     }
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
@@ -326,7 +334,12 @@ async function cancelAlarm(alarm) {
   // Capacitor shell: stopping/deleting an alarm cancels its
   // scheduled local notification (same exclusivity as timers).
   if (getLocalNotificationsPlugin()) {
-    await cancelTimerBridge(`alarm-${alarm.id}`);
+    // Stored burst ids (persisted on the alarm) plus the stable
+    // key's derived set clears the whole burst/series.
+    await cancelTimerBridge({
+      key: `alarm-${alarm.id}`,
+      ids: [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean),
+    });
     return;
   }
   const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
@@ -339,6 +352,21 @@ async function cancelAlarm(alarm) {
   }
 }
 
+
+// Notification body (sw144): "[D MMM] [titles that day]" with
+// no year, e.g. "31 Dec Study Math". Matches events by local
+// YYYY-MM-DD (same field eventsOn uses). Falls back to the
+// timer/alarm label, else "No events planned".
+function formatEndNotificationBody(fireDateMs, eventsList, labelText) {
+  const d = new Date(fireDateMs);
+  const dateNoYear = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const isoDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const matchingEvents = (eventsList || []).filter((e) => e && e.date === isoDate);
+  if (matchingEvents.length > 0) {
+    return `${dateNoYear} ${matchingEvents.map((e) => e.title).join(', ')}`;
+  }
+  return labelText ? `${dateNoYear} ${labelText}` : `${dateNoYear} No events planned`;
+}
 
 function formatTimerDuration(totalSeconds) {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -360,16 +388,24 @@ function timerSublabel(totalSeconds, label) {
   return `${s} sec`;
 }
 
-async function scheduleTimerEnd(endsAt, label, totalSeconds) {
+async function scheduleTimerEnd(endsAt, label, totalSeconds, soundName) {
   // Capacitor LocalNotifications first when present (exclusive);
   // expo local notification only when no Capacitor plugin exists.
+  // soundName rides in the payload so a notification arriving
+  // while the app is open loops the selected preset (sw146).
   const remainingSeconds = Math.max(1, Math.round((endsAt - Date.now()) / 1000));
   const alarmKitId = await startTimerBridge({
     seconds: remainingSeconds,
     label: label || 'Timer',
-    extra: { kind: 'timer', label: label || 'Timer' },
+    extra: { kind: 'timer', label: label || 'Timer', soundName: soundName || undefined },
   });
-  if (alarmKitId) return { notifId: null, alarmKitId };
+  if (alarmKitId) {
+    return {
+      notifId: null,
+      notifIds: Array.isArray(alarmKitId?.ids) ? alarmKitId.ids : [],
+      alarmKitId,
+    };
+  }
   try {
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
@@ -952,7 +988,7 @@ function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onC
   );
 }
 
-export default function TimerPage() {
+export default function TimerPage({ events = [] } = {}) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
@@ -1116,11 +1152,38 @@ export default function TimerPage() {
 
   const toggleAlarm = async (alarm) => {
     if (alarm.on) {
+      await cancelDirectNotification(directAlarmNotifIdRef);
       await cancelAlarm(alarm);
       setAlarms((prev) =>
         prev.map((a) => (a.id === alarm.id ? { ...a, on: false, notifId: null, notifIds: [] } : a)),
       );
       return;
+    }
+    // sw143/sw144: direct LocalNotifications wiring in the
+    // handler (before any early return below) - queues a system
+    // notification straight from the tap, independent of the
+    // bridge burst scheduled under it. Body shows the fire
+    // date + that day's events; id stored for toggle-off
+    // cancel. Missing plugin / throws alert visibly.
+    {
+      const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
+      if (!directPlugin) {
+        try { alert('LocalNotifications plugin missing'); } catch (e) {}
+      } else {
+        try {
+          if (directAlarmNotifIdRef.current) {
+            await window.Capacitor?.Plugins?.LocalNotifications?.cancel({ notifications: [{ id: directAlarmNotifIdRef.current }] });
+            directAlarmNotifIdRef.current = null;
+          }
+          const directId = Math.floor(Math.random() * 2000000000) + 1;
+          await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
+            notifications: [{ id: directId, title: alarm.label || 'Alarm', body: formatEndNotificationBody(Date.now() + secondsUntilAlarm(alarm) * 1000, events, alarm.label), schedule: { at: new Date(Date.now() + secondsUntilAlarm(alarm) * 1000) } }],
+          });
+          directAlarmNotifIdRef.current = directId;
+        } catch (e) {
+          try { alert('Notif Error: ' + (e?.message || e)); } catch (_) {}
+        }
+      }
     }
     // Schedule first so the state we persist carries the id.
     const scheduled = await scheduleAlarm(alarm);
@@ -1134,7 +1197,7 @@ export default function TimerPage() {
       // closed, so leave it off and say why instead of faking on.
       try {
         alert(
-          'Notifications are not allowed, so this alarm cannot ring when the app is closed. Allow notifications (Settings > Local notifications, or iPhone Settings > Ischedule > Notifications), then turn the alarm on again.',
+          'Notifications are not allowed, so this alarm cannot ring when the app is closed. Allow notifications in iPhone Settings > Ischedule > Notifications, then turn the alarm on again.',
         );
       } catch (e) {}
       return;
@@ -1345,6 +1408,19 @@ export default function TimerPage() {
     activeTimerRef.current = activeTimer;
   }, [activeTimer]);
 
+  // sw144: ids of the direct (handler-fired) notifications, so
+  // pause/cancel/toggle-off cancel them via the plugin.
+  const directTimerNotifIdRef = useRef(null);
+  const directAlarmNotifIdRef = useRef(null);
+  const cancelDirectNotification = async (ref) => {
+    const id = ref.current;
+    ref.current = null;
+    if (!id) return;
+    try {
+      await window.Capacitor?.Plugins?.LocalNotifications?.cancel({ notifications: [{ id }] });
+    } catch (e) {}
+  };
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -1406,7 +1482,7 @@ export default function TimerPage() {
       const now = Date.now();
       setNowMs(now);
       if (activeEndsAt <= now) {
-        startAlarmChime(activeTimerRef.current?.label || 'Timer');
+        startAlarmChime(activeTimerRef.current?.label || 'Timer', SOUND_NAMES[activeTimerRef.current?.soundIdx || 0]);
         setActiveTimer(null);
       }
     }, 200);
@@ -1439,7 +1515,7 @@ export default function TimerPage() {
           !alarmChimeFiredRef.current.has(key)
         ) {
           alarmChimeFiredRef.current.add(key);
-          startAlarmChime(alarm.label || 'Alarm');
+          startAlarmChime(alarm.label || 'Alarm', ALARM_SOUNDS[alarm.soundIdx || 0]);
         }
       }
     }, 500);
@@ -1447,22 +1523,49 @@ export default function TimerPage() {
   }, []);
 
   const startTimerFromPicker = async () => {
+    unlockAlarmAudio(); // sw149: iOS gesture unlock (synchronous, pre-await)
     const hms = timerHmsRef.current;
     const totalSeconds = hms.h * 3600 + hms.m * 60 + hms.s;
+    const labelText = timerLabel.trim() || 'Timer';
+    // sw143/sw144: direct LocalNotifications wiring in the
+    // handler (before any early return) - queues a system
+    // notification straight from the tap, independent of the
+    // bridge burst scheduled below. Body shows the fire date +
+    // that day's events; the id is stored so pause/cancel calls
+    // plugin.cancel. Missing plugin / throws alert visibly.
+    {
+      const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
+      if (!directPlugin) {
+        try { alert('LocalNotifications plugin missing'); } catch (e) {}
+      } else {
+        try {
+          if (directTimerNotifIdRef.current) {
+            await window.Capacitor?.Plugins?.LocalNotifications?.cancel({ notifications: [{ id: directTimerNotifIdRef.current }] });
+            directTimerNotifIdRef.current = null;
+          }
+          const directId = Math.floor(Math.random() * 2000000000) + 1;
+          await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
+            notifications: [{ id: directId, title: labelText, body: formatEndNotificationBody(Date.now() + totalSeconds * 1000, events, labelText), schedule: { at: new Date(Date.now() + totalSeconds * 1000) } }],
+          });
+          directTimerNotifIdRef.current = directId;
+        } catch (e) {
+          try { alert('Notif Error: ' + (e?.message || e)); } catch (_) {}
+        }
+      }
+    }
     if (totalSeconds <= 0) return;
     setTimerHms({ ...hms });
-    const labelText = timerLabel.trim() || 'Timer';
     const recentId = `${totalSeconds}|${labelText}`;
     setRecents((prev) => {
       const existing = prev.find((r) => r.totalSeconds === totalSeconds && r.label === labelText);
-      const entry = existing || { id: recentId, totalSeconds, label: labelText };
+      const entry = existing ? { ...existing, soundIdx: timerSoundIdx } : { id: recentId, totalSeconds, label: labelText, soundIdx: timerSoundIdx };
       return [entry, ...prev.filter((r) => r.id !== entry.id)].slice(0, 20);
     });
     const previous = activeTimerRef.current;
     cancelTimerAlerts(previous);
     const endsAt = Date.now() + totalSeconds * 1000;
-    const scheduled = await scheduleTimerEnd(endsAt, labelText, totalSeconds);
-    setActiveTimer({ recentId, label: labelText, totalSeconds, endsAt, remainingMs: null, notifId: scheduled.notifId, alarmKitId: scheduled.alarmKitId });
+    const scheduled = await scheduleTimerEnd(endsAt, labelText, totalSeconds, SOUND_NAMES[timerSoundIdx]);
+    setActiveTimer({ recentId, label: labelText, totalSeconds, soundIdx: timerSoundIdx, endsAt, remainingMs: null, notifId: scheduled.notifId, alarmKitId: scheduled.alarmKitId });
     setNowMs(Date.now());
   };
 
@@ -1471,14 +1574,16 @@ export default function TimerPage() {
     if (!at?.endsAt) return;
     const remainingMs = Math.max(0, at.endsAt - Date.now());
     cancelTimerAlerts(at);
+    cancelDirectNotification(directTimerNotifIdRef).catch(() => {});
     setActiveTimer({ ...at, endsAt: null, remainingMs, notifId: null, alarmKitId: null });
   };
 
   const resumeTimer = async () => {
+    unlockAlarmAudio(); // sw149: same-gesture unlock as Start
     const at = activeTimerRef.current;
     if (!at || at.endsAt || at.remainingMs == null) return;
     const endsAt = Date.now() + at.remainingMs;
-    const scheduled = await scheduleTimerEnd(endsAt, at.label, at.totalSeconds);
+    const scheduled = await scheduleTimerEnd(endsAt, at.label, at.totalSeconds, SOUND_NAMES[at.soundIdx || 0]);
     setActiveTimer({ ...at, endsAt, remainingMs: null, notifId: scheduled.notifId, alarmKitId: scheduled.alarmKitId });
     setNowMs(Date.now());
   };
@@ -1486,6 +1591,7 @@ export default function TimerPage() {
   const cancelActiveTimer = () => {
     const at = activeTimerRef.current;
     cancelTimerAlerts(at);
+    cancelDirectNotification(directTimerNotifIdRef).catch(() => {});
     setActiveTimer(null);
     timerHmsRef.current = { h: 0, m: 0, s: 0 };
     setTimerHms(timerHmsRef.current);
@@ -1499,6 +1605,29 @@ export default function TimerPage() {
   };
 
   const playRecent = async (recent) => {
+    unlockAlarmAudio(); // sw149: iOS gesture unlock (synchronous, pre-await)
+    // sw143/sw144: direct LocalNotifications wiring in the
+    // handler (before any early return) - see startTimerFromPicker.
+    {
+      const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
+      if (!directPlugin) {
+        try { alert('LocalNotifications plugin missing'); } catch (e) {}
+      } else {
+        try {
+          if (directTimerNotifIdRef.current) {
+            await window.Capacitor?.Plugins?.LocalNotifications?.cancel({ notifications: [{ id: directTimerNotifIdRef.current }] });
+            directTimerNotifIdRef.current = null;
+          }
+          const directId = Math.floor(Math.random() * 2000000000) + 1;
+          await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
+            notifications: [{ id: directId, title: recent.label || 'Timer', body: formatEndNotificationBody(Date.now() + recent.totalSeconds * 1000, events, recent.label), schedule: { at: new Date(Date.now() + recent.totalSeconds * 1000) } }],
+          });
+          directTimerNotifIdRef.current = directId;
+        } catch (e) {
+          try { alert('Notif Error: ' + (e?.message || e)); } catch (_) {}
+        }
+      }
+    }
     timerHmsRef.current = {
       h: Math.floor(recent.totalSeconds / 3600),
       m: Math.floor((recent.totalSeconds % 3600) / 60),
@@ -1509,11 +1638,12 @@ export default function TimerPage() {
     const at = activeTimerRef.current;
     cancelTimerAlerts(at);
     const endsAt = Date.now() + recent.totalSeconds * 1000;
-    const scheduled = await scheduleTimerEnd(endsAt, recent.label, recent.totalSeconds);
+    const scheduled = await scheduleTimerEnd(endsAt, recent.label, recent.totalSeconds, SOUND_NAMES[recent.soundIdx || 0]);
     setActiveTimer({
       recentId: recent.id,
       label: recent.label,
       totalSeconds: recent.totalSeconds,
+      soundIdx: typeof recent.soundIdx === 'number' ? recent.soundIdx : 0,
       endsAt,
       remainingMs: null,
       notifId: scheduled.notifId,
@@ -1573,7 +1703,7 @@ export default function TimerPage() {
             <TextInput value={timerLabel} onChangeText={setTimerLabel} style={styles.timerCardInput} placeholder="Timer" placeholderTextColor={palette.textFaint} returnKeyType="done" maxLength={30} />
           </View>
           <View style={styles.timerCardDivider} />
-          <Pressable onPress={() => setTimerSoundIdx((i) => (i + 1) % SOUND_NAMES.length)} accessibilityRole="button" accessibilityLabel="Timer sound" style={styles.timerCardRow}>
+          <Pressable onPress={() => { const next = (timerSoundIdx + 1) % SOUND_NAMES.length; setTimerSoundIdx(next); previewAlarmSound(SOUND_NAMES[next]); }} accessibilityRole="button" accessibilityLabel="Timer sound" style={styles.timerCardRow}>
             <Text style={styles.timerCardLabel}>Sound</Text>
             <View style={styles.timerSoundValue}>
               <Text style={styles.timerCardValue} numberOfLines={1}>{SOUND_NAMES[timerSoundIdx]}</Text>
@@ -1850,6 +1980,7 @@ export default function TimerPage() {
   );
 
   const saveAlarmEditor = async () => {
+    unlockAlarmAudio(); // sw149: iOS gesture unlock (synchronous, pre-await)
     const draft = alarmEditorRef.current;
     if (!draft) return;
     const label = buildAlarmLabel(draft.label, draft.repeatDays);
@@ -2021,7 +2152,7 @@ export default function TimerPage() {
                 </View>
                 <View style={styles.alarmDivider} />
                 <Pressable
-                  onPress={() => updateAlarmDraft({ soundIdx: (draft.soundIdx + 1) % ALARM_SOUNDS.length })}
+                  onPress={() => { const next = ((draft.soundIdx || 0) + 1) % ALARM_SOUNDS.length; updateAlarmDraft({ soundIdx: next }); previewAlarmSound(ALARM_SOUNDS[next]); }}
                   accessibilityRole="button"
                   accessibilityLabel="Alarm sound"
                   style={styles.alarmSettingRow}
