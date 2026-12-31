@@ -792,7 +792,9 @@ function createStyles(palette) {
   summaryText: {
     flex: 1,
     fontSize: 26,
-    fontWeight: '800',
+    // sw189: less bold than the old 800 — semibold reads lighter
+    // under the Morning/Lunch/Evening preset toggle.
+    fontWeight: '600',
     letterSpacing: 0.2,
     color: palette.text,
   },
