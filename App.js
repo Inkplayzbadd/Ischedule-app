@@ -4171,7 +4171,8 @@ function createStyles(palette) {
 
   /* week card */
   weekCard: {
-    marginTop: spacing.lg,
+    // sw171: sit closer under the Version line (8pt gap, was 16pt).
+    marginTop: spacing.sm,
     padding: spacing.md,
     borderRadius: 10,
     backgroundColor: palette.surface,
@@ -4242,7 +4243,8 @@ function createStyles(palette) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: spacing.lg,
+    // sw171: match the closer-to-Version top spacing.
+    marginTop: spacing.sm,
     marginBottom: spacing.md,
     paddingHorizontal: spacing.md,
     paddingVertical: 12,
@@ -4264,7 +4266,8 @@ function createStyles(palette) {
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
-    marginTop: spacing.lg,
+    // sw171: match the closer-to-Version top spacing.
+    marginTop: spacing.sm,
     marginBottom: spacing.md,
     paddingHorizontal: spacing.md,
   },

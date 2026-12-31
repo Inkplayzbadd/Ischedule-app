@@ -439,10 +439,10 @@ function createStyles(palette) {
   },
   // Pushes the category boxes down from the top of the Tasks page
   // (they sat flush under the header); skipped when a mode bar
-  // already occupies that space. (sw147: 16pt instead of 24pt so
-  // the boxes sit a little higher.)
+  // already occupies that space. (sw147: 16pt instead of 24pt;
+  // sw171: 8pt so the boxes sit closer under the Version line.)
   gridTopMargin: {
-    marginTop: spacing.lg,
+    marginTop: spacing.sm,
   },
   gridRow: {
     flexDirection: 'row',
