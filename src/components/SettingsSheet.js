@@ -25,7 +25,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { buildPdfFromItems, base64ToBytes, bytesToBase64, canEmbedImageBytes, classifyFileAsset, sniffImageFormat } from '../utils/pdfConvert';
+import { buildPdfFromItems, base64ToBytes, bytesToBase64, canEmbedImageBytes, classifyFileAsset, readJpegOrientation, sniffImageFormat } from '../utils/pdfConvert';
 import { startAlarmChime } from '../utils/alarmKit';
 import { unlockAlarmAudio } from '../utils/alarmSounds';
 
@@ -333,8 +333,13 @@ async function preparePdfPayload(item) {
   const sniffed = sniffImageFormat(raw);
   // Direct embed only when pdf-lib can really embed the bytes
   // (some JPEGs sniff fine but embedJpg throws) - otherwise fall
-  // through to the transcode attempts below (sw154).
-  if ((sniffed === 'jpg' || sniffed === 'png') && raw.length <= 12 * 1024 * 1024 && (await canEmbedImageBytes(raw, sniffed))) {
+  // through to the transcode attempts below (sw154). EXIF-
+  // rotated JPEGs (orientation != 1: portrait phone photos
+  // stored as landscape pixels) must also transcode so the
+  // rotation is baked in - the PDF page then matches the
+  // photo: portrait page for portrait photos, landscape only
+  // for genuinely horizontal ones (sw166).
+  if ((sniffed === 'jpg' || sniffed === 'png') && raw.length <= 12 * 1024 * 1024 && (await canEmbedImageBytes(raw, sniffed)) && (sniffed === 'png' || readJpegOrientation(raw) === 1)) {
     return { kind: 'image', bytes: raw, format: sniffed, name: item.name };
   }
   // Web browsers cannot decode HEIC/HEIF at all (canvas

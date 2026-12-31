@@ -168,6 +168,58 @@ function wrapTextLines(font, text, fontSize, maxWidth) {
 }
 
 /**
+ * EXIF orientation (tag 0x0112) of a JPEG, 1-8; 1 when absent
+ * or unparsable. Phone photos are usually stored landscape
+ * pixels + orientation 6/8 - pdf-lib ignores EXIF, so without
+ * this check a portrait photo embeds sideways (sw166).
+ */
+export function readJpegOrientation(bytes) {
+  if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
+  const u16 = (o, le) =>
+    le ? bytes[o] | (bytes[o + 1] << 8) : (bytes[o] << 8) | bytes[o + 1];
+  const u32 = (o, le) =>
+    le
+      ? (bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24)) >>> 0
+      : ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0;
+  let off = 2;
+  while (off + 4 <= bytes.length) {
+    if (bytes[off] !== 0xff) {
+      off += 1;
+      continue;
+    }
+    const marker = bytes[off + 1];
+    if (marker === 0xda || marker === 0xd9) break;
+    const segLen = (bytes[off + 2] << 8) | bytes[off + 3];
+    if (segLen < 2) break;
+    if (marker === 0xe1) {
+      // APP1: "Exif\0\0" (6 bytes) then TIFF header: byte-order
+      // (2), magic 42 (2), IFD0 offset (4).
+      const tiff = off + 10;
+      if (tiff + 8 > bytes.length) return 1;
+      if (bytes[tiff - 6] === 0x45 && bytes[tiff - 5] === 0x78) {
+        const le = bytes[tiff] === 0x49 && bytes[tiff + 1] === 0x49;
+        const be = bytes[tiff] === 0x4d && bytes[tiff + 1] === 0x4d;
+        if (!le && !be) return 1;
+        const ifd0 = tiff + u32(tiff + 4, le);
+        if (ifd0 + 2 > bytes.length) return 1;
+        const count = u16(ifd0, le);
+        for (let i = 0; i < count; i += 1) {
+          const entry = ifd0 + 2 + i * 12;
+          if (entry + 12 > bytes.length) break;
+          if (u16(entry, le) === 0x0112 && u16(entry + 2, le) === 3) {
+            const v = u16(entry + 8, le);
+            return v >= 1 && v <= 8 ? v : 1;
+          }
+        }
+        return 1;
+      }
+    }
+    off += 2 + segLen;
+  }
+  return 1;
+}
+
+/**
  * True when pdf-lib can embed these bytes as-is. Some JPEGs
  * (CMYK, truncated, exotic markers) sniff as 'jpg' but throw in
  * embedJpg - callers use this to route them to transcoding
