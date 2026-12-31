@@ -37,6 +37,7 @@ export default function AccordionRow({
   chevronMode = 'side',
   accessibilityLabel,
   flat = false,
+  headerAccessory = null,
   children,
 }) {
   const palette = useTheme();
@@ -82,6 +83,7 @@ export default function AccordionRow({
         {valueLabel ? (
           <Text style={styles.value}>{valueLabel}</Text>
         ) : null}
+        {headerAccessory}
         {chevronMode === 'vertical' ? (
           <Ionicons
             name={open ? 'chevron-up' : 'chevron-down'}

@@ -61,6 +61,12 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
 
   const cells = buildMonthMatrix(cursor.getFullYear(), cursor.getMonth());
   const today = todayISO();
+  // sw209: trailing blanks render the next month's first days in
+  // muted grey (reference look) - visual only; selection and
+  // drag logic still treat those slots as blanks.
+  const trailingStartIndex =
+    weekdayIndex(new Date(cursor.getFullYear(), cursor.getMonth(), 1)) +
+    new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
 
   const shift = (amount) => setCursor((c) => addMonths(c, amount));
 
@@ -408,7 +414,21 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
           // the re-render when the displayed month flips mid-drag;
           // unmounting it would terminate the PanResponder and stop
           // the slide from registering any further movement.
-          if (!day) return <Pressable key={index} style={styles.cellBlank} />;
+          if (!day) {
+            const adjacentNum =
+              index >= trailingStartIndex
+                ? index - trailingStartIndex + 1
+                : null;
+            return (
+              <Pressable key={index} style={styles.cellBlank}>
+                {adjacentNum ? (
+                  <Text pointerEvents="none" style={styles.cellTextOutside}>
+                    {adjacentNum}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          }
 
           const iso = toISODate(day);
           const isSelected = selectedSet.has(iso);
@@ -550,11 +570,14 @@ function createStyles(palette) {
   cellBlank: {
     width: '14.2857%',
     height: CELL_H,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  // sw197: selected fill is a clean flat accent (palette.accent,
+  // sw197/sw209: selected fill is a clean flat accent (palette.accent,
   // #2563EB) - no glossy gradient. A lone selected day is a flat
-  // circle; a contiguous span stretches the same fill into one
-  // bar - joined edges go square, only the two ends stay rounded.
+  // rounded square (radius 10, reference look); a contiguous span
+  // stretches the same fill into one bar - joined edges go
+  // square, only the two ends stay rounded.
   selectedBubbleWrap: {
     position: 'absolute',
     top: 4,
@@ -562,15 +585,13 @@ function createStyles(palette) {
     marginLeft: -20,
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: 10,
   },
   selectedBubble: {
     flex: 1,
-    borderRadius: 20,
+    borderRadius: 10,
     overflow: 'hidden',
     backgroundColor: palette.accent,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
   selectedRunFill: {
     position: 'absolute',
@@ -613,6 +634,13 @@ function createStyles(palette) {
   cellTextSelected: {
     color: '#FFFFFF',
     fontWeight: '600',
+  },
+  // sw209: adjacent-month days in the trailing slots, muted
+  // grey like the reference grid (same metrics as cellText).
+  cellTextOutside: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: palette.textFaint,
   },
   todayDot: {
     position: 'absolute',

@@ -24,7 +24,10 @@ import { BlurView } from 'expo-blur';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { DangerGlossFill } from './AccentGlossFill';
 import {
+  MONTHS_SHORT,
   formatMinutes,
+  formatTimeRange,
+  fromISODate,
   timeToMinutes,
   todayISO,
 } from '../utils/date';
@@ -33,6 +36,7 @@ import SheetHeader from './SheetHeader';
 import MonthCalendar from './MonthCalendar';
 import { TimeWheelFields } from './TimeWheel';
 import AccordionRow from './AccordionRow';
+import IosSwitch from './IosSwitch';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
@@ -49,6 +53,13 @@ const DAY_END = 24 * 60 - 1;
 // otherwise the header could show e.g. 8:47 while the wheel is
 // centred on 45.
 const snapToFiveMinutes = (mins) => Math.round(mins / 5) * 5;
+
+// sw209: card-1 split summary date, reference-bar style
+// ("May 28, 2026") for a single selected date.
+const formatSummaryDate = (iso) => {
+  const d = fromISODate(iso);
+  return `${MONTHS_SHORT[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+};
 
 /**
  * Bottom sheet used for both creating and editing an event.
@@ -164,22 +175,17 @@ export default function EventEditor({
     setOpenTimeSection((prev) => (prev === section ? null : section));
   };
 
-  // sw181/sw188: Schedule alarm wheel + header toggle. Tapping the
-  // Schedule alarm header turns the alarm on/off and expands/collapses
-  // its wheels together. Turning it on untouched defaults the time to
-  // 15 minutes before the current start; once the user spins the
-  // wheels the chosen time is kept.
+  // sw181/sw188/sw209: Schedule alarm wheel + on/off. The row's
+  // iOS switch (and a tap on the row while off) turns the alarm
+  // on - untouched defaults to 15 minutes before the start, once
+  // the wheels are spun the choice is kept - and expands the
+  // wheels; a row tap while on just expands/collapses them.
   const changeScheduleAlarmMin = (value) => {
     scheduleAlarmTouchedRef.current = true;
     setScheduleAlarmMin(value);
   };
 
-  const handleToggleAlarmSection = () => {
-    if (scheduleAlarmOn) {
-      setScheduleAlarmOn(false);
-      setOpenTimeSection((prev) => (prev === 'alarm' ? null : prev));
-      return;
-    }
+  const turnScheduleAlarmOn = () => {
     if (!scheduleAlarmTouchedRef.current) {
       setScheduleAlarmMin(
         snapToFiveMinutes(Math.max(0, startMin - 15)),
@@ -189,8 +195,34 @@ export default function EventEditor({
     setOpenTimeSection('alarm');
   };
 
+  const handleToggleAlarmSection = () => {
+    if (scheduleAlarmOn) {
+      setOpenTimeSection((prev) => (prev === 'alarm' ? null : prev));
+      return;
+    }
+    turnScheduleAlarmOn();
+  };
+
+  const handleToggleScheduleAlarmSwitch = () => {
+    if (scheduleAlarmOn) {
+      setScheduleAlarmOn(false);
+      setOpenTimeSection((prev) => (prev === 'alarm' ? null : prev));
+      return;
+    }
+    turnScheduleAlarmOn();
+  };
+
 
   const sortedDates = [...dates].sort();
+
+  // sw209: card-1 summary pill left side - the selected date
+  // ("Dec 31, 2026"), a count for multi-date, or the empty state.
+  const summaryDateLabel =
+    sortedDates.length === 0
+      ? 'No date'
+      : sortedDates.length === 1
+        ? formatSummaryDate(sortedDates[0])
+        : `${sortedDates.length} dates`;
 
   const handleSave = async () => {
     if (!title.trim()) {
@@ -335,11 +367,13 @@ export default function EventEditor({
               decelerationRate="normal"
               showsVerticalScrollIndicator={false}
             >
+              {/* sw209: three inset grouped cards (reference layout),
+                  dark theme kept. Card 1: title + split summary. */}
               <View
                 style={[
-                  styles.fieldContainer,
-                  styles.titleFieldContainer,
-                  error ? styles.fieldContainerError : null,
+                  styles.card,
+                  styles.titleCard,
+                  error ? styles.cardError : null,
                 ]}
               >
                 <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
@@ -369,11 +403,27 @@ export default function EventEditor({
                   returnKeyType="next"
                   maxLength={80}
                 />
+                <View style={styles.summaryPill}>
+                  <Text style={styles.summaryText} numberOfLines={1}>
+                    {summaryDateLabel}
+                  </Text>
+                  <View style={styles.summaryDivider} />
+                  <Text
+                    style={[styles.summaryText, styles.summaryTime]}
+                    numberOfLines={1}
+                  >
+                    {formatTimeRange(startMin, endMin)}
+                  </Text>
+                </View>
               </View>
 
-              <View style={styles.calendarCard}>
+              {/* Card 2: calendar grid on its own. */}
+              <View style={styles.card}>
                 <MonthCalendar bare values={dates} onChange={setDates} />
-                <View style={styles.cardDivider} />
+              </View>
+
+              {/* Card 3: grouped settings rows in one card. */}
+              <View style={styles.card}>
                 <AccordionRow
                   flat
                   title="Starts"
@@ -385,7 +435,7 @@ export default function EventEditor({
                     value={startMin}
                     onChange={changeStart}
                     onInteractionChange={setWheelActive}
-                    surfaceColor={palette === paletteLight ? palette.bgElevated : '#141518'}
+                    surfaceColor={palette === paletteLight ? palette.bgElevated : '#16171B'}
                   />
                 </AccordionRow>
                 <View style={styles.cardDivider} />
@@ -400,7 +450,7 @@ export default function EventEditor({
                     value={endMin}
                     onChange={changeEnd}
                     onInteractionChange={setWheelActive}
-                    surfaceColor={palette === paletteLight ? palette.bgElevated : '#141518'}
+                    surfaceColor={palette === paletteLight ? palette.bgElevated : '#16171B'}
                   />
                 </AccordionRow>
                 <View style={styles.cardDivider} />
@@ -410,6 +460,13 @@ export default function EventEditor({
                   valueLabel={
                     scheduleAlarmOn ? formatMinutes(scheduleAlarmMin) : 'Off'
                   }
+                  headerAccessory={
+                    <IosSwitch
+                      on={scheduleAlarmOn}
+                      onPress={handleToggleScheduleAlarmSwitch}
+                      accessibilityLabel="Schedule alarm"
+                    />
+                  }
                   open={openTimeSection === 'alarm'}
                   onToggle={handleToggleAlarmSection}
                 >
@@ -417,19 +474,15 @@ export default function EventEditor({
                     value={scheduleAlarmMin}
                     onChange={changeScheduleAlarmMin}
                     onInteractionChange={setWheelActive}
-                    surfaceColor={palette === paletteLight ? palette.bgElevated : '#141518'}
+                    surfaceColor={palette === paletteLight ? palette.bgElevated : '#16171B'}
                   />
                 </AccordionRow>
-              </View>
-
-              {/* sw197/sw199: no summary/preset controls - the
-                  Starts/Ends rows above carry the times directly. */}
-              <Text style={styles.label}>Color</Text>
-              <View style={styles.colorCard}>
-                <ColorPicker key={`${visible ? 'open' : 'closed'}-${initial?.id || 'new'}`} value={color} onChange={setColor} showRecents={false} />
-              </View>
-
-              <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
+                <View style={styles.cardDivider} />
+                <View style={styles.colorRow}>
+                  <Text style={styles.label}>Color</Text>
+                  <ColorPicker key={`${visible ? 'open' : 'closed'}-${initial?.id || 'new'}`} value={color} onChange={setColor} showRecents={false} />
+                </View>
+                <View style={styles.cardDivider} />
                 <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   placeholder="Description (optional)"
                   placeholderTextColor={palette.textFaint}
@@ -568,80 +621,102 @@ function createStyles(palette) {
     paddingHorizontal: spacing.xl,
     paddingTop: 12,
     paddingBottom: spacing.lg,
+    // sw209: 12px between the three inset cards (and the
+    // error/delete blocks that follow them).
+    gap: 12,
   },
   label: {
     fontSize: 12,
     fontWeight: '500',
     color: palette.textFaint,
-    marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
-  // Title/Description are clean boxes with placeholder text inside
-  // the field itself (no separate field labels).
-  fieldContainer: {
-    borderRadius: radius.md,
-    backgroundColor: palette.surface2,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xs,
-    marginTop: 0,
-  },
-  fieldContainerSpaced: {
-    marginTop: spacing.md,
-  },
-  // sw197: clean title box - no micro-label, 48pt tall, radius 14.
-  titleFieldContainer: {
+  // sw209: inset grouped cards (reference layout) — soft
+  // rounded #16171B surfaces in dark mode (the equally solid
+  // elevated surface in light mode), 12px gaps via scrollContent,
+  // no heavy borders.
+  card: {
     borderRadius: 14,
-    height: 48,
-    justifyContent: 'center',
-    paddingTop: 0,
-    paddingBottom: 0,
+    backgroundColor: isLight ? palette.bgElevated : '#16171B',
+    overflow: 'hidden',
   },
-  titleInput: {
-    paddingVertical: 0,
+  // Card 1: title input on the card + split summary pill below.
+  titleCard: {
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 12,
   },
-  fieldContainerError: {
+  cardError: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.danger,
   },
+  // Reference split bar: selected date left, start–end right,
+  // thin vertical hairline between.
+  summaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: isLight ? palette.surface2 : '#1F2127',
+    paddingHorizontal: 16,
+    marginTop: 8,
+  },
+  summaryText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: palette.text,
+  },
+  // Time range flexes in the space after the divider (like the
+  // reference bar) so "9:00 AM – 10:00 AM" never truncates.
+  summaryTime: {
+    flex: 1,
+  },
+  summaryDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 20,
+    backgroundColor: isLight
+      ? palette.separator
+      : 'rgba(255,255,255,0.14)',
+    marginHorizontal: 16,
+  },
+  // Title/Description are clean fields with placeholder text
+  // inside (no separate field labels).
   fieldInput: {
     paddingVertical: 4,
     fontSize: 15,
     color: palette.text,
     userSelect: 'auto',
   },
+  titleInput: {
+    height: 46,
+    paddingHorizontal: 8,
+    paddingVertical: 0,
+  },
   notesInput: {
-    minHeight: 56,
+    minHeight: 80,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 12,
     textAlignVertical: 'top',
   },
-  // Calendar + Starts + Ends joined into ONE card box with no
-  // dividing lines (the calendar and accordion rows render flat
-  // inside it, stacked directly).
-  // sw197: one unified grouped card (flat #141518 in dark mode)
-  // holding calendar + Starts/Ends/Schedule alarm rows, split by
-  // thin hairline dividers.
-  calendarCard: {
-    borderRadius: 16,
-    backgroundColor: isLight ? palette.bgElevated : '#141518',
-    overflow: 'hidden',
-    marginTop: spacing.lg,
-  },
+  // sw209: 0.5px hairline dividers between the grouped rows
+  // inside card 3.
   cardDivider: {
-    height: 1,
-    backgroundColor: isLight ? palette.separator : 'rgba(255,255,255,0.07)',
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: isLight
+      ? palette.separator
+      : 'rgba(255,255,255,0.08)',
     marginHorizontal: spacing.md,
   },
-  // sw197: the colour row gets its own grouped card.
-  colorCard: {
-    borderRadius: 16,
-    backgroundColor: isLight ? palette.bgElevated : '#141518',
-    padding: spacing.md,
+  // sw209: Color row inside card 3 (label + 7 flat swatches).
+  colorRow: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
   },
   errorRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: spacing.lg,
     padding: spacing.md,
     borderRadius: radius.md,
     backgroundColor: palette.dangerSoft,
@@ -657,7 +732,6 @@ function createStyles(palette) {
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    marginTop: spacing.xl,
     paddingVertical: 16,
     borderRadius: radius.md,
     overflow: 'hidden',
