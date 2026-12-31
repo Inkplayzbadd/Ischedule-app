@@ -1619,15 +1619,18 @@ function AppShell() {
       const startX = nativeEvent?.clientX;
       const startY = nativeEvent?.clientY;
       if (startX == null || startY == null) return;
-      // Only the month/year LABEL rect tags a month/day gesture
-      // (sw120, parity with the native capture handlers): presses
-      // elsewhere on the calendar card fall through to the page
-      // drag, exactly like swipes on other pages. The header
-      // strip's own mouse-down capture flags strip presses.
+      // Calendar-box presses page the month (sw124, parity with
+      // native capture): the label rect day-steps, the rest of
+      // the card rect pages months. The "show all" line sits
+      // BELOW the card, outside this rect, so swipes starting
+      // there still switch pages.
       if (activeViewRef.current === 'schedule') {
         if (pointInRect(monthNavRectRef.current, startX, startY)) {
           monthGestureRef.current = true;
           labelGestureRef.current = true;
+        } else if (pointInRect(weekCardRectRef.current, startX, startY)) {
+          monthGestureRef.current = true;
+          labelGestureRef.current = false;
         }
       }
       // Refresh the cached rects for the next gesture either way.
@@ -3117,6 +3120,14 @@ function AppShell() {
             <Animated.View
               ref={weekCardRef}
               onLayout={measureMonthNav}
+              onTouchStartCapture={markMonthGesture}
+              {...monthSwipePanResponder.panHandlers}
+              {...(Platform.OS === 'web'
+                ? {
+                    onMouseDownCapture: markMonthGesture,
+                    onWheel: handleMonthWheel,
+                  }
+                : {})}
               style={[
                 styles.weekCard,
                 {
@@ -3128,22 +3139,7 @@ function AppShell() {
                 },
               ]}
             >
-              {/* Month paging lives ONLY on this header strip
-                  (sw119): swipes starting anywhere else on the
-                  calendar card switch pages, exactly like
-                  Timer -> Tasks - the card no longer hijacks
-                  Schedule -> Tasks swipes as month gestures. */}
-              <View
-                style={styles.weekNav}
-                onTouchStartCapture={markMonthGesture}
-                {...monthSwipePanResponder.panHandlers}
-                {...(Platform.OS === 'web'
-                  ? {
-                      onMouseDownCapture: markMonthGesture,
-                      onWheel: handleMonthWheel,
-                    }
-                  : {})}
-              >
+              <View style={styles.weekNav}>
                 <IconButton
                   name="chevron-back"
                   immediate={false}
@@ -3191,6 +3187,7 @@ function AppShell() {
                 onSelect={selectDay}
                 expanded={calendarOpen}
                 onToggleExpanded={() => setCalendarOpen((v) => !v)}
+                onTouchStartCapture={markMonthGesture}
               />
             </Animated.View>
 
