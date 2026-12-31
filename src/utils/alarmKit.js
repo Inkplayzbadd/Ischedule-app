@@ -187,12 +187,12 @@ async function anyPending(plugin, expectedIds) {
   }
 }
 
-// Diagnostic alert (sw138): Perm + system pending count, so
+// Diagnostic alert (sw138/sw139): full Perm + Pending JSON, so
 // on-device tests show exactly what the plugin accepted.
 async function alertDiagnostic(plugin, perm) {
   try {
     const pending = typeof plugin.getPending === 'function' ? await plugin.getPending() : null;
-    alert('Perm: ' + JSON.stringify(perm) + ' | Pending count: ' + (pending?.notifications?.length ?? 0));
+    alert('Perm: ' + JSON.stringify(perm) + ' | Pending: ' + JSON.stringify(pending));
   } catch (e) {}
 }
 
@@ -214,7 +214,7 @@ export async function diagnoseLocalNotifications({ id = 12345, title = 'Test Ala
           id,
           title,
           body,
-          schedule: { at: new Date(Date.now() + seconds * 1000) },
+          schedule: { at: new Date(Date.now() + seconds * 1000).toISOString() },
         },
       ],
     });
@@ -266,8 +266,7 @@ export async function scheduleLocalNotification({ key, title, body, seconds, ext
           sound: 'default',
           extra: burstExtra(extra, useKey, i, { burstScope: 'once', burstIds: expectedIds }),
           schedule: {
-            at: new Date(baseTime + i * BURST_INTERVAL_MS),
-            allowWhileIdle: true,
+            at: new Date(baseTime + i * BURST_INTERVAL_MS).toISOString(),
           },
         })),
       });
@@ -418,7 +417,6 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
         schedule: {
           on: { weekday: spec.weekday, hour: spec.hour, minute: spec.minute },
           repeats: true,
-          allowWhileIdle: true,
         },
       });
       const occAt = Date.now() + secondsUntilWeekday(spec.weekday, spec.hour, spec.minute) * 1000;
@@ -431,8 +429,7 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
           sound: 'default',
           extra: burstExtra(extra, useKey, i, { burstScope: 'weekly', weekday: spec.weekday, followerIds }),
           schedule: {
-            at: new Date(occAt + i * BURST_INTERVAL_MS),
-            allowWhileIdle: true,
+            at: new Date(occAt + i * BURST_INTERVAL_MS).toISOString(),
           },
         });
       }
