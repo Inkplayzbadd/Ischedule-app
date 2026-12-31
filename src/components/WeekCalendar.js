@@ -55,25 +55,39 @@ export default function WeekCalendar({
   // starting here pages the month / scrolls instead).
   const arrowTouchRef = useRef(null);
 
+  // Week shown in the collapsed strip before expanding
+  // (sw129): snapshotted on expand and restored on collapse,
+  // so Show less returns to those exact 7 days even if the
+  // selection moved while expanded.
+  const anchorISORef = useRef(selectedISO);
+  const wasExpandedRef = useRef(expanded);
+  useEffect(() => {
+    if (expanded && !wasExpandedRef.current) {
+      anchorISORef.current = selectedISO;
+    }
+    wasExpandedRef.current = expanded;
+  }, [expanded, selectedISO]);
+
   useEffect(() => {
     animateExpand(progress, expanded ? 1 : 0, {
       useNativeDriver: false,
     }).start();
   }, [expanded, progress]);
 
-  const selectedDate = fromISODate(selectedISO);
+  const displayISO = expanded ? selectedISO : anchorISORef.current || selectedISO;
+  const displayDate = fromISODate(displayISO);
   const cells = useMemo(
     () =>
       buildMonthMatrix(
-        selectedDate.getFullYear(),
-        selectedDate.getMonth(),
+        displayDate.getFullYear(),
+        displayDate.getMonth(),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedISO],
+    [displayISO],
   );
   const totalRows = cells.length / 7;
   const selectedIndex = cells.findIndex(
-    (day) => day && toISODate(day) === selectedISO,
+    (day) => day && toISODate(day) === displayISO,
   );
   // Actual date for any grid position, including the neighbouring-
   // month cells that complete the first/last week rows.
@@ -85,8 +99,8 @@ export default function WeekCalendar({
 
   const todayDate = fromISODate(todayISO);
   const todayInMonth =
-    todayDate.getFullYear() === selectedDate.getFullYear() &&
-    todayDate.getMonth() === selectedDate.getMonth()
+    todayDate.getFullYear() === displayDate.getFullYear() &&
+    todayDate.getMonth() === displayDate.getMonth()
       ? weekdayIndex(todayDate)
       : -1;
 
