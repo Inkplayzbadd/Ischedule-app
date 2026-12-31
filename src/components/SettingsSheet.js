@@ -20,7 +20,7 @@ import AnchoredPopover from './AnchoredPopover';
 import AccentGlossFill from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
-import { getLocalNotificationStatus, scheduleLocalNotification } from '../utils/alarmKit';
+import { diagnoseLocalNotifications, getLocalNotificationStatus } from '../utils/alarmKit';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -445,28 +445,12 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     if (visible) refreshNotificationStatus(false);
   }, [visible, refreshNotificationStatus]);
 
-  // One-shot 5-second test notification (sw137): lock the phone
-  // after tapping - it should pop up with sound. Schedule
-  // failures surface via the bridge's "Notif Error" alert; no
-  // plugin / denied permission gets its own message here.
+  // Diagnostic probe (sw138): schedules id 12345 ("Test Alarm")
+  // five seconds out, then alerts Perm + system Pending count.
+  // Missing plugin / schedule throws alert from the bridge.
+  // Lock the phone after tapping and watch for the pop-up.
   const sendTestNotification = async () => {
-    const res = await scheduleLocalNotification({
-      key: `test-${Math.floor(Math.random() * 1000000000)}`,
-      title: 'Test notification',
-      body: 'It works — this popped up 5 seconds after you tapped the button.',
-      seconds: 5,
-      burst: false,
-      extra: { kind: 'test' },
-    });
-    if (!res) {
-      try {
-        alert('Local Notifications plugin not found in this build. Rebuild the Capacitor shell (npm install + cap sync) and try again.');
-      } catch (e) {}
-    } else if (res === 'capacitor-failed') {
-      try {
-        alert('Could not schedule the test notification. Check the Local notifications status above, or iPhone Settings > Ischedule > Notifications.');
-      } catch (e) {}
-    }
+    await diagnoseLocalNotifications();
   };
 
   const appendPdfItems = useCallback((next) => {

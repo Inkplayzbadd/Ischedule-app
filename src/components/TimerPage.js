@@ -379,6 +379,10 @@ async function scheduleTimerEnd(endsAt, label, totalSeconds) {
     seconds: remainingSeconds,
     label: label || 'Timer',
     extra: { kind: 'timer', label: label || 'Timer' },
+    // sw138 diagnostic: timer start alerts Perm/Pending (or
+    // missing-plugin / Schedule Error) so on-device tests see
+    // exactly what the plugin accepted. Alarm paths stay quiet.
+    diagnose: true,
   });
   if (alarmKitId) {
     return {

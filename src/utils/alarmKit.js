@@ -187,6 +187,45 @@ async function anyPending(plugin, expectedIds) {
   }
 }
 
+// Diagnostic alert (sw138): Perm + system pending count, so
+// on-device tests show exactly what the plugin accepted.
+async function alertDiagnostic(plugin, perm) {
+  try {
+    const pending = typeof plugin.getPending === 'function' ? await plugin.getPending() : null;
+    alert('Perm: ' + JSON.stringify(perm) + ' | Pending count: ' + (pending?.notifications?.length ?? 0));
+  } catch (e) {}
+}
+
+// Diagnostic probe (sw138): one notification (spec-exact shape:
+// id 12345, "Test Alarm" / "Ringing now!", +5s by default),
+// then Perm/Pending alert. Missing plugin and schedule throws
+// alert too. Used by the Settings test button.
+export async function diagnoseLocalNotifications({ id = 12345, title = 'Test Alarm', body = 'Ringing now!', seconds = 5 } = {}) {
+  const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.LocalNotifications : null;
+  if (!plugin) {
+    try { alert('LocalNotifications plugin missing'); } catch (e) {}
+    return { ok: false, missing: true };
+  }
+  try {
+    const perm = await plugin.requestPermissions();
+    await plugin.schedule({
+      notifications: [
+        {
+          id,
+          title,
+          body,
+          schedule: { at: new Date(Date.now() + seconds * 1000) },
+        },
+      ],
+    });
+    await alertDiagnostic(plugin, perm);
+    return { ok: true, perm };
+  } catch (e) {
+    try { alert('Schedule Error: ' + (e?.message || JSON.stringify(e))); } catch (err) {}
+    return { ok: false, error: e };
+  }
+}
+
 // Schedules a burst of BURST_COUNT notifications `seconds`
 // from now, spaced BURST_INTERVAL_MS apart, so a timer/alarm
 // rings repeatedly and can't be missed. Returns { key, ids }
@@ -195,14 +234,22 @@ async function anyPending(plugin, expectedIds) {
 // permission/scheduling failed (handled - no fallback), or
 // null when no Capacitor plugin exists. burst:false schedules
 // a single notification (Settings 5s test button).
-export async function scheduleLocalNotification({ key, title, body, seconds, extra, burst = true }) {
+// diagnose:true (timer start, sw138) surfaces the Perm/Pending
+// diagnostic alerts instead of failing silently.
+export async function scheduleLocalNotification({ key, title, body, seconds, extra, burst = true, diagnose = false }) {
   const plugin = getLocalNotificationsPlugin();
-  if (!plugin) return null;
+  if (!plugin) {
+    if (diagnose) {
+      try { alert('LocalNotifications plugin missing'); } catch (e) {}
+    }
+    return null;
+  }
   const useKey = key || `timer-${Date.now()}`;
   try {
     const perm = await plugin.requestPermissions();
     if (perm?.receive !== 'granted') {
       console.warn('[LocalNotifications] permission not granted:', perm?.receive);
+      if (diagnose) await alertDiagnostic(plugin, perm);
       return 'capacitor-failed';
     }
     const baseTime = Date.now() + Math.max(1, Math.round(seconds)) * 1000;
@@ -225,7 +272,13 @@ export async function scheduleLocalNotification({ key, title, body, seconds, ext
         })),
       });
     } catch (err) {
-      try { alert('Notif Error: ' + (err?.message || err)); } catch (e) {}
+      try {
+        alert(
+          diagnose
+            ? 'Schedule Error: ' + (err?.message || JSON.stringify(err))
+            : 'Notif Error: ' + (err?.message || err),
+        );
+      } catch (e) {}
       return 'capacitor-failed';
     }
     // Confirm the burst actually landed in the system pending
@@ -236,6 +289,7 @@ export async function scheduleLocalNotification({ key, title, body, seconds, ext
       console.warn('[LocalNotifications] burst ids not pending:', expectedIds);
       return 'capacitor-failed';
     }
+    if (diagnose) await alertDiagnostic(plugin, perm);
     return { key: useKey, ids: expectedIds };
   } catch (err) {
     console.warn('[LocalNotifications] schedule failed:', err?.message || err);
@@ -414,13 +468,14 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
 // (the burst set, stored by callers), or 'capacitor-failed'
 // (plugin present but failed), or null (no Capacitor plugin -
 // caller falls back).
-export async function startTimerBridge({ seconds, label, key, body, extra }) {
+export async function startTimerBridge({ seconds, label, key, body, extra, diagnose }) {
   return scheduleLocalNotification({
     key: key || `timer-${Date.now()}`,
     title: label || 'Timer',
     body: body || 'Time is up!',
     seconds,
     extra,
+    diagnose,
   });
 }
 
