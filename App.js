@@ -1505,7 +1505,7 @@ function AppShell() {
               : gestureState.dx > 0
                 ? pageOnLeft(activeViewRef.current)
                 : null;
-          if (towardView === 'todos') return;
+          if (towardView === 'todos' && activeViewRef.current !== 'timer') return;
           // Seamless live follow: the page row tracks the finger
           // 1:1, clamped to the first/last resting offsets, and
           // the release handler settles it to the neighbouring
@@ -2827,6 +2827,17 @@ function AppShell() {
     transform: [{ translateX: dragX }],
   };
 
+  // Tasks lock (sw115): between the Timer and Tasks resting
+  // offsets, counter-translate the Tasks page so it stays locked
+  // at the left edge of the screen while the Timer page slides
+  // away/over it - the category container never travels right.
+  // Clamped outside that range, so other rests render normally.
+  const todosLockOffset = dragX.interpolate({
+    inputRange: [-pageInnerWidth * 2, -pageInnerWidth],
+    outputRange: [pageInnerWidth, 0],
+    extrapolate: 'clamp',
+  });
+
   // Dark Mode off swaps the page backdrop (and status bar icons)
   // to the light palette; cards/sheets keep their own surfaces.
   const lightTheme = appSettings.darkMode === false;
@@ -3271,7 +3282,12 @@ function AppShell() {
                   top: 0,
                   bottom: 0,
                   left: scheduleFirst ? pageInnerWidth : 0,
-                  opacity: swishing || activeView === 'todos' ? 1 : 0,
+                  // Schedule-first: always painted (it sits
+                  // off-screen right at the Schedule rest and
+                  // behind Timer at the Timer rest) so the
+                  // locked-at-left reveal works mid-drag.
+                  opacity: scheduleFirst ? 1 : swishing || activeView === 'todos' ? 1 : 0,
+                  transform: scheduleFirst ? [{ translateX: todosLockOffset }] : undefined,
                 },
               ]}
               pointerEvents={
