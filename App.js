@@ -1887,9 +1887,30 @@ function AppShell() {
   // Nov 30, week Nov 30-Dec 6), step back one week to the same
   // weekday in the last fully-in-month week (Nov 23-29 for
   // November 2026), so the strip shows 23-29 as expected.
+  // sw167: month paging is reversible - paging straight back
+  // to the month just left restores the EXACT date/week that
+  // was left behind (e.g. Dec 31 / week Dec 28-Jan 3 -> Nov ->
+  // back -> Dec 31 intact), instead of the same-day landing
+  // (which would give Dec 23). Only applies when the selection
+  // still sits on the landed day (tapping another day in the
+  // target month breaks the pair and pages normally).
+  const monthPagingRef = useRef([]);
   const goCalendarMonth = useCallback(
     (delta) => {
-      const cur = fromISODate(selectedISO);
+      const curISO = selectedISO;
+      const cur = fromISODate(curISO);
+      const stack = monthPagingRef.current;
+      const top = stack[stack.length - 1];
+      if (
+        top &&
+        top.landedISO === curISO &&
+        top.fromISO.slice(0, 7) === toISODate(addMonths(cur, delta)).slice(0, 7)
+      ) {
+        stack.pop();
+        setSelectedISO(top.fromISO);
+        setWeekStart(fromISODate(top.fromWeekISO));
+        return;
+      }
       let next = addMonths(cur, delta);
       if (delta < 0) {
         const weekSun = addDays(startOfWeek(next), 6);
@@ -1897,6 +1918,12 @@ function AppShell() {
           next = addDays(next, -7);
         }
       }
+      stack.push({
+        fromISO: curISO,
+        fromWeekISO: toISODate(startOfWeek(cur)),
+        landedISO: toISODate(next),
+      });
+      if (stack.length > 12) stack.shift();
       setSelectedISO(toISODate(next));
       setWeekStart(startOfWeek(next));
     },
