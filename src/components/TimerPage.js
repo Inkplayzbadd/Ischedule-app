@@ -19,7 +19,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
 import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
-import { previewAlarmSound } from '../utils/alarmSounds';
+import { previewAlarmSound, unlockAlarmAudio } from '../utils/alarmSounds';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
@@ -1523,6 +1523,7 @@ export default function TimerPage({ events = [] } = {}) {
   }, []);
 
   const startTimerFromPicker = async () => {
+    unlockAlarmAudio(); // sw149: iOS gesture unlock (synchronous, pre-await)
     const hms = timerHmsRef.current;
     const totalSeconds = hms.h * 3600 + hms.m * 60 + hms.s;
     const labelText = timerLabel.trim() || 'Timer';
@@ -1578,6 +1579,7 @@ export default function TimerPage({ events = [] } = {}) {
   };
 
   const resumeTimer = async () => {
+    unlockAlarmAudio(); // sw149: same-gesture unlock as Start
     const at = activeTimerRef.current;
     if (!at || at.endsAt || at.remainingMs == null) return;
     const endsAt = Date.now() + at.remainingMs;
@@ -1603,6 +1605,7 @@ export default function TimerPage({ events = [] } = {}) {
   };
 
   const playRecent = async (recent) => {
+    unlockAlarmAudio(); // sw149: iOS gesture unlock (synchronous, pre-await)
     // sw143/sw144: direct LocalNotifications wiring in the
     // handler (before any early return) - see startTimerFromPicker.
     {
@@ -1977,6 +1980,7 @@ export default function TimerPage({ events = [] } = {}) {
   );
 
   const saveAlarmEditor = async () => {
+    unlockAlarmAudio(); // sw149: iOS gesture unlock (synchronous, pre-await)
     const draft = alarmEditorRef.current;
     if (!draft) return;
     const label = buildAlarmLabel(draft.label, draft.repeatDays);

@@ -2,8 +2,8 @@
 // API (sw146). Each of the four TimerPage sound options gets a
 // distinct pattern:
 //
-// - Radar: classic urgent digital ping-ping-ping pulse
-//   (four short 1568 Hz pings).
+// - Radar: loud bell/radar pulses alternating 880 Hz /
+//   1108 Hz (also the at-zero fire chime fallback, sw149).
 // - iPhone Round N Round: upbeat ascending marimba/bell
 //   arpeggio (C major climb, decaying bell tones).
 // - Alerts: clean two-tone chime, C5 -> G5.
@@ -57,6 +57,33 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('click', unlock, true);
 }
 
+/**
+ * Unlock iOS Web Audio from inside a tap handler (sw149):
+ * resume the shared context and play a tiny silent buffer so
+ * WKWebView permits later playback (previews + fire chime).
+ * Call synchronously from onPress (Start Timer, Play Recent,
+ * Save Alarm, Test Sound). Returns true when queued.
+ */
+export function unlockAlarmAudio() {
+  try {
+    const ctx = getAlarmAudioContext();
+    if (!ctx) return false;
+    if (ctx.state !== 'running') ctx.resume?.catch?.(() => {});
+    const len = Math.max(1, Math.floor(ctx.sampleRate * 0.025));
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.start();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function normalizeSoundName(name) {
   if (name == null) return null;
   const key = String(name).trim().toLowerCase().replace(/\s+/g, ' ');
@@ -96,10 +123,12 @@ const PATTERNS = {
   radar: {
     loopMs: 1800,
     play(ctx, dest, t0) {
-      // ping-ping-ping-ping, then a breath before the loop.
-      [0, 0.16, 0.32, 0.48].forEach((off) => {
-        tone(ctx, dest, { freq: FREQ.G6, type: 'triangle', at: t0 + off, dur: 0.13, peak: 0.3, attack: 0.008 });
-        tone(ctx, dest, { freq: FREQ.G6 * 2, type: 'sine', at: t0 + off, dur: 0.08, peak: 0.08, attack: 0.008 });
+      // Loud bell/radar pulses: 880Hz + 1108Hz alternating,
+      // then a breath before the loop repeats.
+      [880, 1108, 880, 1108].forEach((freq, i) => {
+        const at = t0 + i * 0.18;
+        tone(ctx, dest, { freq, type: 'sine', at, dur: 0.3, peak: 0.38, attack: 0.008 });
+        tone(ctx, dest, { freq: freq * 2, type: 'sine', at, dur: 0.12, peak: 0.1, attack: 0.008 });
       });
     },
   },
@@ -108,7 +137,7 @@ const PATTERNS = {
     play(ctx, dest, t0) {
       // Ascending marimba arpeggio, eighth-note climb.
       FREQ.ARP.forEach((freq, i) => {
-        bellTone(ctx, dest, freq, t0 + i * 0.13, 0.26);
+        bellTone(ctx, dest, freq, t0 + i * 0.13, 0.34);
       });
     },
   },
@@ -116,8 +145,8 @@ const PATTERNS = {
     loopMs: 2200,
     play(ctx, dest, t0) {
       // Clean two-tone chime: C5 -> G5, gently overlapped.
-      tone(ctx, dest, { freq: FREQ.C5, type: 'sine', at: t0, dur: 0.42, peak: 0.27, attack: 0.02 });
-      tone(ctx, dest, { freq: FREQ.G5, type: 'sine', at: t0 + 0.28, dur: 0.75, peak: 0.27, attack: 0.02 });
+      tone(ctx, dest, { freq: FREQ.C5, type: 'sine', at: t0, dur: 0.42, peak: 0.36, attack: 0.02 });
+      tone(ctx, dest, { freq: FREQ.G5, type: 'sine', at: t0 + 0.28, dur: 0.75, peak: 0.36, attack: 0.02 });
     },
   },
   timeless: {
@@ -130,8 +159,8 @@ const PATTERNS = {
         osc.type = 'triangle';
         osc.frequency.value = freq;
         gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.exponentialRampToValueAtTime(0.13, t0 + 0.9);
-        gain.gain.setValueAtTime(0.13, t0 + 2.6);
+        gain.gain.exponentialRampToValueAtTime(0.16, t0 + 0.9);
+        gain.gain.setValueAtTime(0.16, t0 + 2.6);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 3.9);
         osc.connect(gain);
         gain.connect(dest);
@@ -191,16 +220,14 @@ export function previewAlarmSound(soundName, { durationMs = 2000 } = {}) {
 }
 
 /**
- * Loop a preset until stopAlarmSound(). Unknown names fall
- * back to Radar; an explicit 'None' stays silent. Returns
+ * Loop a preset until stopAlarmSound(). This is the at-zero
+ * fire path, so it must never be silent: 'None', omitted and
+ * unknown names all fall back to the loud Radar (880/1108Hz)
+ * chime. (Previews still honour 'None' as silent.) Returns
  * true when a sound was actually queued.
  */
 export function startAlarmSoundLoop(soundName) {
   const key = soundName == null ? 'radar' : normalizeSoundName(soundName);
-  if (key === 'none') {
-    stopSession();
-    return false;
-  }
   const pattern = PATTERNS[key] || PATTERNS.radar;
   try {
     const ctx = getAlarmAudioContext();

@@ -26,6 +26,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { buildPdfFromItems, base64ToBytes, bytesToBase64, classifyFileAsset, sniffImageFormat } from '../utils/pdfConvert';
+import { startAlarmChime } from '../utils/alarmKit';
+import { unlockAlarmAudio } from '../utils/alarmSounds';
 
 const OPTIONS = [
   { key: 'schedule', label: 'Schedule', icon: 'calendar-outline' },
@@ -787,6 +789,31 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           >
             <SettingsSwitch value={darkMode} />
           </SettingRow>
+          <View style={styles.rowSeparator} />
+          <Pressable
+            onPress={() => { unlockAlarmAudio(); startAlarmChime('Test Sound', 'Radar'); }}
+            accessibilityRole="button"
+            accessibilityLabel="Test Sound"
+            style={({ pressed }) => [
+              styles.settingRow,
+              pressed && styles.settingRowPressed,
+            ]}
+          >
+            <Ionicons
+              name="volume-high-outline"
+              size={23}
+              color={palette.text}
+              style={styles.settingRowIcon}
+            />
+            <View style={styles.testSoundTextWrap}>
+              <Text style={styles.settingRowLabel} numberOfLines={1}>
+                Test Sound
+              </Text>
+              <Text style={styles.testSoundStatus} numberOfLines={2}>
+                Plays the alarm chime — tap Dismiss to stop
+              </Text>
+            </View>
+          </Pressable>
         </View>
 
         <View style={[styles.settingsCard, styles.startScreenCard]}>
@@ -1139,6 +1166,15 @@ function createStyles(palette) {
     fontSize: 16,
     fontWeight: '500',
     color: palette.text,
+  },
+  testSoundTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  testSoundStatus: {
+    fontSize: 12,
+    color: palette.textDim,
+    marginTop: 2,
   },
   selectorValue: {
     fontSize: 15,
