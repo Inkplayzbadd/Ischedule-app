@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
-import { scheduleSnoozeNotification } from './src/utils/alarmKit';
+import { onLocalNotificationTap, scheduleSnoozeNotification } from './src/utils/alarmKit';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -191,6 +191,16 @@ function AppShell() {
       minute: when.getMinutes(),
       weekdays: [],
       title: fired.label || 'Alarm',
+      extra: {
+        kind: 'alarm',
+        alarmId: fired.alarmId ?? null,
+        hour: fired.hour ?? null,
+        minute: fired.minute ?? null,
+        period: fired.period || null,
+        label: fired.label || 'Alarm',
+        snoozeMinutes: fired.snoozeMinutes ?? 5,
+        snoozeOn: fired.snoozeOn !== false,
+      },
     });
     if (alarmKitId) return;
     try {
@@ -288,13 +298,20 @@ function AppShell() {
           return;
         }
         const fired = toFiredAlarm(response?.notification);
-        if (!fired) return;
+        if (!fired) {
+          // Timer notification tap: just bring the user to Timer.
+          switchViewRef.current?.('timer');
+          return;
+        }
         if (response?.actionIdentifier === 'RESTART_ALARM') {
           scheduleSnooze(fired);
         } else if (response?.actionIdentifier === 'DISMISS_ALARM') {
           setFiredAlarm(null);
         } else {
+          // Plain tap: open right at the alarm (Timer page +
+          // fired-alarm banner), same as the Capacitor tap path.
           setFiredAlarm(fired);
+          switchViewRef.current?.('timer');
         }
       });
     } catch (e) {
@@ -837,6 +854,35 @@ function AppShell() {
     },
     [activeView, activateTodos],
   );
+
+  // Latest switchView for notification-tap handlers registered
+  // earlier in the component (their closures outlive renders,
+  // and switchView depends on activeView).
+  const switchViewRef = useRef(switchView);
+  switchViewRef.current = switchView;
+
+  // Tapping a Capacitor local notification brings the user
+  // straight to the alarm: Timer page + fired-alarm banner for
+  // alarms, Timer page for timers. The plugin retains the tap
+  // event until a listener attaches, so cold-start taps (app
+  // opened FROM the notification) land here too.
+  useEffect(() => {
+    return onLocalNotificationTap((evt) => {
+      const extra = evt?.notification?.extra || evt?.extra || {};
+      if (extra.kind === 'alarm') {
+        setFiredAlarm({
+          alarmId: extra.alarmId ?? null,
+          hour: typeof extra.hour === 'number' ? extra.hour : null,
+          minute: typeof extra.minute === 'number' ? extra.minute : null,
+          period: extra.period || null,
+          label: extra.label || evt?.notification?.title || 'Alarm',
+          snoozeMinutes: typeof extra.snoozeMinutes === 'number' ? extra.snoozeMinutes : 5,
+          snoozeOn: extra.snoozeOn !== false,
+        });
+      }
+      switchViewRef.current?.('timer');
+    });
+  }, []);
 
   // The hamburger menu is a compact popover anchored to the button
   // (same treatment as Restore Data): measure the button, then let

@@ -54,6 +54,39 @@ export async function getLocalNotificationStatus(request = false) {
   }
 }
 
+// Notification-tap routing: tapping a scheduled local
+// notification while the app is closed/backgrounded delivers
+// 'localNotificationActionPerformed' (retained by the plugin
+// until a listener attaches, so cold-start taps still arrive).
+// The registered handler routes on the notification's `extra`
+// payload ({kind:'alarm'|'timer', ...}) attached at schedule time.
+let tapHandler = null;
+let tapListenerRegistered = false;
+export function onLocalNotificationTap(handler) {
+  tapHandler = handler;
+  const plugin = getLocalNotificationsPlugin();
+  if (plugin && !tapListenerRegistered && typeof plugin.addListener === 'function') {
+    tapListenerRegistered = true;
+    try {
+      const p = plugin.addListener('localNotificationActionPerformed', (evt) => {
+        try {
+          tapHandler && tapHandler(evt);
+        } catch (e) {}
+      });
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          tapListenerRegistered = false;
+        });
+      }
+    } catch (e) {
+      tapListenerRegistered = false;
+    }
+  }
+  return () => {
+    if (tapHandler === handler) tapHandler = null;
+  };
+}
+
 // True when at least one expected id is in the system pending
 // list, false when the pending list positively lacks all of
 // them, null when pending state cannot be read (callers treat
@@ -73,7 +106,7 @@ async function anyPending(plugin, expectedIds) {
 // the key on success, 'capacitor-failed' when the plugin is
 // present but permission/scheduling failed (handled - no
 // fallback), or null when no Capacitor plugin exists.
-export async function scheduleLocalNotification({ key, title, body, seconds }) {
+export async function scheduleLocalNotification({ key, title, body, seconds, extra }) {
   const plugin = getLocalNotificationsPlugin();
   if (!plugin) return null;
   const useKey = key || `timer-${Date.now()}`;
@@ -95,6 +128,7 @@ export async function scheduleLocalNotification({ key, title, body, seconds }) {
             allowWhileIdle: true,
           },
           sound: 'default',
+          ...(extra ? { extra } : {}),
         },
       ],
     });
@@ -141,7 +175,7 @@ export async function cancelLocalNotification(key) {
 // system pending list; if none landed, falls back to a one-shot
 // at fallbackSeconds (next occurrence) so the alarm still rings
 // as a notification at least once.
-export async function scheduleRepeatingLocalNotifications({ key, title, body, specs, fallbackSeconds }) {
+export async function scheduleRepeatingLocalNotifications({ key, title, body, specs, fallbackSeconds, extra }) {
   const plugin = getLocalNotificationsPlugin();
   if (!plugin) return null;
   if (!Array.isArray(specs) || specs.length === 0) return 'capacitor-failed';
@@ -158,6 +192,7 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
         title: title || 'Alarm',
         body: body || 'Alarm ringing now',
         sound: 'default',
+        ...(extra ? { extra } : {}),
         schedule: {
           on: { weekday: spec.weekday, hour: spec.hour, minute: spec.minute },
           repeats: true,
@@ -175,6 +210,7 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
           title: title || 'Alarm',
           body: body || 'Alarm ringing now',
           seconds: fallbackSeconds,
+          extra,
         });
       }
       return 'capacitor-failed';
@@ -189,12 +225,13 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
 // Timer/alarm bridge used by TimerPage. Resolves to the scheduling key, or
 // 'capacitor-failed' (plugin present but failed), or null (no
 // Capacitor plugin - caller falls back).
-export async function startTimerBridge({ seconds, label, key, body }) {
+export async function startTimerBridge({ seconds, label, key, body, extra }) {
   return scheduleLocalNotification({
     key: key || `timer-${Date.now()}`,
     title: label || 'Timer',
     body: body || 'Time is up!',
     seconds,
+    extra,
   });
 }
 
@@ -203,7 +240,7 @@ export async function cancelTimerBridge(key) {
 }
 
 // App.js snooze path (fixed-timestamp one-shot): schedules via LocalNotifications when available.
-export async function scheduleSnoozeNotification({ id, fixedTimestampMs, title }) {
+export async function scheduleSnoozeNotification({ id, fixedTimestampMs, title, extra }) {
   if (!fixedTimestampMs) return null;
   const seconds = Math.max(1, Math.round((fixedTimestampMs - Date.now()) / 1000));
   return scheduleLocalNotification({
@@ -211,6 +248,7 @@ export async function scheduleSnoozeNotification({ id, fixedTimestampMs, title }
     title: title || 'Alarm',
     body: 'Time is up!',
     seconds,
+    extra,
   });
 }
 

@@ -239,6 +239,19 @@ async function scheduleAlarm(alarm) {
           ? alarm.repeatDays
           : derivedRepeatFromLabel(alarm.label);
       const body = `${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period} alarm`;
+      // Tap payload: tapping this notification in the app when
+      // it fires opens straight to the alarm (see App.js tap
+      // routing), mirroring the expo path's data.
+      const alarmExtra = {
+        kind: 'alarm',
+        alarmId: alarm.id,
+        hour: alarm.hour,
+        minute: alarm.minute,
+        period: alarm.period,
+        label: alarm.label || 'Alarm',
+        snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
+        snoozeOn: alarm.snoozeOn !== false,
+      };
       if (days.some(Boolean)) {
         // Repeat-day alarms: one native weekly repeating
         // notification per selected weekday (plugin weekday:
@@ -249,6 +262,7 @@ async function scheduleAlarm(alarm) {
           key: `alarm-${alarm.id}`,
           title: alarm.label || 'Alarm',
           body,
+          extra: alarmExtra,
           specs: days
             .map((selected, i) => (selected ? { weekday: i + 1, hour: hour24, minute: alarm.minute } : null))
             .filter(Boolean),
@@ -260,6 +274,7 @@ async function scheduleAlarm(alarm) {
         seconds: secondsUntilAlarm(alarm),
         label: alarm.label || 'Alarm',
         body,
+        extra: alarmExtra,
         key: `alarm-${alarm.id}`,
       });
       return { ids: [], alarmKitId: res || 'capacitor-failed' };
@@ -352,6 +367,7 @@ async function scheduleTimerEnd(endsAt, label, totalSeconds) {
   const alarmKitId = await startTimerBridge({
     seconds: remainingSeconds,
     label: label || 'Timer',
+    extra: { kind: 'timer', label: label || 'Timer' },
   });
   if (alarmKitId) return { notifId: null, alarmKitId };
   try {
