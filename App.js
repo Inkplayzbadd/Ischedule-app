@@ -887,7 +887,7 @@ function AppShell() {
       const extra = n.extra || {};
       if (extra.kind === 'test') return;
       cancelRemainingBurst(extra).catch(() => {});
-      startAlarmChime(extra.label || n.title || 'Alarm');
+      startAlarmChime(extra.label || n.title || 'Alarm', extra.soundName);
     });
   }, []);
 

@@ -19,6 +19,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
 import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
+import { previewAlarmSound } from '../utils/alarmSounds';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
@@ -251,6 +252,7 @@ async function scheduleAlarm(alarm) {
         label: alarm.label || 'Alarm',
         snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
         snoozeOn: alarm.snoozeOn !== false,
+        soundName: ALARM_SOUNDS[alarm.soundIdx || 0] || 'None',
       };
       if (days.some(Boolean)) {
         // Repeat-day alarms: one native weekly repeating
@@ -386,14 +388,16 @@ function timerSublabel(totalSeconds, label) {
   return `${s} sec`;
 }
 
-async function scheduleTimerEnd(endsAt, label, totalSeconds) {
+async function scheduleTimerEnd(endsAt, label, totalSeconds, soundName) {
   // Capacitor LocalNotifications first when present (exclusive);
   // expo local notification only when no Capacitor plugin exists.
+  // soundName rides in the payload so a notification arriving
+  // while the app is open loops the selected preset (sw146).
   const remainingSeconds = Math.max(1, Math.round((endsAt - Date.now()) / 1000));
   const alarmKitId = await startTimerBridge({
     seconds: remainingSeconds,
     label: label || 'Timer',
-    extra: { kind: 'timer', label: label || 'Timer' },
+    extra: { kind: 'timer', label: label || 'Timer', soundName: soundName || undefined },
   });
   if (alarmKitId) {
     return {
@@ -1478,7 +1482,7 @@ export default function TimerPage({ events = [] } = {}) {
       const now = Date.now();
       setNowMs(now);
       if (activeEndsAt <= now) {
-        startAlarmChime(activeTimerRef.current?.label || 'Timer');
+        startAlarmChime(activeTimerRef.current?.label || 'Timer', SOUND_NAMES[activeTimerRef.current?.soundIdx || 0]);
         setActiveTimer(null);
       }
     }, 200);
@@ -1511,7 +1515,7 @@ export default function TimerPage({ events = [] } = {}) {
           !alarmChimeFiredRef.current.has(key)
         ) {
           alarmChimeFiredRef.current.add(key);
-          startAlarmChime(alarm.label || 'Alarm');
+          startAlarmChime(alarm.label || 'Alarm', ALARM_SOUNDS[alarm.soundIdx || 0]);
         }
       }
     }, 500);
@@ -1553,14 +1557,14 @@ export default function TimerPage({ events = [] } = {}) {
     const recentId = `${totalSeconds}|${labelText}`;
     setRecents((prev) => {
       const existing = prev.find((r) => r.totalSeconds === totalSeconds && r.label === labelText);
-      const entry = existing || { id: recentId, totalSeconds, label: labelText };
+      const entry = existing ? { ...existing, soundIdx: timerSoundIdx } : { id: recentId, totalSeconds, label: labelText, soundIdx: timerSoundIdx };
       return [entry, ...prev.filter((r) => r.id !== entry.id)].slice(0, 20);
     });
     const previous = activeTimerRef.current;
     cancelTimerAlerts(previous);
     const endsAt = Date.now() + totalSeconds * 1000;
-    const scheduled = await scheduleTimerEnd(endsAt, labelText, totalSeconds);
-    setActiveTimer({ recentId, label: labelText, totalSeconds, endsAt, remainingMs: null, notifId: scheduled.notifId, alarmKitId: scheduled.alarmKitId });
+    const scheduled = await scheduleTimerEnd(endsAt, labelText, totalSeconds, SOUND_NAMES[timerSoundIdx]);
+    setActiveTimer({ recentId, label: labelText, totalSeconds, soundIdx: timerSoundIdx, endsAt, remainingMs: null, notifId: scheduled.notifId, alarmKitId: scheduled.alarmKitId });
     setNowMs(Date.now());
   };
 
@@ -1577,7 +1581,7 @@ export default function TimerPage({ events = [] } = {}) {
     const at = activeTimerRef.current;
     if (!at || at.endsAt || at.remainingMs == null) return;
     const endsAt = Date.now() + at.remainingMs;
-    const scheduled = await scheduleTimerEnd(endsAt, at.label, at.totalSeconds);
+    const scheduled = await scheduleTimerEnd(endsAt, at.label, at.totalSeconds, SOUND_NAMES[at.soundIdx || 0]);
     setActiveTimer({ ...at, endsAt, remainingMs: null, notifId: scheduled.notifId, alarmKitId: scheduled.alarmKitId });
     setNowMs(Date.now());
   };
@@ -1631,11 +1635,12 @@ export default function TimerPage({ events = [] } = {}) {
     const at = activeTimerRef.current;
     cancelTimerAlerts(at);
     const endsAt = Date.now() + recent.totalSeconds * 1000;
-    const scheduled = await scheduleTimerEnd(endsAt, recent.label, recent.totalSeconds);
+    const scheduled = await scheduleTimerEnd(endsAt, recent.label, recent.totalSeconds, SOUND_NAMES[recent.soundIdx || 0]);
     setActiveTimer({
       recentId: recent.id,
       label: recent.label,
       totalSeconds: recent.totalSeconds,
+      soundIdx: typeof recent.soundIdx === 'number' ? recent.soundIdx : 0,
       endsAt,
       remainingMs: null,
       notifId: scheduled.notifId,
@@ -1695,7 +1700,7 @@ export default function TimerPage({ events = [] } = {}) {
             <TextInput value={timerLabel} onChangeText={setTimerLabel} style={styles.timerCardInput} placeholder="Timer" placeholderTextColor={palette.textFaint} returnKeyType="done" maxLength={30} />
           </View>
           <View style={styles.timerCardDivider} />
-          <Pressable onPress={() => setTimerSoundIdx((i) => (i + 1) % SOUND_NAMES.length)} accessibilityRole="button" accessibilityLabel="Timer sound" style={styles.timerCardRow}>
+          <Pressable onPress={() => { const next = (timerSoundIdx + 1) % SOUND_NAMES.length; setTimerSoundIdx(next); previewAlarmSound(SOUND_NAMES[next]); }} accessibilityRole="button" accessibilityLabel="Timer sound" style={styles.timerCardRow}>
             <Text style={styles.timerCardLabel}>Sound</Text>
             <View style={styles.timerSoundValue}>
               <Text style={styles.timerCardValue} numberOfLines={1}>{SOUND_NAMES[timerSoundIdx]}</Text>
@@ -2143,7 +2148,7 @@ export default function TimerPage({ events = [] } = {}) {
                 </View>
                 <View style={styles.alarmDivider} />
                 <Pressable
-                  onPress={() => updateAlarmDraft({ soundIdx: (draft.soundIdx + 1) % ALARM_SOUNDS.length })}
+                  onPress={() => { const next = ((draft.soundIdx || 0) + 1) % ALARM_SOUNDS.length; updateAlarmDraft({ soundIdx: next }); previewAlarmSound(ALARM_SOUNDS[next]); }}
                   accessibilityRole="button"
                   accessibilityLabel="Alarm sound"
                   style={styles.alarmSettingRow}

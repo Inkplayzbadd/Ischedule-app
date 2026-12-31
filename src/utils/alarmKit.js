@@ -7,6 +7,8 @@
 // handled). Outside Capacitor the bridge resolves null and
 // callers fall back to expo-notifications.
 
+import { startAlarmSoundLoop, stopAlarmSound } from './alarmSounds';
+
 export function makeUuid() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
     const r = (Math.random() * 16) | 0;
@@ -438,85 +440,28 @@ export async function scheduleSnoozeNotification({ id, fixedTimestampMs, title, 
   });
 }
 
-// Synthesized Web Audio alarm chime. Loops while the app is on
-// screen until stopAlarmChime() is called; scheduled
-// notifications carry their own sound when backgrounded.
-let audioCtx = null;
-let chimeLoop = null;
-let chimeGain = null;
+// In-app chime (sw146): the playable preset sounds are
+// synthesized in alarmSounds.js (Web Audio); this wrapper
+// keeps the label/listener state AlarmChimeOverlay subscribes
+// to. Loops while the app is on screen until stopAlarmChime()
+// is called; scheduled notifications carry their own sound
+// when backgrounded. soundName picks the preset ('None' =
+// silent, omitted = Radar fallback in alarmSounds).
 let chimeLabel = null;
 const chimeListeners = new Set();
 
-function getAudioContext() {
-  const AC =
-    typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : null;
-  if (!AC) return null;
-  audioCtx = audioCtx || new AC();
-  if (audioCtx.state !== 'running') audioCtx.resume()?.catch?.(() => {});
-  return audioCtx;
-}
-
-// iOS only lets audio start from a user gesture, so unlock the
-// context on taps before any alarm is due.
-if (typeof window !== 'undefined' && window.addEventListener) {
-  const unlock = () => {
-    try {
-      getAudioContext();
-    } catch (e) {}
-  };
-  window.addEventListener('touchend', unlock, true);
-  window.addEventListener('click', unlock, true);
-}
-
-function playBurst() {
-  try {
-    const ctx = getAudioContext();
-    if (!ctx || !chimeGain) return;
-    const t0 = ctx.currentTime + 0.01;
-    [0, 0.28, 0.56].forEach((off, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = i === 2 ? 1175 : 880;
-      gain.gain.setValueAtTime(0.0001, t0 + off);
-      gain.gain.exponentialRampToValueAtTime(0.22, t0 + off + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.24);
-      osc.connect(gain);
-      gain.connect(chimeGain);
-      osc.start(t0 + off);
-      osc.stop(t0 + off + 0.26);
-    });
-  } catch (e) {
-    // Audio unavailable; the dismiss prompt still shows.
-  }
-}
-
-function silence() {
-  if (chimeLoop) clearInterval(chimeLoop);
-  chimeLoop = null;
-  try {
-    chimeGain?.disconnect();
-  } catch (e) {}
-  chimeGain = null;
-}
-
-export function startAlarmChime(label) {
-  silence();
+export function startAlarmChime(label, soundName) {
   chimeLabel = label || 'Alarm';
   try {
-    const ctx = getAudioContext();
-    if (ctx) {
-      chimeGain = ctx.createGain();
-      chimeGain.connect(ctx.destination);
-    }
+    startAlarmSoundLoop(soundName);
   } catch (e) {}
-  playBurst();
-  chimeLoop = setInterval(playBurst, 1400);
   chimeListeners.forEach((fn) => fn(chimeLabel));
 }
 
 export function stopAlarmChime() {
-  silence();
+  try {
+    stopAlarmSound();
+  } catch (e) {}
   chimeLabel = null;
   chimeListeners.forEach((fn) => fn(null));
 }
