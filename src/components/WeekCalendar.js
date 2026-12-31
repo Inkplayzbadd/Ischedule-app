@@ -65,11 +65,21 @@ export default function WeekCalendar({
   const [anchorISO, setAnchorISO] = useState(selectedISO);
   const wasExpandedRef = useRef(expanded);
   useEffect(() => {
-    if (!expanded && !wasExpandedRef.current) {
-      setAnchorISO(selectedISO);
+    if (!expanded) {
+      // sw177: follow the selection across MONTH changes even
+      // when they happened while expanded (following month ->
+      // a later week, ascending; previous month -> an earlier
+      // week, descending), so the collapsed strip always starts
+      // on the Monday of the selected day's week (Dec 31 / Jan 1
+      // -> Dec 28-Jan 3). Same-month day taps while expanded
+      // still keep the frozen strip (sw130).
+      const crossedMonth = anchorISO.slice(0, 7) !== selectedISO.slice(0, 7);
+      if (!wasExpandedRef.current || crossedMonth) {
+        setAnchorISO(selectedISO);
+      }
     }
     wasExpandedRef.current = expanded;
-  }, [expanded, selectedISO]);
+  }, [expanded, selectedISO, anchorISO]);
 
   useEffect(() => {
     animateExpand(progress, expanded ? 1 : 0, {

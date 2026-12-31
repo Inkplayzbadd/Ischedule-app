@@ -1050,14 +1050,15 @@ function AppShell() {
     } else {
       setSearchOpen(true);
       setSearchMounted(true);
-      // sw172: deliberately NOT the shared expand spring here —
-      // its overshoot made the bar stretch past full width and
-      // snap back (a noticeable pop). A short ease-out grow/fade
-      // opens it calmly with no bounce.
-      Animated.timing(searchAnim, {
+      // sw177: slightly springy entrance again — a well-damped
+      // spring (zeta ~0.68, ~5% overshoot) so the bar grows a
+      // touch past full width and settles, without the old FAB
+      // spring's big pop/overshoot that sw172 removed.
+      Animated.spring(searchAnim, {
         toValue: 1,
-        duration: 160,
-        easing: Easing.out(Easing.cubic),
+        stiffness: 320,
+        damping: 23,
+        mass: 0.9,
         useNativeDriver: false,
       }).start();
     }
