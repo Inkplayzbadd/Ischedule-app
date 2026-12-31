@@ -48,46 +48,48 @@ export function TimeWheelFields({ value, onChange, onInteractionChange }) {
 
   return (
     <View style={styles.wheels}>
-      {/* sw183/sw186: one continuous selection pill behind all
-          three columns (same slim 34pt / radius-10 bar as
-          TimerPage's Timers/Alarm wheels). */}
-      <View style={styles.wheelPill} pointerEvents="none" />
-      <WheelColumn
-        count={12}
-        value={hour12 - 1}
-        labelOffset={1}
-        unit=""
-        unitBoxW={10}
-        centerColor="#FFFFFF"
-        sideColor={palette.text}
-        onChange={handleHour}
-        onInteractionChange={onInteractionChange}
-      />
-      <WheelColumn
-        count={12}
-        value={clampIndex(Math.round(minute / 5), 12)}
-        pad
-        unit=""
-        unitBoxW={10}
-        centerColor="#FFFFFF"
-        sideColor={palette.text}
-        onChange={handleMinute}
-        onInteractionChange={onInteractionChange}
-      />
-      <View style={styles.periodColumn}>
+      {/* sw187: columns sit in a compact centred cluster (see
+          wheelInner); the pill hangs inside it at -14 so it spans
+          just the cluster plus 14pt padding each side. */}
+      <View style={styles.wheelInner}>
+        <View style={styles.wheelPill} pointerEvents="none" />
         <WheelColumn
-          count={2}
-          clamp
-          value={isPM ? 1 : 0}
-          labels={PERIOD_ITEMS}
+          count={12}
+          value={hour12 - 1}
+          labelOffset={1}
           unit=""
-          unitBoxW={0}
-          slotW={60}
+          unitBoxW={10}
           centerColor="#FFFFFF"
           sideColor={palette.text}
-          onChange={handlePeriod}
+          onChange={handleHour}
           onInteractionChange={onInteractionChange}
         />
+        <WheelColumn
+          count={12}
+          value={clampIndex(Math.round(minute / 5), 12)}
+          pad
+          unit=""
+          unitBoxW={10}
+          centerColor="#FFFFFF"
+          sideColor={palette.text}
+          onChange={handleMinute}
+          onInteractionChange={onInteractionChange}
+        />
+        <View style={styles.periodColumn}>
+          <WheelColumn
+            count={2}
+            clamp
+            value={isPM ? 1 : 0}
+            labels={PERIOD_ITEMS}
+            unit=""
+            unitBoxW={0}
+            slotW={60}
+            centerColor="#FFFFFF"
+            sideColor={palette.text}
+            onChange={handlePeriod}
+            onInteractionChange={onInteractionChange}
+          />
+        </View>
       </View>
       <LinearGradient
         colors={[fadeColor, 'transparent']}
@@ -101,6 +103,7 @@ export function TimeWheelFields({ value, onChange, onInteractionChange }) {
       />
     </View>
   );
+
 }
 
 export default function TimeWheel({ label, value, onChange }) {
@@ -143,22 +146,31 @@ function createStyles(palette) {
     color: palette.text,
   },
   wheels: {
-    flexDirection: 'row',
     backgroundColor: palette.bgElevated,
     borderRadius: radius.lg,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
-  // sw183/sw186: unified single-pill centre bar — spans the whole
-  // wheels row (TimerPage wheelPill/alarmWheelPill geometry:
-  // slim 34pt tall, radius 10, centred on the middle row; the
-  // spacing.xs term offsets the row's paddingVertical and 180 is
-  // the shared wheel height, 5 rows x 36).
+  // sw187: compact centred column cluster (native iOS Clock
+  // proportions) — hour/minute/AM-PM sit tightly side-by-side
+  // in the middle instead of stretching across the card.
+  wheelInner: {
+    flexDirection: 'row',
+    width: '100%',
+    maxWidth: 250,
+    alignSelf: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  // sw183/sw186/sw187: unified single-pill centre bar — spans
+  // the centred cluster plus 14pt padding each side (TimerPage
+  // wheelPill/alarmWheelPill geometry: slim 34pt tall, radius
+  // 10, centred on the middle row of the 180pt shared wheel).
   wheelPill: {
     position: 'absolute',
-    left: 6,
-    right: 6,
-    top: spacing.xs + (180 - 34) / 2,
+    left: -14,
+    right: -14,
+    top: 73,
     height: 34,
     borderRadius: 10,
     backgroundColor: isLight ? '#E7E7EC' : '#2C2C2E',

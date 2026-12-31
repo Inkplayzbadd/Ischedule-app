@@ -1233,8 +1233,9 @@ export default function TimerPage({ events = [] } = {}) {
     return (
       <View>
         <View style={styles.wheelWrap}>
+          {/* sw187: columns sit in a compact centred cluster (see wheelInner) */}
+          <View style={styles.wheelInner}>
           <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
-          <View style={styles.wheelRow}>
             <WheelColumn count={100} clamp value={timerHms.h} unit="hours" unitBoxW={68} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
             <WheelColumn count={100} clamp value={timerHms.m} unit="min" unitBoxW={46} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, m: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
             <WheelColumn count={100} clamp value={timerHms.s} unit="sec" unitBoxW={44} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, s: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
@@ -1655,8 +1656,9 @@ export default function TimerPage({ events = [] } = {}) {
               scrollEnabled={!alarmWheelActive}
             >
               <View style={styles.alarmWheelWrap}>
+                {/* sw187: compact centred column cluster */}
+                <View style={styles.wheelInner}>
                 <View style={styles.alarmWheelPill} pointerEvents="none" />
-                <View style={styles.wheelRow}>
                   <WheelColumn count={12} value={draft.hour - 1} labelOffset={1} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ hour: v + 1 })} />
                   <WheelColumn count={60} value={draft.minute} pad unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ minute: v })} />
                   <WheelColumn count={2} clamp value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={0} slotW={60} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
@@ -2267,16 +2269,27 @@ function createStyles(palette) {
   },
   wheelPill: {
     position: 'absolute',
-    left: 6,
-    right: 6,
+    // sw187: spans the centred cluster + 14pt padding each side.
+    left: -14,
+    right: -14,
     // sw186: slim iOS bar centred on the middle row
     // (WHEEL_H/2 = 90): 34 tall, radius 10.
     top: 73,
     height: 34,
     borderRadius: 10,
   },
-  wheelRow: {
+  // sw187: compact centred column cluster (native iOS Clock
+  // proportions) — columns sit tightly side-by-side in the
+  // middle instead of stretching across the full width. The
+  // selection pill hangs inside it at -14 so it spans just the
+  // cluster plus 14pt padding each side.
+  wheelInner: {
     flexDirection: 'row',
+    width: '100%',
+    maxWidth: 250,
+    alignSelf: 'center',
+    justifyContent: 'center',
+    gap: 4,
   },
   wheelFadeTop: {
     position: 'absolute',
@@ -2475,8 +2488,9 @@ function createStyles(palette) {
   },
   alarmWheelPill: {
     position: 'absolute',
-    left: 12,
-    right: 12,
+    // sw187: spans the centred cluster + 14pt padding each side.
+    left: -14,
+    right: -14,
     // sw186: slim iOS bar centred on the middle row (90).
     top: 73,
     height: 34,
