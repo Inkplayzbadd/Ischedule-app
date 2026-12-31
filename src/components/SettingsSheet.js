@@ -858,7 +858,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
               color={palette.text}
               style={styles.settingRowIcon}
             />
-            <Text style={styles.settingRowLabel} numberOfLines={1}>
+            <Text style={styles.pdfHeadingLabel} numberOfLines={1}>
               Images to PDF
             </Text>
             <Pressable
@@ -1159,7 +1159,15 @@ function createStyles(palette) {
     fontSize: 14,
     color: palette.text,
   },
-  pdfResetText: {
+  // Heading label variant without flex:1, so the red Reset
+    // text sits immediately beside "Images to PDF" (sw156)
+    // instead of being pushed to the far edge of the row.
+    pdfHeadingLabel: {
+      fontSize: 16,
+      fontWeight: '500',
+      color: palette.text,
+    },
+    pdfResetText: {
     fontSize: 15,
     fontWeight: '600',
     color: palette.danger,
