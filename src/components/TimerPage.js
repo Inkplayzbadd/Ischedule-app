@@ -252,6 +252,7 @@ async function scheduleAlarm(alarm) {
           specs: days
             .map((selected, i) => (selected ? { weekday: i + 1, hour: hour24, minute: alarm.minute } : null))
             .filter(Boolean),
+          fallbackSeconds: secondsUntilAlarm(alarm),
         });
         return { ids: [], alarmKitId: res || 'capacitor-failed' };
       }
@@ -265,7 +266,7 @@ async function scheduleAlarm(alarm) {
     }
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
-    if (!status.granted) return { ids: [], alarmKitId: alarm.alarmKitId ?? null };
+    if (!status.granted) return { ids: [], alarmKitId: null };
     try {
       await Notifications.setNotificationChannelAsync('alarms', {
         name: 'Alarms',
@@ -302,7 +303,7 @@ async function scheduleAlarm(alarm) {
     }
     return { ids, alarmKitId: alarm.alarmKitId ?? null };
   } catch (e) {
-    return { ids: [], alarmKitId: alarm.alarmKitId ?? null };
+    return { ids: [], alarmKitId: null };
   }
 }
 
@@ -1107,6 +1108,21 @@ export default function TimerPage() {
     }
     // Schedule first so the state we persist carries the id.
     const scheduled = await scheduleAlarm(alarm);
+    const armed =
+      (scheduled.ids && scheduled.ids.length > 0) ||
+      (scheduled.alarmKitId && scheduled.alarmKitId !== 'capacitor-failed');
+    if (!armed) {
+      // Nothing was actually scheduled (notification permission
+      // denied, or no notification plugin in this build) - the
+      // alarm could not ring with the screen locked or the app
+      // closed, so leave it off and say why instead of faking on.
+      try {
+        alert(
+          'Notifications are not allowed, so this alarm cannot ring when the app is closed. Allow notifications (Settings > Local notifications, or iPhone Settings > Ischedule > Notifications), then turn the alarm on again.',
+        );
+      } catch (e) {}
+      return;
+    }
     setAlarms((prev) =>
       prev.map((a) =>
         a.id === alarm.id

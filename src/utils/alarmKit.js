@@ -54,6 +54,21 @@ export async function getLocalNotificationStatus(request = false) {
   }
 }
 
+// True when at least one expected id is in the system pending
+// list, false when the pending list positively lacks all of
+// them, null when pending state cannot be read (callers treat
+// null as OK - never fail a schedule on a verification error).
+async function anyPending(plugin, expectedIds) {
+  try {
+    if (typeof plugin.getPending !== 'function') return null;
+    const res = await plugin.getPending();
+    const pending = new Set((res?.notifications || []).map((n) => Number(n.id)));
+    return expectedIds.some((id) => pending.has(Number(id)));
+  } catch (e) {
+    return null;
+  }
+}
+
 // Schedules one local notification `seconds` from now. Returns
 // the key on success, 'capacitor-failed' when the plugin is
 // present but permission/scheduling failed (handled - no
@@ -68,10 +83,11 @@ export async function scheduleLocalNotification({ key, title, body, seconds }) {
       console.warn('[LocalNotifications] permission not granted:', perm?.receive);
       return 'capacitor-failed';
     }
+    const expectedId = numericIdForKey(useKey);
     await plugin.schedule({
       notifications: [
         {
-          id: numericIdForKey(useKey),
+          id: expectedId,
           title: title || 'Timer',
           body: body || 'Time is up!',
           schedule: {
@@ -82,6 +98,14 @@ export async function scheduleLocalNotification({ key, title, body, seconds }) {
         },
       ],
     });
+    // Confirm the request actually landed in the system pending
+    // list - that list is what iOS presents from when the screen
+    // is locked or the app is closed/backgrounded.
+    const pending = await anyPending(plugin, [expectedId]);
+    if (pending === false) {
+      console.warn('[LocalNotifications] scheduled id not pending:', expectedId);
+      return 'capacitor-failed';
+    }
     return useKey;
   } catch (err) {
     console.warn('[LocalNotifications] schedule failed:', err?.message || err);
@@ -113,7 +137,11 @@ export async function cancelLocalNotification(key) {
 // guarantee the expo path gets from weekly triggers. Returns the
 // base key on success (per-weekday ids derive from it), or
 // 'capacitor-failed' / null as in scheduleLocalNotification.
-export async function scheduleRepeatingLocalNotifications({ key, title, body, specs }) {
+// After scheduling, the weekly ids are verified against the
+// system pending list; if none landed, falls back to a one-shot
+// at fallbackSeconds (next occurrence) so the alarm still rings
+// as a notification at least once.
+export async function scheduleRepeatingLocalNotifications({ key, title, body, specs, fallbackSeconds }) {
   const plugin = getLocalNotificationsPlugin();
   if (!plugin) return null;
   if (!Array.isArray(specs) || specs.length === 0) return 'capacitor-failed';
@@ -137,6 +165,20 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
         },
       })),
     });
+    const expectedIds = specs.map((spec) => numericIdForKey(`${useKey}-w${spec.weekday}`));
+    const pending = await anyPending(plugin, expectedIds);
+    if (pending === false) {
+      console.warn('[LocalNotifications] weekly ids not pending:', expectedIds);
+      if (fallbackSeconds && fallbackSeconds > 0) {
+        return scheduleLocalNotification({
+          key: useKey,
+          title: title || 'Alarm',
+          body: body || 'Alarm ringing now',
+          seconds: fallbackSeconds,
+        });
+      }
+      return 'capacitor-failed';
+    }
     return useKey;
   } catch (err) {
     console.warn('[LocalNotifications] repeating schedule failed:', err?.message || err);
