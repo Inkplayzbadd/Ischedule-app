@@ -93,5 +93,17 @@
         }, 8000);
       })();
     </script>
+    <script>
+      // sw157: iOS WKWebView must never pan/scroll the outer
+      // viewport when the keyboard opens (e.g. New Category
+      // input). Force back to (0, 0) the moment the visual
+      // viewport shifts, and again shortly after any focusin.
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('scroll', function () { window.scrollTo(0, 0); });
+      }
+      document.addEventListener('focusin', function () {
+        setTimeout(function () { window.scrollTo(0, 0); }, 50);
+      });
+    </script>
   </body>
 </html>

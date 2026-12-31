@@ -281,7 +281,6 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                 returnKeyType="done"
                 onSubmitEditing={handleCreate}
                 maxLength={40}
-                autoFocus
               />
               <Pressable
                 onPress={handleCreate}
@@ -311,7 +310,10 @@ function createStyles(palette) {
   return StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    // sw157: near-opaque + top zIndex so the + FABs behind the
+    // sheet never bleed through the Create button area.
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    zIndex: 999,
     justifyContent: 'flex-end',
   },
   sheetWrap: {
