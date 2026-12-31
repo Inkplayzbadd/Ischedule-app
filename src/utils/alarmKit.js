@@ -122,17 +122,23 @@ export function getCapacitorAlarmKitPlugin() {
   return null;
 }
 
-export async function startTimerBridge({ seconds, label }) {
+export async function startTimerBridge({ seconds, label, alertOnError = true }) {
   const plugin = getCapacitorAlarmKitPlugin();
   if (plugin) {
     // Running inside a Capacitor shell: the native AlarmKitPlugin
-    // owns timers exclusively. Never fall back to expo-notifications
-    // or web notifications here, even if the call fails.
+    // owns timers AND clock alarms exclusively. Never fall back to
+    // expo-notifications or web notifications here, even if the
+    // call fails - surface the native rejection on screen instead.
     try {
       await plugin.startTimer({ seconds, label: label || 'Timer' });
       return 'capacitor';
-    } catch (e) {
-      console.warn('[AlarmKit] Capacitor startTimer failed:', e?.message || e);
+    } catch (err) {
+      console.warn('[AlarmKit] Capacitor startTimer failed:', err?.message || err);
+      if (alertOnError) {
+        try {
+          alert('AlarmKit Error: ' + (err?.message || JSON.stringify(err)));
+        } catch (e) {}
+      }
       return 'capacitor-failed';
     }
   }
@@ -178,6 +184,11 @@ export async function cancelTimerBridge(alarmKitId) {
 // permission dialog only when undetermined) - call that from an
 // explicit user tap, e.g. the settings row.
 export async function getAlarmKitStatus(requestAuth = false) {
+  // Capacitor shell: the native AlarmKitPlugin is the source of
+  // truth - present means available/active, no Expo module needed.
+  if (getCapacitorAlarmKitPlugin()) {
+    return { linked: true, available: true, authorization: 'authorized', viaCapacitor: true };
+  }
   const mod = getAlarmKitModule();
   if (!mod) return { linked: false, available: false, authorization: 'unavailable' };
   const available = await isAlarmKitAvailable();

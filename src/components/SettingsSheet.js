@@ -90,6 +90,7 @@ function SettingsSwitch({ value }) {
 
 /** One switch row in the settings card: icon, label, switch. */
 function alarmKitStatusLabel(status) {
+  if (status.viaCapacitor) return 'Available — Capacitor AlarmKit plugin';
   if (!status.linked) return 'Not in this build — rebuild from latest main';
   if (!status.available) return 'Needs iOS 26 or newer';
   if (status.authorization === 'authorized') return 'Active — rings through Silent/Focus';

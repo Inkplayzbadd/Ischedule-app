@@ -18,7 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
-import { cancelAlarmKitAlarm, cancelTimerBridge, scheduleAlarmKitAlarm, startTimerBridge } from '../utils/alarmKit';
+import { cancelAlarmKitAlarm, cancelTimerBridge, getCapacitorAlarmKitPlugin, scheduleAlarmKitAlarm, startTimerBridge } from '../utils/alarmKit';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
@@ -206,8 +206,42 @@ function alarmTriggerSpecs(alarm) {
   return [{ type: 'date', date: next, channelId: 'alarms' }];
 }
 
-async function scheduleAlarm(alarm) {
+// Seconds from now until this alarm's next occurrence, honouring
+// repeatDays (index 0 = Sunday, matching derivedRepeatFromLabel).
+// Used to drive the Capacitor AlarmKitPlugin, which only takes a
+// countdown in seconds.
+function secondsUntilAlarm(alarm) {
+  const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+  const days = Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+    ? alarm.repeatDays
+    : derivedRepeatFromLabel(alarm.label);
+  const now = new Date();
+  for (let add = 0; add < 8; add++) {
+    const candidate = new Date(now);
+    candidate.setDate(candidate.getDate() + add);
+    if (days.some(Boolean) && !days[candidate.getDay()]) continue;
+    candidate.setHours(hour24, alarm.minute, 0, 0);
+    if (candidate.getTime() > now.getTime()) {
+      return Math.max(1, Math.round((candidate.getTime() - now.getTime()) / 1000));
+    }
+  }
+  return 86400;
+}
+
+async function scheduleAlarm(alarm, { alertOnError = true } = {}) {
   try {
+    // Capacitor shell: the native AlarmKitPlugin owns clock alarms
+    // too. Convert the target time to total seconds from now and
+    // start the plugin countdown; no expo-notifications fallback
+    // when the plugin is present (native errors alert on screen).
+    if (getCapacitorAlarmKitPlugin()) {
+      const res = await startTimerBridge({
+        seconds: secondsUntilAlarm(alarm),
+        label: alarm.label || 'Alarm',
+        alertOnError,
+      });
+      return { ids: [], alarmKitId: res || 'capacitor-failed' };
+    }
     // iOS 26+: prefer a real AlarmKit system alarm (rings through
     // Silent mode + Focus, full-screen alert, survives force-quit).
     // Falls back to a scheduled local notification everywhere else.
@@ -268,6 +302,12 @@ async function scheduleAlarm(alarm) {
 }
 
 async function cancelAlarm(alarm) {
+  // Capacitor shell: stopping/deleting an alarm cancels the native
+  // plugin countdown (same exclusivity as timers).
+  if (getCapacitorAlarmKitPlugin()) {
+    await cancelTimerBridge(alarm.alarmKitId);
+    return;
+  }
   if (alarm.alarmKitId) await cancelAlarmKitAlarm(alarm.alarmKitId);
   const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
   for (const id of [...new Set(ids)]) {
@@ -1022,7 +1062,7 @@ export default function TimerPage() {
             for (const alarm of effectiveAlarms) {
               if (!alarm.on) continue;
               await cancelAlarm(alarm);
-              const scheduled = await scheduleAlarm(alarm);
+              const scheduled = await scheduleAlarm(alarm, { alertOnError: false });
               if ((scheduled.ids.length > 0 || scheduled.alarmKitId) && !cancelled) {
                 setAlarms((prev) =>
                   prev.map((a) =>
