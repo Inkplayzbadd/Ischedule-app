@@ -104,6 +104,9 @@ export default function EventEditor({
   // Accordion: only one of Starts/Ends is expanded at a time, and
   // neither opens automatically — both stay closed until tapped.
   const [openTimeSection, setOpenTimeSection] = useState(null);
+  // sw185: while a time wheel is being dragged, the sheet's
+  // ScrollView stands still (like TimerPage's alarm editor).
+  const [wheelActive, setWheelActive] = useState(false);
   const [color, setColor] = useState(DEFAULT_EVENT_COLOR);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
@@ -415,6 +418,7 @@ export default function EventEditor({
                 { paddingBottom: spacing.lg + keyboardHeight },
               ]}
               keyboardShouldPersistTaps="handled"
+              scrollEnabled={!wheelActive}
               decelerationRate="normal"
               showsVerticalScrollIndicator
               indicatorStyle="white"
@@ -465,6 +469,7 @@ export default function EventEditor({
                   <TimeWheelFields
                     value={sliderStart}
                     onChange={handleSliderStart}
+                    onInteractionChange={setWheelActive}
                   />
                 </AccordionRow>
                 <AccordionRow
@@ -477,6 +482,7 @@ export default function EventEditor({
                   <TimeWheelFields
                     value={sliderEnd}
                     onChange={handleSliderEnd}
+                    onInteractionChange={setWheelActive}
                   />
                 </AccordionRow>
                 <AccordionRow
@@ -518,6 +524,7 @@ export default function EventEditor({
                   <TimeWheelFields
                     value={scheduleAlarmMin}
                     onChange={changeScheduleAlarmMin}
+                    onInteractionChange={setWheelActive}
                   />
                 </AccordionRow>
               </View>
