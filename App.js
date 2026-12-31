@@ -3103,7 +3103,10 @@ function AppShell() {
                   // one move, but touches lock; pointerEvents stay
                   // auto during a row drag so the dragged row's
                   // responder survives a mid-drag page flip.
-                  opacity: swishing || activeView === 'schedule' ? 1 : 0,
+                  // Painted whenever schedule-first (sw116):
+                  // off-screen by slot at other rests (clipped),
+                  // visible sliding in during drags - no blank gap.
+                  opacity: scheduleFirst ? 1 : swishing || activeView === 'schedule' ? 1 : 0,
                 },
               ]}
               pointerEvents={
@@ -3287,7 +3290,7 @@ function AppShell() {
                   // behind Timer at the Timer rest) so the
                   // locked-at-left reveal works mid-drag.
                   opacity: scheduleFirst ? 1 : swishing || activeView === 'todos' ? 1 : 0,
-                  transform: scheduleFirst ? [{ translateX: todosLockOffset }] : undefined,
+                  transform: scheduleFirst && pageInnerWidth > 0 ? [{ translateX: todosLockOffset }] : undefined,
                 },
               ]}
               pointerEvents={
@@ -3427,7 +3430,7 @@ function AppShell() {
                   // Timer is always the last page on the right,
                   // whichever way Schedule/Tasks are ordered.
                   left: pageInnerWidth * 2,
-                  opacity: swishing || activeView === 'timer' ? 1 : 0,
+                  opacity: scheduleFirst ? 1 : swishing || activeView === 'timer' ? 1 : 0,
                 },
               ]}
               pointerEvents={
