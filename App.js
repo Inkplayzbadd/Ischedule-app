@@ -73,6 +73,7 @@ import WeekCalendar from './src/components/WeekCalendar';
 import MonthLabel from './src/components/MonthLabel';
 import EventCard from './src/components/EventCard';
 import EventEditor from './src/components/EventEditor';
+import EventDetailSheet from './src/components/EventDetailSheet';
 import TodoBoard, { groupTodos } from './src/components/TodoBoard';
 import AssignmentsOverview from './src/components/AssignmentsOverview';
 import TodoEditor from './src/components/TodoEditor';
@@ -480,6 +481,8 @@ function AppShell() {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [eventEditorOpen, setEventEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
+  // sw193: event whose quick time/colour sheet is open (card pencil).
+  const [quickEditEvent, setQuickEditEvent] = useState(null);
   const [todoEditorOpen, setTodoEditorOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
@@ -846,7 +849,7 @@ function AppShell() {
   // the screen behind must not move: block the AppShell page
   // swipe and lock document scrolling (web rubber-banding).
   // The sheets' own inner scrollers stay usable.
-  const creatorSheetOpen = newCategoryOpen || quickAddOpen || eventEditorOpen || todoEditorOpen;
+  const creatorSheetOpen = newCategoryOpen || quickAddOpen || eventEditorOpen || todoEditorOpen || quickEditEvent !== null;
   useEffect(() => {
     setPageDragLocked(creatorSheetOpen);
     setBackgroundScrollLocked(creatorSheetOpen);
@@ -2197,6 +2200,33 @@ function AppShell() {
     setEventEditorOpen(false);
     setEditingEvent(null);
   }, []);
+
+  // sw193: pencil on an event card opens the quick time/colour
+  // sheet. Saving patches start/end/colour via the same update
+  // path as the full editor (the sheet sends the whole row, since
+  // the repository sanitizes complete payloads); returns false on
+  // failure so the sheet stays open with the user's changes.
+  const openQuickEditEvent = useCallback((event) => {
+    setQuickEditEvent(event);
+  }, []);
+
+  const closeQuickEditEvent = useCallback(() => {
+    setQuickEditEvent(null);
+  }, []);
+
+  const handleQuickEditSave = useCallback(
+    async (payload) => {
+      try {
+        await editEvent(payload);
+        showToast('Event updated');
+        return true;
+      } catch (error) {
+        showToast(describeError(error));
+        return false;
+      }
+    },
+    [editEvent, showToast],
+  );
 
   /* ---------------- deep links ---------------- */
 
@@ -3596,6 +3626,7 @@ function AppShell() {
                     key={event.id}
                     event={event}
                     onEdit={openEditEvent}
+                    onQuickEdit={openQuickEditEvent}
                     onDelete={handleDeleteEvent}
                     highlighted={
                       searchHighlight?.kind === 'event' &&
@@ -3900,6 +3931,16 @@ function AppShell() {
         onClose={closeEventEditor}
         onSave={handleSaveEvent}
         onDelete={handleDeleteEvent}
+      />
+
+      {/* sw193: keyed by event id so the sheet's drafts re-seed
+          from the tapped event on every open. */}
+      <EventDetailSheet
+        key={quickEditEvent ? String(quickEditEvent.id) : 'none'}
+        visible={Boolean(quickEditEvent)}
+        event={quickEditEvent}
+        onClose={closeQuickEditEvent}
+        onSave={handleQuickEditSave}
       />
 
       <TodoEditor

@@ -7,10 +7,11 @@ import HighlightFlash from './HighlightFlash';
 import { DangerGlossFill } from './AccentGlossFill';
 
 /**
- * A single event row. Tapping opens the editor; the trash button arms itself
+ * A single event row. Tapping opens the editor; the pencil opens the
+ * quick time/colour sheet (sw193); the trash button arms itself
  * first so a stray tap never deletes anything.
  */
-export default function EventCard({ event, onEdit, onDelete, highlighted = false }) {
+export default function EventCard({ event, onEdit, onDelete, onQuickEdit, highlighted = false }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [confirming, setConfirming] = useState(false);
@@ -66,6 +67,21 @@ export default function EventCard({ event, onEdit, onDelete, highlighted = false
           </Text>
         ) : null}
       </View>
+
+      {onQuickEdit ? (
+        <Pressable
+          onPress={() => onQuickEdit(event)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Quick edit ${event.title}`}
+          style={({ pressed }) => [
+            styles.quickEdit,
+            pressed && styles.quickEditPressed,
+          ]}
+        >
+          <Ionicons name="pencil-outline" size={18} color={palette.textDim} />
+        </Pressable>
+      ) : null}
 
       <Pressable
         onPress={handleDelete}
@@ -150,6 +166,19 @@ function createStyles(palette) {
     fontSize: 12,
     color: palette.textFaint,
     marginTop: 4,
+  },
+  // sw193: pencil opens the quick time/colour sheet; quiet ghost
+  // circle so the row stays minimal and the trash stays primary.
+  quickEdit: {
+    width: 36,
+    height: 36,
+    marginLeft: spacing.sm,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickEditPressed: {
+    opacity: 0.7,
   },
   delete: {
     minWidth: 44,
