@@ -25,6 +25,7 @@ import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalN
 import { previewAlarmSound, unlockAlarmAudio } from '../utils/alarmSounds';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 import AnchoredPopover, { MenuRow } from './AnchoredPopover';
+import SheetHeader from './SheetHeader';
 import WheelColumn from './WheelColumn';
 
 /**
@@ -1637,24 +1638,19 @@ export default function TimerPage({ events = [] } = {}) {
           <Animated.View
             style={[styles.alarmEditorSheet, { transform: [{ translateY: alarmSheetY }] }]}
           >
-            <View style={styles.alarmEditorHeader} {...alarmHeaderPanResponder.panHandlers}>
-              <Pressable
-                onPress={closeAlarmEditor}
-                accessibilityRole="button"
-                accessibilityLabel="Close alarm editor"
-                style={styles.alarmEditorIconBtn}
-              >
-                <Ionicons name="close" size={20} color="#FFFFFF" />
-              </Pressable>
-              <Text style={styles.alarmEditorTitle}>{isEdit ? 'Edit Alarm' : 'Add Alarm'}</Text>
-              <Pressable
-                onPress={saveAlarmEditor}
-                accessibilityRole="button"
-                accessibilityLabel="Save alarm"
-                style={styles.alarmEditorSaveBtn}
-              >
-                <Ionicons name="checkmark" size={22} color="#FFFFFF" />
-              </Pressable>
+            <View {...alarmHeaderPanResponder.panHandlers}>
+              <View style={styles.alarmEditorHandleWrap}>
+                <View style={styles.alarmEditorHandle} />
+              </View>
+              <SheetHeader
+                forceDark
+                title={isEdit ? 'Edit Alarm' : 'New Alarm'}
+                onCancel={closeAlarmEditor}
+                cancelAccessibilityLabel="Cancel editing alarm"
+                primaryLabel="Save"
+                primaryAccessibilityLabel="Save alarm"
+                onPrimary={saveAlarmEditor}
+              />
             </View>
             <ScrollView
               ref={alarmScrollRef}
@@ -2402,47 +2398,26 @@ function createStyles(palette) {
     borderTopRightRadius: 28,
     overflow: 'hidden',
   },
-  alarmEditorHeader: {
-    flexDirection: 'row',
+  alarmEditorHandleWrap: {
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#1C1C1E',
+    paddingTop: 10,
+    paddingBottom: 2,
   },
-  alarmEditorIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#2C2C2E',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  alarmEditorTitle: {
-    flex: 1,
-    textAlign: 'center',
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#FFFFFF',
-  },
-  alarmEditorSaveBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#2563EB',
-    alignItems: 'center',
-    justifyContent: 'center',
+  alarmEditorHandle: {
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#48484A',
   },
   alarmEditorScroll: {
     flexShrink: 1,
   },
   alarmEditorContent: {
     paddingHorizontal: 16,
-    paddingTop: 10,
+    paddingTop: 12,
   },
   alarmWheelWrap: {
     position: 'relative',
-    marginTop: 2,
     marginBottom: 14,
     overflow: 'hidden',
   },

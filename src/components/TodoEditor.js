@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
-import useInstantPress from '../utils/useInstantPress';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
 import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
 import {
@@ -28,7 +27,7 @@ import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { categoryKey } from '../data/todosRepository';
 import ColorPicker from './ColorPicker';
-import RingCheckmark from './RingCheckmark';
+import SheetHeader from './SheetHeader';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 
 /**
@@ -46,7 +45,6 @@ export default function TodoEditor({
 }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
-  const closePress = useInstantPress(onClose);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
   const [color, setColor] = useState(DEFAULT_TODO_COLOR);
@@ -179,21 +177,14 @@ export default function TodoEditor({
               <View style={styles.handle} />
             </View>
 
-            <View style={styles.header}>
-              <View style={{ flex: 1 }} />
-              <Pressable
-                {...closePress}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Close assignment editor"
-                style={({ pressed }) => [
-                  styles.iconButton,
-                  pressed && styles.iconButtonPressed,
-                ]}
-              >
-                <Ionicons name="close" size={25} color={palette.textDim} />
-              </Pressable>
-            </View>
+            <SheetHeader
+              title={isEditing ? 'Edit Task' : 'New Task'}
+              onCancel={onClose}
+              cancelAccessibilityLabel="Cancel editing assignment"
+              primaryLabel={isEditing ? 'Save' : 'Add'}
+              primaryAccessibilityLabel={isEditing ? 'Save changes' : 'Add assignment'}
+              onPrimary={handleSave}
+            />
 
             <ScrollView
               ref={scrollRef}
@@ -207,7 +198,7 @@ export default function TodoEditor({
               showsVerticalScrollIndicator
               indicatorStyle="white"
             >
-              <Text style={styles.label}>Assignment</Text>
+              <Text style={[styles.label, styles.labelFirst]}>Assignment</Text>
               <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                 value={title}
                 onChangeText={(text) => {
@@ -307,39 +298,6 @@ export default function TodoEditor({
               ) : null}
             </ScrollView>
 
-            <View style={styles.footer}>
-              <Pressable
-                onPress={onClose}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel"
-                style={({ pressed }) => [
-                  styles.secondaryButton,
-                  pressed && styles.secondaryButtonPressed,
-                ]}
-              >
-                <Text style={styles.secondaryButtonText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleSave}
-                accessibilityRole="button"
-                accessibilityLabel={isEditing ? 'Save changes' : 'Add assignment'}
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  pressed && styles.primaryButtonPressed,
-                ]}
-              >
-                <RingCheckmark
-                  mode="play"
-                  play={visible}
-                  duration={220}
-                  size={26}
-                  checkSize={20}
-                  ringColor={palette.onAccent}
-                  checkColor={palette.onAccent}
-                />
-                <Text style={styles.primaryButtonText}>{isEditing ? 'Save changes' : 'Add assignment'}</Text>
-              </Pressable>
-            </View>
           </View>
           </Animated.View>
         </KeyboardAvoidingView>
@@ -403,31 +361,17 @@ function createStyles(palette) {
     backgroundColor: palette.separator,
     marginBottom: spacing.md,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.xl,
-    marginBottom: spacing.md,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.glass,
-    overflow: 'hidden',
-  },
-  iconButtonPressed: {
-    backgroundColor: palette.glassStrong,
-  },
   scroll: {
     flexGrow: 0,
     flexShrink: 1,
   },
   scrollContent: {
     paddingHorizontal: spacing.xl,
+    paddingTop: 12,
     paddingBottom: spacing.lg,
+  },
+  labelFirst: {
+    marginTop: 0,
   },
   label: {
     fontSize: 11,
@@ -490,50 +434,6 @@ function createStyles(palette) {
     fontSize: 13,
     fontWeight: '600',
     color: palette.danger,
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xl,
-    backgroundColor: palette.sheetGlassSoft,
-  },
-  secondaryButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 16,
-    borderRadius: radius.md,
-    backgroundColor: palette.glass,
-    overflow: 'hidden',
-  },
-  secondaryButtonPressed: {
-    backgroundColor: palette.glassStrong,
-  },
-  secondaryButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: palette.textDim,
-  },
-  primaryButton: {
-    flex: 1.6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 16,
-    borderRadius: radius.md,
-    backgroundColor: palette.accent,
-    overflow: 'hidden',
-  },
-  primaryButtonPressed: {
-    backgroundColor: palette.accentDeep,
-  },
-  primaryButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: palette.onAccent,
   },
   });
 }

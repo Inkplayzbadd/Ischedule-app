@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MENU_POPOVER, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AnchoredPopover, { MenuRow } from './AnchoredPopover';
+import SheetHeader from './SheetHeader';
 import AccentGlossFill, { GlossSheenFill } from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
@@ -773,7 +774,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     // Cleared on the next open.
     closeSafetyRef.current = setTimeout(finishClose, 450);
   }, [progress]);
-  const closePress = useInstantPress(handleClose);
 
   const dragHandlers = useMemo(
     () =>
@@ -873,20 +873,17 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           },
         ]}
       >
-        <View {...dragHandlers} style={styles.header}>
-          <Text style={styles.heading}>Main Settings</Text>
-          <Pressable
-            {...closePress}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Close settings"
-            style={({ pressed }) => [
-              styles.closeButton,
-              pressed && styles.closeButtonPressed,
-            ]}
-          >
-            <Ionicons name="close" size={22} color={palette.textDim} />
-          </Pressable>
+        <View {...dragHandlers}>
+          <SheetHeader
+            title="Settings"
+            onCancel={handleClose}
+            cancelLabel="Close"
+            cancelAccessibilityLabel="Close settings"
+            doneLabel="Done"
+            doneAccessibilityLabel="Done"
+            onDone={handleClose}
+            style={styles.sheetHeader}
+          />
         </View>
 
         <ScrollView
@@ -1156,29 +1153,10 @@ function createStyles(palette) {
     flex: 1,
     paddingHorizontal: spacing.xl,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-  },
-  heading: {
-    fontSize: 28,
-    fontWeight: '700',
-    letterSpacing: -0.5,
-    color: palette.text,
-  },
-  closeButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.surface3,
-    overflow: 'hidden',
-  },
-  closeButtonPressed: {
-    backgroundColor: palette.surface2,
+  // Content pads horizontally by 24; pull the header back out by 8
+  // so its own 16px padding lands flush with the sheet edges.
+  sheetHeader: {
+    marginHorizontal: -spacing.sm,
   },
   label: {
     fontSize: 11,
@@ -1217,6 +1195,7 @@ function createStyles(palette) {
     flex: 1,
   },
   bodyContent: {
+    paddingTop: 12,
     paddingBottom: spacing.xl,
   },
   settingsCard: {

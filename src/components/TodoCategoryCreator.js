@@ -13,7 +13,6 @@ import {
   View,
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
-import useInstantPress from '../utils/useInstantPress';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
 import {
   blurAccessoryTarget,
@@ -23,9 +22,9 @@ import {
   syncAccessoryFromField,
 } from '../utils/keyboardAccessoryStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import HsvColorPicker from './HsvColorPicker';
+import SheetHeader from './SheetHeader';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, EVENT_COLORS, colorFor, isHexColor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
@@ -36,15 +35,15 @@ const SPECTRUM = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#007AFF', '#AF52D
 
 /**
  * Bottom panel for creating a new category box, styled like the assignment
- * quick-add: close X, a row of colour dots, then a name input with a
- * Create button. Creating adds an empty square box beside the existing
+ * quick-add: a unified SheetHeader (Cancel / New Category / Create),
+ * a row of colour dots, then a name input. Creating adds an empty
+ * square box beside the existing
  * ones; its first assignment can be added from the box's own + or the
  * quick-add chips. Stays open (cleared) after each create.
  */
 export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
-  const closePress = useInstantPress(onClose);
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   // sw196: no colour preselected when the sheet opens (same rule
@@ -211,20 +210,16 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
             </View>
-            <View style={styles.closeRow}>
-              <Pressable
-                {...closePress}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Close new category"
-                style={({ pressed }) => [
-                  styles.closeButton,
-                  pressed && styles.closeButtonPressed,
-                ]}
-              >
-                <Ionicons name="close" size={25} color={palette.text} />
-              </Pressable>
-            </View>
+            <SheetHeader
+              title="New Category"
+              onCancel={onClose}
+              cancelAccessibilityLabel="Cancel new category"
+              primaryLabel="Create"
+              primaryAccessibilityLabel="Create category"
+              primaryDisabled={!canCreate}
+              onPrimary={handleCreate}
+              style={styles.sheetHeader}
+            />
 
             <ScrollView
               horizontal
@@ -336,19 +331,6 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                 onSubmitEditing={handleCreate}
                 maxLength={40}
               />
-              <Pressable
-                onPress={handleCreate}
-                accessibilityRole="button"
-                accessibilityLabel="Create category"
-                accessibilityState={{ disabled: !canCreate }}
-                style={({ pressed }) => [
-                  styles.addButton,
-                  !canCreate && styles.addButtonDisabled,
-                  pressed && styles.addButtonPressed,
-                ]}
-              >
-                <Text style={styles.addButtonText}>Create</Text>
-              </Pressable>
             </View>
 
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -417,23 +399,14 @@ function createStyles(palette) {
     borderRadius: 2,
     backgroundColor: palette.separator,
   },
-  closeRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginBottom: spacing.xs,
-  },
-  closeButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeButtonPressed: {
-    backgroundColor: palette.glass,
+  // The sheet pads horizontally by 16; pull the header back out so
+  // its own 16px padding lands flush with the sheet edges.
+  sheetHeader: {
+    marginHorizontal: -spacing.lg,
   },
   dotsScroller: {
     flexGrow: 0,
+    marginTop: 12,
     marginBottom: spacing.md,
   },
   dotsRow: {
@@ -492,26 +465,6 @@ function createStyles(palette) {
     fontSize: 16,
     color: palette.text,
     userSelect: 'auto',
-  },
-  addButton: {
-    height: 48,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.lg,
-    backgroundColor: palette.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  addButtonDisabled: {
-    opacity: 0.45,
-  },
-  addButtonPressed: {
-    backgroundColor: palette.accentDeep,
-  },
-  addButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: palette.onAccent,
   },
   errorText: {
     marginTop: spacing.sm,

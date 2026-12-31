@@ -23,10 +23,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
+import { DangerGlossFill } from './AccentGlossFill';
+import SheetHeader from './SheetHeader';
 import { parseRestoreText } from '../utils/restoreTextParser';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
-import useInstantPress from '../utils/useInstantPress';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
 import { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
 import {
@@ -291,7 +291,6 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
       useNativeDriver: true,
     }).start();
   }, [sheetY, backdropAnim]);
-  const closePress = useInstantPress(animateClose);
 
   // Swipe-down on the header (above the drag indicator) dismisses.
   const headerPanHandlers = useMemo(
@@ -622,46 +621,19 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
               <View style={styles.handleWrap}>
                 <View style={styles.handle} />
               </View>
-              <View style={styles.titleRow}>
-                <Text style={styles.title}>Restore Data</Text>
-                <View style={styles.headerFileActions}>
-                  <Pressable
-                    onPress={handleImportFile}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Import restore file"
-                    style={({ pressed }) => [
-                      styles.headerActionButton,
-                      pressed && styles.rowPressed,
-                    ]}
-                  >
-                    <Ionicons name="download-outline" size={14} color={palette.textDim} />
-                    <Text style={styles.headerActionText}>Import</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleSaveFile}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Save restore file"
-                    style={({ pressed }) => [
-                      styles.headerActionButton,
-                      pressed && styles.rowPressed,
-                    ]}
-                  >
-                    <Ionicons name="save-outline" size={14} color={palette.textDim} />
-                    <Text style={styles.headerActionText}>Save</Text>
-                  </Pressable>
-                </View>
-                <Pressable
-                  {...closePress}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel="Close restore data"
-                  style={({ pressed }) => [styles.closeButton, pressed && styles.rowPressed]}
-                >
-                  <Ionicons name="close" size={22} color={palette.textDim} />
-                </Pressable>
-              </View>
+              <SheetHeader
+                title="Restore Data"
+                onCancel={animateClose}
+                cancelAccessibilityLabel="Cancel restore data"
+                primaryLabel={stage === 'editing' ? 'Restore' : 'Import'}
+                primaryAccessibilityLabel={
+                  stage === 'editing' ? 'Restore restored data' : 'Import pasted list text'
+                }
+                primaryDisabled={
+                  stage === 'editing' ? saving || totalItems === 0 : !text.trim()
+                }
+                onPrimary={stage === 'editing' ? handleSave : handleImportText}
+              />
             </View>
 
             <Animated.View
@@ -688,6 +660,34 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator
                 >
+                  <View style={styles.fileActionsRow}>
+                    <Pressable
+                      onPress={handleImportFile}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Import restore file"
+                      style={({ pressed }) => [
+                        styles.headerActionButton,
+                        pressed && styles.rowPressed,
+                      ]}
+                    >
+                      <Ionicons name="download-outline" size={14} color={palette.textDim} />
+                      <Text style={styles.headerActionText}>Import file</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleSaveFile}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Save restore file"
+                      style={({ pressed }) => [
+                        styles.headerActionButton,
+                        pressed && styles.rowPressed,
+                      ]}
+                    >
+                      <Ionicons name="save-outline" size={14} color={palette.textDim} />
+                      <Text style={styles.headerActionText}>Save file</Text>
+                    </Pressable>
+                  </View>
                   <View style={styles.textBoxWrap}>
                     <TextInput
                       style={styles.textBox}
@@ -711,22 +711,6 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                     />
                   </View>
                   {inputError ? <Text style={styles.inputError}>{inputError}</Text> : null}
-                  <View style={styles.saveBar}>
-                    <Pressable
-                      onPress={handleImportText}
-                      disabled={!text.trim()}
-                      accessibilityRole="button"
-                      accessibilityLabel="Import pasted list text"
-                      style={({ pressed }) => [
-                        styles.saveButton,
-                        !text.trim() && styles.saveButtonDisabled,
-                        pressed && styles.rowPressed,
-                      ]}
-                    >
-                      <AccentGlossFill />
-                      <Text style={styles.saveButtonText}>Import</Text>
-                    </Pressable>
-                  </View>
                 </ScrollView>
               ) : null}
 
@@ -745,6 +729,34 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                       style={({ pressed }) => [pressed && styles.rowPressed]}
                     >
                       <Text style={styles.backText}>Edit text</Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.fileActionsRow}>
+                    <Pressable
+                      onPress={handleImportFile}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Import restore file"
+                      style={({ pressed }) => [
+                        styles.headerActionButton,
+                        pressed && styles.rowPressed,
+                      ]}
+                    >
+                      <Ionicons name="download-outline" size={14} color={palette.textDim} />
+                      <Text style={styles.headerActionText}>Import file</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleSaveFile}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Save restore file"
+                      style={({ pressed }) => [
+                        styles.headerActionButton,
+                        pressed && styles.rowPressed,
+                      ]}
+                    >
+                      <Ionicons name="save-outline" size={14} color={palette.textDim} />
+                      <Text style={styles.headerActionText}>Save file</Text>
                     </Pressable>
                   </View>
                   <ScrollView
@@ -835,22 +847,6 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                       );
                     })}
                   </ScrollView>
-                  <View style={styles.saveBar}>
-                    <Pressable
-                      onPress={handleSave}
-                      disabled={saving || totalItems === 0}
-                      accessibilityRole="button"
-                      accessibilityLabel="Save restored data"
-                      style={({ pressed }) => [
-                        styles.saveButton,
-                        (saving || totalItems === 0) && styles.saveButtonDisabled,
-                        pressed && styles.rowPressed,
-                      ]}
-                    >
-                      <AccentGlossFill />
-                      <Text style={styles.saveButtonText}>Save</Text>
-                    </Pressable>
-                  </View>
                 </>
               ) : null}
             </Animated.View>
@@ -905,8 +901,8 @@ function createStyles(palette) {
     overflow: 'hidden',
   },
   header: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
+    paddingHorizontal: 0,
+    paddingBottom: 0,
   },
   handleWrap: {
     alignItems: 'center',
@@ -919,16 +915,12 @@ function createStyles(palette) {
     borderRadius: 3,
     backgroundColor: palette.borderStrong,
   },
-  titleRow: {
+  fileActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     gap: spacing.sm,
-    minHeight: 40,
-  },
-  headerFileActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
+    marginBottom: spacing.sm,
   },
   headerActionButton: {
     flexDirection: 'row',
@@ -942,24 +934,10 @@ function createStyles(palette) {
     fontWeight: '600',
     color: palette.textDim,
   },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-    color: palette.text,
-  },
-  closeButton: {
-    width: 36,
-    height: 36,
-    marginLeft: 'auto',
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.surface2,
-  },
   content: {
     flex: 1,
     paddingHorizontal: spacing.lg,
+    paddingTop: 12,
   },
   inputScrollContent: {
     flexGrow: 1,
@@ -1118,25 +1096,6 @@ function createStyles(palette) {
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
-  },
-  saveBar: {
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.sm,
-  },
-  saveButton: {
-    height: 52,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveButtonDisabled: {
-    opacity: 0.45,
-  },
-  saveButtonText: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: palette.onAccent,
   },
   });
 }

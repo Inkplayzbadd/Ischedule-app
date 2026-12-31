@@ -12,7 +12,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import useInstantPress from '../utils/useInstantPress';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -23,14 +22,14 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import { DangerGlossFill, GlossSheenFill } from './AccentGlossFill';
+import { DangerGlossFill } from './AccentGlossFill';
 import {
   formatMinutes,
   timeToMinutes,
   todayISO,
 } from '../utils/date';
 import ColorPicker from './ColorPicker';
-import RingCheckmark from './RingCheckmark';
+import SheetHeader from './SheetHeader';
 import MonthCalendar from './MonthCalendar';
 import { TimeWheelFields } from './TimeWheel';
 import AccordionRow from './AccordionRow';
@@ -152,9 +151,6 @@ export default function EventEditor({
     setEndMin(value);
     if (value <= startMin) setStartMin(Math.max(0, value - 30));
   };
-
-  // Close icon button fires on press-in (no release delay).
-  const closePress = useInstantPress(onClose);
 
   const toggleTimeSection = (section) => {
     setOpenTimeSection((prev) => (prev === section ? null : section));
@@ -293,31 +289,27 @@ export default function EventEditor({
               <View style={styles.handle} />
             </View>
 
-            <View style={styles.header}>
-              <View style={{ flex: 1 }} />
-              <Pressable
-                {...closePress}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Close editor"
-                style={({ pressed }) => [
-                  styles.iconButton,
-                  pressed && styles.iconButtonPressed,
-                ]}
-              >
-                <GlossSheenFill />
-                <Ionicons name="close" size={25} color={palette.text} />
-              </Pressable>
-            </View>
+            <SheetHeader
+              title={isEditing ? 'Edit Event' : 'New Event'}
+              onCancel={onClose}
+              cancelAccessibilityLabel="Cancel editing event"
+              primaryLabel={isEditing ? 'Save' : 'Add'}
+              primaryAccessibilityLabel={
+                isEditing
+                  ? 'Save changes'
+                  : dates.length > 1
+                    ? `Add to ${dates.length} dates`
+                    : 'Add event'
+              }
+              onPrimary={handleSave}
+            />
 
             <ScrollView
               ref={scrollRef}
               style={styles.scroll}
               contentContainerStyle={[
                 styles.scrollContent,
-                // sw197: +32 breathing room above the sticky footer
-                // so the colour card never sits clipped under it.
-                { paddingBottom: spacing.lg + keyboardHeight + 32 },
+                { paddingBottom: spacing.lg + keyboardHeight },
               ]}
               keyboardShouldPersistTaps="handled"
               scrollEnabled={!wheelActive}
@@ -472,45 +464,6 @@ export default function EventEditor({
               ) : null}
             </ScrollView>
 
-            <View style={styles.footer}>
-              <Pressable
-                onPress={onClose}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel"
-                style={({ pressed }) => [
-                  styles.secondaryButton,
-                  pressed && styles.secondaryButtonPressed,
-                ]}
-              >
-                <Text style={styles.secondaryButtonText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleSave}
-                accessibilityRole="button"
-                accessibilityLabel="Save event"
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  pressed && styles.primaryButtonPressed,
-                ]}
-              >
-                <RingCheckmark
-                  mode="play"
-                  play={visible}
-                  duration={220}
-                  size={24}
-                  checkSize={16}
-                  ringColor={palette.onAccent}
-                  checkColor={palette.onAccent}
-                />
-                <Text style={styles.primaryButtonText}>
-                  {isEditing
-                    ? 'Save changes'
-                    : dates.length > 1
-                      ? `Add to ${dates.length} dates`
-                      : 'Add event'}
-                </Text>
-              </Pressable>
-            </View>
           </View>
           </Animated.View>
         </KeyboardAvoidingView>
@@ -587,24 +540,6 @@ function createStyles(palette) {
     backgroundColor: palette.separator,
     marginBottom: spacing.md,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.xl,
-    marginBottom: spacing.md,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.glass,
-    overflow: 'hidden',
-  },
-  iconButtonPressed: {
-    backgroundColor: palette.glassStrong,
-  },
   scroll: {
     flexGrow: 0,
     flexShrink: 1,
@@ -612,6 +547,7 @@ function createStyles(palette) {
   },
   scrollContent: {
     paddingHorizontal: spacing.xl,
+    paddingTop: 12,
     paddingBottom: spacing.lg,
   },
   label: {
@@ -631,7 +567,7 @@ function createStyles(palette) {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xs,
-    marginTop: spacing.lg,
+    marginTop: 0,
   },
   fieldContainerSpaced: {
     marginTop: spacing.md,
@@ -716,52 +652,6 @@ function createStyles(palette) {
     fontSize: 16,
     fontWeight: '700',
     color: '#FFFFFF',
-  },
-  footer: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xl,
-    backgroundColor: palette.sheetGlassSoft,
-  },
-  secondaryButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 16,
-    borderRadius: radius.md,
-    backgroundColor: palette.glass,
-    overflow: 'hidden',
-  },
-  secondaryButtonPressed: {
-    backgroundColor: palette.glassStrong,
-  },
-  secondaryButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: palette.text,
-  },
-  primaryButton: {
-    flex: 1.6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 16,
-    borderRadius: radius.md,
-    // sw197: flat solid accent (#2563EB via palette.accent),
-    // no glossy gradient fill.
-    backgroundColor: palette.accent,
-    overflow: 'hidden',
-  },
-  primaryButtonPressed: {
-    opacity: 0.88,
-  },
-  primaryButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: palette.onAccent,
   },
   });
 }
