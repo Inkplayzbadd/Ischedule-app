@@ -40,9 +40,18 @@
        */
       html,
       body {
+        /* sw153: hard viewport lock - iOS WebView/Safari must
+           never rubber-band or scroll the outer page (e.g. when
+           the keyboard opens for New Category / any input). the
+           app's own inner scrollers still pan normally. */
+        position: fixed;
+        inset: 0;
+        width: 100%;
         height: 100%;
         height: 100dvh;
         overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: pan-x pan-y;
         box-sizing: border-box;
       }
       #root {

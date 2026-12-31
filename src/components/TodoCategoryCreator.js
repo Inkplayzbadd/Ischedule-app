@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  KeyboardAvoidingView,
+  Easing,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -45,6 +46,49 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const [error, setError] = useState('');
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
   const { recents, record } = useRecentColors();
+  // sw153: animated keyboard-height spacer (same kbAnim pattern
+  // as TodoQuickAdd) instead of KeyboardAvoidingView, so the
+  // sheet rises above the keyboard without shoving the outer
+  // page off-screen.
+  const kbAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      const viewport = typeof window !== 'undefined' ? window.visualViewport : null;
+      if (!viewport) return undefined;
+      const update = () =>
+        kbAnim.setValue(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+      viewport.addEventListener('resize', update);
+      viewport.addEventListener('scroll', update);
+      update();
+      return () => {
+        viewport.removeEventListener('resize', update);
+        viewport.removeEventListener('scroll', update);
+      };
+    }
+    const show = (e) => {
+      Animated.timing(kbAnim, {
+        toValue: e?.endCoordinates?.height || 0,
+        duration: e?.duration ?? 250,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
+    };
+    const hide = (e) => {
+      Animated.timing(kbAnim, {
+        toValue: 0,
+        duration: e?.duration ?? 250,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
+    };
+    const subs = [
+      Keyboard.addListener('keyboardWillShow', show),
+      Keyboard.addListener('keyboardDidShow', show),
+      Keyboard.addListener('keyboardWillHide', hide),
+      Keyboard.addListener('keyboardDidHide', hide),
+    ];
+    return () => subs.forEach((sub) => sub?.remove?.());
+  }, [kbAnim]);
 
   const handleDotPress = (key) => {
     record(key, { immediate: true });
@@ -96,9 +140,11 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
           if (!dismissKeyboardIfOpen()) onClose();
         }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.sheetWrap}
+        <Animated.View
+          style={[
+            styles.sheetWrap,
+            { paddingBottom: Animated.add(kbAnim, insets.bottom) },
+          ]}
         >
           <Animated.View
             style={[
@@ -130,7 +176,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
             ]}
           >
           <View
-            style={[styles.sheet, { paddingBottom: spacing.lg + insets.bottom }]}
+            style={[styles.sheet, { paddingBottom: spacing.lg }]}
           >
             <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
@@ -153,6 +199,8 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
 
             <ScrollView
               horizontal
+              bounces={false}
+              alwaysBounceHorizontal={false}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.dotsRow}
               style={styles.dotsScroller}
@@ -253,7 +301,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
           </View>
           </Animated.View>
-        </KeyboardAvoidingView>
+        </Animated.View>
       </Pressable>
     </Modal>
   );
