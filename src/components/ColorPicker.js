@@ -22,7 +22,7 @@ const SPECTRUM = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#007AFF', '#AF52D
  * recents via useRecentColors.
  * `value` is a preset key or a custom `#RRGGBB` hex.
  */
-export default function ColorPicker({ value, onChange }) {
+export default function ColorPicker({ value, onChange, showRecents = true }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const current = colorFor(value);
@@ -88,7 +88,7 @@ export default function ColorPicker({ value, onChange }) {
           );
         })}
 
-        {recents.length > 0 ? (
+        {showRecents && recents.length > 0 ? (
           <>
             <View style={styles.divider} />
             {recents.map((recent) => {
@@ -150,11 +150,13 @@ export default function ColorPicker({ value, onChange }) {
 
 function createStyles(palette) {
   return StyleSheet.create({
+  // sw197: circles spread evenly on one line (6 presets +
+  // spectrum; recents off in the editor) - never wraps or clips.
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
+    justifyContent: 'space-between',
+    flexWrap: 'nowrap',
   },
   // sw192: outer wrapper carries the selection ring — 3pt padding
   // inside a 2px white border (border transparent when unselected

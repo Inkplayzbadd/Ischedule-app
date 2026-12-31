@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import AccentGlossFill from './AccentGlossFill';
 import {
   addDays,
   addMonths,
@@ -446,14 +445,10 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
                       !joinRight && styles.selectedRunEnd,
                       joinLeft && joinRight && styles.selectedRunMiddle,
                     ]}
-                  >
-                    <AccentGlossFill />
-                  </View>
+                  />
                 ) : (
                   <View pointerEvents="none" style={styles.selectedBubbleWrap}>
-                    <View style={styles.selectedBubble}>
-                      <AccentGlossFill />
-                    </View>
+                    <View style={styles.selectedBubble} />
                   </View>
                 )
               ) : null}
@@ -557,12 +552,10 @@ function createStyles(palette) {
     width: '14.2857%',
     height: CELL_H,
   },
-  // Selected fill: the AccentGlossFill child (gloss sheen covering
-  // the whole surface). A lone selected day is a glossy circle like
-  // the schedule calendar's; a contiguous span stretches the same
-  // fill into one bar - joined edges go square, only the two ends
-  // stay rounded. The vertical gradients are horizontally uniform,
-  // so the bar shading is seamless across cells.
+  // sw197: selected fill is a clean flat accent (palette.accent,
+  // #2563EB) - no glossy gradient. A lone selected day is a flat
+  // circle; a contiguous span stretches the same fill into one
+  // bar - joined edges go square, only the two ends stay rounded.
   selectedBubbleWrap: {
     position: 'absolute',
     top: 4,
@@ -571,16 +564,12 @@ function createStyles(palette) {
     width: 40,
     height: 40,
     borderRadius: 20,
-    shadowColor: palette.accent,
-    shadowOpacity: 0.5,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
   },
   selectedBubble: {
     flex: 1,
     borderRadius: 20,
     overflow: 'hidden',
+    backgroundColor: palette.accent,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.28)',
   },
@@ -590,6 +579,7 @@ function createStyles(palette) {
     left: 0,
     right: 0,
     bottom: 0,
+    backgroundColor: palette.accent,
     overflow: 'hidden',
   },
   selectedRunStart: {

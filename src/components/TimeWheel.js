@@ -30,14 +30,16 @@ const clampIndex = (index, count) =>
  * top/bottom fade gradients, like TimerPage's wheelWrap; clock
  * columns pass unit="" so no unit labels show.
  */
-export function TimeWheelFields({ value, onChange, onInteractionChange }) {
+export function TimeWheelFields({ value, onChange, onInteractionChange, surfaceColor }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const hour24 = Math.floor(value / 60);
   const minute = value % 60;
   const isPM = hour24 >= 12;
   const hour12 = ((hour24 + 11) % 12) + 1;
-  const fadeColor = palette.bgElevated;
+  // sw197: optional card surface (the editor's grouped card) so
+  // the wheel fades blend into their card instead of a bgElevated well.
+  const fadeColor = surfaceColor || palette.bgElevated;
 
   const handleHour = (index) => {
     const nextHour24 = ((index + 1) % 12) + (isPM ? 12 : 0);
@@ -55,7 +57,7 @@ export function TimeWheelFields({ value, onChange, onInteractionChange }) {
   };
 
   return (
-    <View style={styles.wheels}>
+    <View style={[styles.wheels, surfaceColor ? { backgroundColor: 'transparent' } : null]}>
       {/* sw187: columns sit in a compact centred cluster (see
           wheelInner); the pill hangs inside it at -14 so it spans
           just the cluster plus 14pt padding each side. */}

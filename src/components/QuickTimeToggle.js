@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import AccentGlossFill from './AccentGlossFill';
 
 /**
  * Mini segmented slider for the editor's quick-time presets — the same
@@ -187,7 +186,6 @@ export default function QuickTimeToggle({ options, activeIndex, onSelect }) {
             },
           ]}
         >
-          <AccentGlossFill />
         </Animated.View>
       ) : null}
 
@@ -229,7 +227,8 @@ function createStyles(palette) {
   },
   activePill: {
     position: 'absolute',
-    // Glossy blue fill is the AccentGlossFill child (like the + FAB).
+    // sw197: clean flat accent fill (#2563EB via palette.accent).
+    backgroundColor: palette.accent,
     top: 4,
     bottom: 4,
     left: 4,

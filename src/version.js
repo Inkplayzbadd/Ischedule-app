@@ -8,4 +8,4 @@
  * with this value whenever it changes. Shown at the foot of
  * Main Settings so a tester can always say which build they run.
  */
-export const APP_VERSION = '1.5.50';
+export const APP_VERSION = '1.5.51';

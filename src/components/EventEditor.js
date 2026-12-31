@@ -23,10 +23,9 @@ import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
-import AccentGlossFill, { DangerGlossFill, GlossSheenFill } from './AccentGlossFill';
+import { DangerGlossFill, GlossSheenFill } from './AccentGlossFill';
 import {
   formatMinutes,
-  formatTimeRange,
   timeToMinutes,
   todayISO,
 } from '../utils/date';
@@ -233,28 +232,8 @@ export default function EventEditor({
     }
   };
 
-  // Pencil beside the big time: enter preset-edit mode (starting from
-  // whichever preset matches the current times, else the first), or
-  // leave it and apply the edited preset to this event.
-  // Close/pencil icon buttons fire on press-in (no release delay).
+  // Close icon button fires on press-in (no release delay).
   const closePress = useInstantPress(onClose);
-
-  const togglePresetEditing = () => {
-    if (editingPresetIndex !== null) {
-      const preset = presets[editingPresetIndex];
-      if (preset) {
-        setStartMin(preset.start);
-        setEndMin(preset.end);
-      }
-      setEditingPresetIndex(null);
-      return;
-    }
-    const match = presets.findIndex(
-      (preset) => startMin === preset.start && endMin === preset.end,
-    );
-    setEditingPresetIndex(match >= 0 ? match : 0);
-  };
-  const pencilPress = useInstantPress(togglePresetEditing);
 
   const toggleTimeSection = (section) => {
     setOpenTimeSection((prev) => (prev === section ? null : section));
@@ -428,22 +407,25 @@ export default function EventEditor({
               style={styles.scroll}
               contentContainerStyle={[
                 styles.scrollContent,
-                { paddingBottom: spacing.lg + keyboardHeight },
+                // sw197: +32 breathing room above the sticky footer
+                // so the colour card never sits clipped under it.
+                { paddingBottom: spacing.lg + keyboardHeight + 32 },
               ]}
               keyboardShouldPersistTaps="handled"
               scrollEnabled={!wheelActive}
               decelerationRate="normal"
-              showsVerticalScrollIndicator
-              indicatorStyle="white"
+              showsVerticalScrollIndicator={false}
             >
               <View
                 style={[
                   styles.fieldContainer,
+                  styles.titleFieldContainer,
                   error ? styles.fieldContainerError : null,
                 ]}
               >
-                <Text style={styles.fieldLabel}>Title</Text>
                 <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                  placeholder="Event title"
+                  placeholderTextColor={palette.textFaint}
                   value={title}
                   onChangeText={(text) => {
                     setTitle(text);
@@ -463,7 +445,7 @@ export default function EventEditor({
                     );
                   }}
                   onBlur={blurAccessoryTarget}
-                  style={styles.fieldInput}
+                  style={[styles.fieldInput, styles.titleInput]}
                   accessibilityLabel="Title"
                   returnKeyType="next"
                   maxLength={80}
@@ -472,6 +454,7 @@ export default function EventEditor({
 
               <View style={styles.calendarCard}>
                 <MonthCalendar bare values={dates} onChange={setDates} />
+                <View style={styles.cardDivider} />
                 <AccordionRow
                   flat
                   title="Starts"
@@ -483,8 +466,10 @@ export default function EventEditor({
                     value={sliderStart}
                     onChange={handleSliderStart}
                     onInteractionChange={setWheelActive}
+                    surfaceColor={palette === paletteLight ? palette.bgElevated : '#141518'}
                   />
                 </AccordionRow>
+                <View style={styles.cardDivider} />
                 <AccordionRow
                   flat
                   title="Ends"
@@ -496,8 +481,10 @@ export default function EventEditor({
                     value={sliderEnd}
                     onChange={handleSliderEnd}
                     onInteractionChange={setWheelActive}
+                    surfaceColor={palette === paletteLight ? palette.bgElevated : '#141518'}
                   />
                 </AccordionRow>
+                <View style={styles.cardDivider} />
                 <AccordionRow
                   flat
                   title="Schedule alarm"
@@ -511,6 +498,7 @@ export default function EventEditor({
                     value={scheduleAlarmMin}
                     onChange={changeScheduleAlarmMin}
                     onInteractionChange={setWheelActive}
+                    surfaceColor={palette === paletteLight ? palette.bgElevated : '#141518'}
                   />
                 </AccordionRow>
               </View>
@@ -521,33 +509,13 @@ export default function EventEditor({
                 onSelect={handleSelectPreset}
               />
 
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryText}>
-                  {formatTimeRange(sliderStart, sliderEnd)}
-                </Text>
-                <Pressable
-                  {...pencilPress}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    editingPresetIndex !== null
-                      ? 'Done editing preset time'
-                      : 'Change preset time'
-                  }
-                  style={({ pressed }) => [
-                    styles.pencilButton,
-                    pressed && styles.pencilButtonPressed,
-                  ]}
-                >
-                  <Ionicons
-                    name={editingPresetIndex !== null ? 'checkmark' : 'pencil-outline'}
-                    size={18}
-                    color={palette.text}
-                  />
-                </Pressable>
-              </View>
+              {/* sw197: redundant summary time + preset-edit pencil
+                  row removed - the Starts/Ends rows above carry the
+                  times (that header lives on the quick-edit sheet). */}
               <Text style={styles.label}>Color</Text>
-              <ColorPicker key={`${visible ? 'open' : 'closed'}-${initial?.id || 'new'}`} value={color} onChange={setColor} />
+              <View style={styles.colorCard}>
+                <ColorPicker key={`${visible ? 'open' : 'closed'}-${initial?.id || 'new'}`} value={color} onChange={setColor} showRecents={false} />
+              </View>
 
               <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
                 <Text style={styles.fieldLabel}>Description (optional)</Text>
@@ -623,7 +591,6 @@ export default function EventEditor({
                   pressed && styles.primaryButtonPressed,
                 ]}
               >
-                <AccentGlossFill />
                 <RingCheckmark
                   mode="play"
                   play={visible}
@@ -651,6 +618,7 @@ export default function EventEditor({
 }
 
 function createStyles(palette) {
+  const isLight = palette === paletteLight;
   return StyleSheet.create({
   backdropWrap: {
     flex: 1,
@@ -766,6 +734,17 @@ function createStyles(palette) {
   fieldContainerSpaced: {
     marginTop: spacing.md,
   },
+  // sw197: clean title box - no micro-label, 48pt tall, radius 14.
+  titleFieldContainer: {
+    borderRadius: 14,
+    height: 48,
+    justifyContent: 'center',
+    paddingTop: 0,
+    paddingBottom: 0,
+  },
+  titleInput: {
+    paddingVertical: 0,
+  },
   fieldContainerError: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.danger,
@@ -790,37 +769,25 @@ function createStyles(palette) {
   // Calendar + Starts + Ends joined into ONE card box with no
   // dividing lines (the calendar and accordion rows render flat
   // inside it, stacked directly).
+  // sw197: one unified grouped card (flat #141518 in dark mode)
+  // holding calendar + Starts/Ends/Schedule alarm rows, split by
+  // thin hairline dividers.
   calendarCard: {
-    borderRadius: radius.lg,
-    backgroundColor: palette.bgElevated,
+    borderRadius: 16,
+    backgroundColor: isLight ? palette.bgElevated : '#141518',
     overflow: 'hidden',
     marginTop: spacing.lg,
   },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    marginTop: spacing.lg,
+  cardDivider: {
+    height: 1,
+    backgroundColor: isLight ? palette.separator : 'rgba(255,255,255,0.07)',
+    marginHorizontal: spacing.md,
   },
-  summaryText: {
-    flex: 1,
-    fontSize: 26,
-    // sw189: less bold than the old 800 — semibold reads lighter
-    // under the Morning/Lunch/Evening preset toggle.
-    fontWeight: '600',
-    letterSpacing: 0.2,
-    color: palette.text,
-  },
-  pencilButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.surface3,
-  },
-  pencilButtonPressed: {
-    backgroundColor: palette.accent,
+  // sw197: the colour row gets its own grouped card.
+  colorCard: {
+    borderRadius: 16,
+    backgroundColor: isLight ? palette.bgElevated : '#141518',
+    padding: spacing.md,
   },
   errorRow: {
     flexDirection: 'row',
@@ -888,7 +855,9 @@ function createStyles(palette) {
     gap: 8,
     paddingVertical: 16,
     borderRadius: radius.md,
-    // Blue gloss fill is the AccentGlossFill child (like the + FAB).
+    // sw197: flat solid accent (#2563EB via palette.accent),
+    // no glossy gradient fill.
+    backgroundColor: palette.accent,
     overflow: 'hidden',
   },
   primaryButtonPressed: {
