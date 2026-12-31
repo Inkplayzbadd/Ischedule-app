@@ -608,7 +608,31 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           link.remove();
         };
         let delivered = false;
-        if (isIOS || inIframe) {
+        if (inIframe && !isIOS) {
+          // sw161: popup blockers (Brave Shields etc.) only
+          // allow window.open synchronously inside the tap -
+          // any await before it gets it blocked. So in an
+          // embedded preview, open the viewer tab FIRST, still
+          // inside the gesture; same-tab blob is the fallback
+          // (navigation is never popup-blocked).
+          const opened = window.open(url, '_blank');
+          delivered = Boolean(opened);
+          if (!delivered && typeof navigator !== 'undefined' && navigator.canShare && navigator.share) {
+            try {
+              const file = new File([blob], fileName, { type: 'application/pdf' });
+              if (navigator.canShare({ files: [file] })) {
+                await navigator.share({ files: [file], title: fileName });
+                delivered = true;
+              }
+            } catch (e) {
+              delivered = e?.name === 'AbortError';
+            }
+          }
+          if (!delivered) {
+            window.location.href = url;
+            delivered = true;
+          }
+        } else if (isIOS) {
           if (typeof navigator !== 'undefined' && navigator.canShare && navigator.share) {
             try {
               const file = new File([blob], fileName, { type: 'application/pdf' });
