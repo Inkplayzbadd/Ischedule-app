@@ -1175,6 +1175,7 @@ function AppShell() {
       touchStartRef.current = { x, y };
       monthPagedRef.current = false;
       lockedGestureRef.current = isPageDragLocked();
+      dragSwitchedRef.current = false;
       // A gesture starting inside the schedule container (dates
       // or the month/year label) pages months, not views: both
       // tag the flag during touch-start capture above (the label
@@ -1517,10 +1518,14 @@ function AppShell() {
         },
         onPanResponderRelease: (_event, gestureState) => {
           if (dragSwitchedRef.current) {
-            dragSwitchedRef.current = false;
             return; // settle animation from the switch is already running
           }
           finishPageDrag(gestureState.dx, gestureState.dy, gestureState.vx);
+          // Tag the gesture handled: the root touch-end handler
+          // runs right after this and must not page a second time
+          // from the same dx (double-skip race). Cleared at the
+          // next touch start / PanResponder grant.
+          dragSwitchedRef.current = true;
         },
         onPanResponderTerminate: () => {
           dragSwitchedRef.current = false;
@@ -3290,7 +3295,7 @@ function AppShell() {
                           inputRange: [0, 1],
                           // Starts tucked up behind the top pill
                           // (header), drops down to its place.
-                          outputRange: [-92, 0],
+                          outputRange: [-72, 0],
                         }),
                       },
                     ],
