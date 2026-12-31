@@ -547,7 +547,7 @@ export default function EventEditor({
                 </Pressable>
               </View>
               <Text style={styles.label}>Color</Text>
-              <ColorPicker value={color} onChange={setColor} />
+              <ColorPicker key={`${visible ? 'open' : 'closed'}-${initial?.id || 'new'}`} value={color} onChange={setColor} />
 
               <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
                 <Text style={styles.fieldLabel}>Description (optional)</Text>

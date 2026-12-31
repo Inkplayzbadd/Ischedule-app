@@ -90,7 +90,9 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
   if (visible && !wasVisible) {
     setWasVisible(true);
     setTitle('');
-    setSelectedKey(categories.length > 0 ? categories[0].key : null);
+    // sw196: no category chip preselected on open; adding with
+    // none tapped falls back to 'To-do LIST' in blue (handleAdd).
+    setSelectedKey(null);
   } else if (!visible && wasVisible) {
     setWasVisible(false);
   }

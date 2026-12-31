@@ -28,7 +28,7 @@ import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import HsvColorPicker from './HsvColorPicker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
-import { DEFAULT_TODO_COLOR, EVENT_COLORS, colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
+import { DEFAULT_TODO_COLOR, EVENT_COLORS, colorFor, isHexColor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import useRecentColors from '../hooks/useRecentColors';
 
 // sw192: spectrum trigger gradient (mirrors ColorPicker).
@@ -47,7 +47,9 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const closePress = useInstantPress(onClose);
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
-  const [color, setColor] = useState(DEFAULT_TODO_COLOR);
+  // sw196: no colour preselected when the sheet opens (same rule
+  // as Add Event); saving untapped defaults to blue at create.
+  const [color, setColor] = useState('');
   // sw192: custom HSV section stays collapsed until the spectrum
   // circle is tapped (the default colour is a preset).
   const [customOpen, setCustomOpen] = useState(false);
@@ -128,7 +130,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   useEffect(() => {
     if (!visible) return;
     setName('');
-    setColor(DEFAULT_TODO_COLOR);
+    setColor('');
     setCustomOpen(false);
     setError('');
   }, [visible]);
@@ -136,13 +138,12 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const canCreate = Boolean(name.trim());
   // sw192: spectrum ring shows for a custom hex that is not one
   // of the recent swatches.
-  const spectrumSelected =
-    !EVENT_COLORS.some((item) => item.key === color) && !recents.includes(color);
+  const spectrumSelected = isHexColor(color) && !recents.includes(color);
 
   const handleCreate = () => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    const result = onCreate(trimmed, color);
+    const result = onCreate(trimmed, color || DEFAULT_TODO_COLOR);
     if (result === true) {
       setName('');
       setError('');
