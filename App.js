@@ -1619,18 +1619,15 @@ function AppShell() {
       const startX = nativeEvent?.clientX;
       const startY = nativeEvent?.clientY;
       if (startX == null || startY == null) return;
-      // Starting anywhere inside the schedule container (the
-      // month/year label included) pages months on swipe
-      // immediately - the mouse-down capture above normally flags
-      // it already; the cached rects are the fallback if it
-      // missed. Starting outside falls through to the page drag.
+      // Only the month/year LABEL rect tags a month/day gesture
+      // (sw120, parity with the native capture handlers): presses
+      // elsewhere on the calendar card fall through to the page
+      // drag, exactly like swipes on other pages. The header
+      // strip's own mouse-down capture flags strip presses.
       if (activeViewRef.current === 'schedule') {
         if (pointInRect(monthNavRectRef.current, startX, startY)) {
           monthGestureRef.current = true;
           labelGestureRef.current = true;
-        } else if (pointInRect(weekCardRectRef.current, startX, startY)) {
-          monthGestureRef.current = true;
-          labelGestureRef.current = false;
         }
       }
       // Refresh the cached rects for the next gesture either way.
@@ -1705,23 +1702,11 @@ function AppShell() {
         }
         if (!drag.claimed) return;
 
-        const current = activeViewRef.current;
-        // Flip at the threshold; the row then swishes (locked).
-        // Leftward brings in the right-hand page, rightward the
-        // left-hand one (neighbour in the current page order).
-        if (dx < -72) {
-          const rightPage = pageOnRight(current);
-          if (rightPage && switchViaDrag(rightPage)) {
-            mouseDragRef.current = null;
-            cleanup();
-          }
-        } else if (dx > 72) {
-          const leftPage = pageOnLeft(current);
-          if (leftPage && switchViaDrag(leftPage)) {
-            mouseDragRef.current = null;
-            cleanup();
-          }
-        }
+        // Follow the cursor 1:1 like a finger drag (sw120);
+        // release settles via finishPageDrag (nearest page).
+        const restX = restingXFor(activeViewRef.current);
+        const minX = -(pageOrder().length - 1) * Math.round(pageWidthRef.current);
+        dragX.setValue(Math.max(minX, Math.min(0, restX + dx)));
       };
 
       const onMouseUp = (upEvent) => {
