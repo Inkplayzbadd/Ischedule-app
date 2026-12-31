@@ -3132,14 +3132,6 @@ function AppShell() {
             <Animated.View
               ref={weekCardRef}
               onLayout={measureMonthNav}
-              onTouchStartCapture={markMonthGesture}
-              {...monthSwipePanResponder.panHandlers}
-              {...(Platform.OS === 'web'
-                ? {
-                    onMouseDownCapture: markMonthGesture,
-                    onWheel: handleMonthWheel,
-                  }
-                : {})}
               style={[
                 styles.weekCard,
                 {
@@ -3151,7 +3143,22 @@ function AppShell() {
                 },
               ]}
             >
-              <View style={styles.weekNav}>
+              {/* Month paging lives ONLY on this header strip
+                  (sw119): swipes starting anywhere else on the
+                  calendar card switch pages, exactly like
+                  Timer -> Tasks - the card no longer hijacks
+                  Schedule -> Tasks swipes as month gestures. */}
+              <View
+                style={styles.weekNav}
+                onTouchStartCapture={markMonthGesture}
+                {...monthSwipePanResponder.panHandlers}
+                {...(Platform.OS === 'web'
+                  ? {
+                      onMouseDownCapture: markMonthGesture,
+                      onWheel: handleMonthWheel,
+                    }
+                  : {})}
+              >
                 <IconButton
                   name="chevron-back"
                   immediate={false}
@@ -3199,7 +3206,6 @@ function AppShell() {
                 onSelect={selectDay}
                 expanded={calendarOpen}
                 onToggleExpanded={() => setCalendarOpen((v) => !v)}
-                onTouchStartCapture={markMonthGesture}
               />
             </Animated.View>
 
