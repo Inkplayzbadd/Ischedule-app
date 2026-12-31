@@ -260,6 +260,10 @@ function secondsUntilAlarm(alarm) {
 }
 
 async function scheduleAlarm(alarm) {
+  // sw194: schedule alarms (eventDate set) ring under the event's
+  // title even if a legacy stored label holds the description;
+  // ordinary alarms keep their own label.
+  const displayLabel = alarm.eventTitle || alarm.label || 'Alarm';
   try {
     // Capacitor shell: standard local notifications own alarms.
     // Convert the target time to total seconds from now and
@@ -279,7 +283,7 @@ async function scheduleAlarm(alarm) {
         hour: alarm.hour,
         minute: alarm.minute,
         period: alarm.period,
-        label: alarm.label || 'Alarm',
+        label: displayLabel,
         snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
         snoozeOn: alarm.snoozeOn !== false,
         soundName: ALARM_SOUNDS[alarm.soundIdx || 0] || 'None',
@@ -292,7 +296,7 @@ async function scheduleAlarm(alarm) {
         const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
         const res = await scheduleRepeatingLocalNotifications({
           key: `alarm-${alarm.id}`,
-          title: alarm.label || 'Alarm',
+          title: displayLabel,
           body,
           extra: alarmExtra,
           specs: days
@@ -312,7 +316,7 @@ async function scheduleAlarm(alarm) {
       }
       const res = await startTimerBridge({
         seconds: secondsUntilAlarm(alarm),
-        label: alarm.label || 'Alarm',
+        label: displayLabel,
         body,
         extra: alarmExtra,
         key: `alarm-${alarm.id}`,
@@ -340,7 +344,7 @@ async function scheduleAlarm(alarm) {
     for (const trigger of alarmTriggerSpecs(alarm)) {
       const id = await Notifications.scheduleNotificationAsync({
         content: {
-          title: alarm.label || 'Alarm',
+          title: displayLabel,
           body: `${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period} alarm`,
           sound: true,
           categoryId: 'alarm',
@@ -350,7 +354,7 @@ async function scheduleAlarm(alarm) {
             hour: alarm.hour,
             minute: alarm.minute,
             period: alarm.period,
-            label: alarm.label || 'Alarm',
+            label: displayLabel,
             snoozeMinutes: snapSnoozeMinutes(alarm.snoozeMinutes),
             snoozeOn: alarm.snoozeOn !== false,
           },
@@ -397,8 +401,13 @@ function formatEndNotificationBody(fireDateMs, eventsList, labelText) {
   const dateNoYear = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const isoDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const matchingEvents = (eventsList || []).filter((e) => e && e.date === isoDate);
-  if (matchingEvents.length > 0) {
-    return `${dateNoYear} ${matchingEvents.map((e) => e.title).join(', ')}`;
+  // sw194: the day's event titles always lead the body, so the
+  // title is clear on the Lock Screen even for timer/alarm ends.
+  const matchingTitles = matchingEvents
+    .map((e) => String(e.title || '').trim())
+    .filter(Boolean);
+  if (matchingTitles.length > 0) {
+    return `${dateNoYear} ${matchingTitles.join(', ')}`;
   }
   return labelText ? `${dateNoYear} ${labelText}` : `${dateNoYear} No events planned`;
 }
@@ -840,7 +849,7 @@ export default function TimerPage({ events = [] } = {}) {
           }
           const directId = Math.floor(Math.random() * 2000000000) + 1;
           await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
-            notifications: [{ id: directId, title: alarm.label || 'Alarm', body: formatEndNotificationBody(Date.now() + secondsUntilAlarm(alarm) * 1000, events, alarm.label), schedule: { at: new Date(Date.now() + secondsUntilAlarm(alarm) * 1000) } }],
+            notifications: [{ id: directId, title: alarm.eventTitle || alarm.label || 'Alarm', body: formatEndNotificationBody(Date.now() + secondsUntilAlarm(alarm) * 1000, events, alarm.eventTitle || alarm.label), schedule: { at: new Date(Date.now() + secondsUntilAlarm(alarm) * 1000) } }],
           });
           directAlarmNotifIdRef.current = directId;
         } catch (e) {
@@ -1073,7 +1082,7 @@ export default function TimerPage({ events = [] } = {}) {
           !alarmChimeFiredRef.current.has(key)
         ) {
           alarmChimeFiredRef.current.add(key);
-          startAlarmChime(alarm.label || 'Alarm', ALARM_SOUNDS[alarm.soundIdx || 0]);
+          startAlarmChime(alarm.eventTitle || alarm.label || 'Alarm', ALARM_SOUNDS[alarm.soundIdx || 0]);
         }
       }
     }, 500);

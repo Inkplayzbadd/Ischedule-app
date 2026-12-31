@@ -186,20 +186,23 @@ async function addScheduleAlarmForEvent(payload) {
     const notes = String(payload?.notes || '').trim();
     const dateISO = String(payload?.date || '');
     const minValue = Number(payload?.scheduleAlarmMin);
-    if (!title || !dateISO || !Number.isFinite(minValue)) return null;
+    if (!dateISO || !Number.isFinite(minValue)) return null;
     const clampedMin = Math.max(0, Math.min(24 * 60 - 1, Math.round(minValue)));
     const hour24 = Math.floor(clampedMin / 60);
     const minute = clampedMin % 60;
     const hour = ((hour24 + 11) % 12) + 1;
     const period = hour24 < 12 ? 'AM' : 'PM';
-    const label = notes || title;
+    // sw194: the alarm always carries the event's Title (never
+    // description-first); the description rides along in the
+    // notification body instead.
+    const label = title || 'Event Alarm';
     const fireDate = fromISODate(dateISO);
     fireDate.setHours(hour24, minute, 0, 0);
     const dateNoYear = fireDate.toLocaleDateString('en-GB', {
       day: 'numeric',
       month: 'short',
     });
-    const body = notes || `${dateNoYear} ${title}`;
+    const body = notes ? `${label} — ${notes}` : `${dateNoYear} ${label}`;
 
     let existing = null;
     try {
@@ -253,7 +256,7 @@ async function addScheduleAlarmForEvent(payload) {
           notifications: [
             {
               id: notificationId,
-              title,
+              title: label,
               body,
               extra: {
                 kind: 'alarm',
@@ -266,6 +269,7 @@ async function addScheduleAlarmForEvent(payload) {
                 snoozeOn: true,
                 eventDate: dateISO,
                 eventTitle: title,
+                ...(notes ? { notes } : {}),
               },
               schedule: { at: fireDate },
             },
@@ -295,6 +299,7 @@ async function addScheduleAlarmForEvent(payload) {
       snoozeMinutes: 5,
       eventDate: dateISO,
       eventTitle: title,
+      ...(notes ? { notes } : {}),
     };
     await AsyncStorage.setItem(
       ALARMS_STORAGE_KEY,
