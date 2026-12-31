@@ -5,7 +5,9 @@ import { colorFor, palette, spacing, paletteLight, useTheme } from '../theme';
 
 const RAINBOW = ['#FF0000', '#FFFF00', '#00FF00', '#00FFFF', '#0000FF', '#FF00FF', '#FF0000'];
 const THUMB = 22;
-const DEFAULT_SQUARE_HEIGHT = 168;
+// sw192: slimmer solid-white hue thumb (no inner dot).
+const HUE_THUMB = 20;
+const DEFAULT_SQUARE_HEIGHT = 120;
 
 function clamp01(n) {
   return Math.max(0, Math.min(1, n));
@@ -172,7 +174,7 @@ export default function HsvColorPicker({ value, onChange, squareHeight = DEFAULT
   );
   const hueThumbLeft =
     hueWidth > 0
-      ? Math.max(0, Math.min(hueWidth - THUMB, (hsv.h / 360) * hueWidth - THUMB / 2))
+      ? Math.max(0, Math.min(hueWidth - HUE_THUMB, (hsv.h / 360) * hueWidth - HUE_THUMB / 2))
       : 0;
 
   return (
@@ -208,36 +210,37 @@ export default function HsvColorPicker({ value, onChange, squareHeight = DEFAULT
         </View>
       </View>
 
-      <View
-        {...hueResponder.panHandlers}
-        style={styles.hueHit}
-        accessibilityRole="adjustable"
-        accessibilityLabel="Hue picker"
-        onLayout={(event) => {
-          const { width } = event.nativeEvent.layout;
-          hueSizeRef.current = { width };
-          setHueWidth(width);
-        }}
-      >
-        <LinearGradient
-          colors={RAINBOW}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={styles.hueBar}
-        />
-        {hueWidth > 0 ? (
-          <View
-            pointerEvents="none"
-            style={[styles.thumb, styles.hueThumb, { left: hueThumbLeft }]}
-          >
-            <View style={[styles.thumbDot, { backgroundColor: current.hex }]} />
-          </View>
-        ) : null}
-      </View>
+      <View style={styles.hueRow}>
+        <View
+          {...hueResponder.panHandlers}
+          style={styles.hueHit}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Hue picker"
+          onLayout={(event) => {
+            const { width } = event.nativeEvent.layout;
+            hueSizeRef.current = { width };
+            setHueWidth(width);
+          }}
+        >
+          <LinearGradient
+            colors={RAINBOW}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.hueBar}
+          />
+          {hueWidth > 0 ? (
+            <View
+              pointerEvents="none"
+              style={[styles.thumb, styles.hueThumb, { left: hueThumbLeft }]}
+            />
+          ) : null}
+        </View>
 
-      <View style={styles.hexRow}>
-        <View style={[styles.preview, { backgroundColor: current.hex }]} />
-        <Text style={styles.hexText}>{current.hex.toUpperCase()}</Text>
+        {/* sw192: compact hex badge inline with the hue slider */}
+        <View style={styles.hexBadge}>
+          <View style={[styles.preview, { backgroundColor: current.hex }]} />
+          <Text style={styles.hexText}>{current.hex.toUpperCase()}</Text>
+        </View>
       </View>
     </View>
   );
@@ -245,8 +248,12 @@ export default function HsvColorPicker({ value, onChange, squareHeight = DEFAULT
 
 function createStyles(palette) {
   return StyleSheet.create({
+  // sw192: clean 120pt box (height via squareHeight prop) with a
+  // subtle 1px light border.
   square: {
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
     overflow: 'hidden',
   },
   squareLayer: {
@@ -256,14 +263,20 @@ function createStyles(palette) {
     top: 0,
     bottom: 0,
   },
-  hueHit: {
-    height: 36,
-    justifyContent: 'center',
+  hueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
     marginTop: spacing.sm,
   },
+  hueHit: {
+    flex: 1,
+    height: 36,
+    justifyContent: 'center',
+  },
   hueBar: {
-    height: 24,
-    borderRadius: 12,
+    height: 14,
+    borderRadius: 7,
     overflow: 'hidden',
   },
   thumb: {
@@ -276,26 +289,33 @@ function createStyles(palette) {
     justifyContent: 'center',
   },
   hueThumb: {
-    top: 7,
+    width: HUE_THUMB,
+    height: HUE_THUMB,
+    borderRadius: HUE_THUMB / 2,
+    top: 8,
   },
   thumbDot: {
     width: 14,
     height: 14,
     borderRadius: 7,
   },
-  hexRow: {
+  // sw192: compact badge sitting inline right of the hue slider.
+  hexBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
+    gap: 6,
+    backgroundColor: palette.surface3,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
   },
   preview: {
-    width: 18,
-    height: 18,
-    borderRadius: 6,
+    width: 12,
+    height: 12,
+    borderRadius: 4,
   },
   hexText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     letterSpacing: 0.5,
     color: palette.text,

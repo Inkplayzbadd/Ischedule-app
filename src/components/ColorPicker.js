@@ -1,17 +1,24 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { EVENT_COLORS, colorFor, palette, spacing, paletteLight, useTheme } from '../theme';
-import { GlossSheenFill } from './AccentGlossFill';
 import HsvColorPicker from './HsvColorPicker';
 import useRecentColors from '../hooks/useRecentColors';
 
+const SPECTRUM = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#007AFF', '#AF52DE'];
+
 /**
- * Colour choices for an event/todo: preset swatches, then (after a
- * thin divider at the right of the presets) the last 3 colours picked
- * anywhere, plus an HSV picker (saturation/value square + hue slider,
- * live hex output) for picking any custom colour. Pure view component
- * — the parent owns the selected value; picks are remembered as
+ * Colour choices for an event/todo — sw192 sleek native-iOS
+ * redesign: clean flat 30pt preset swatches (no glossy gradient)
+ * with a crisp 2px white outer ring (padding 3) marking the
+ * selection instead of an inner checkmark; the last 3 colours
+ * picked anywhere sit after a thin divider; and a multicolor
+ * spectrum circle at the end of the row toggles the custom HSV
+ * picker (saturation/value box + hue slider, live hex badge)
+ * open/closed. The custom section starts collapsed unless the
+ * current value is itself a custom hex, and picking a
+ * preset/recent collapses it again. Pure view component — the
+ * parent owns the selected value; picks are remembered as
  * recents via useRecentColors.
  * `value` is a preset key or a custom `#RRGGBB` hex.
  */
@@ -20,14 +27,29 @@ export default function ColorPicker({ value, onChange }) {
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const current = colorFor(value);
   const { recents, record } = useRecentColors();
+  const isPresetValue = EVENT_COLORS.some((color) => color.key === value);
+  // Spectrum ring lights up for a custom hex that is not simply
+  // the recent swatch currently picked.
+  const spectrumSelected = !isPresetValue && !recents.includes(value);
+  const [customOpen, setCustomOpen] = useState(() => !isPresetValue);
+
+  // An external reset to a preset (the editor re-seeds its colour
+  // every time it opens) collapses the custom section. Toggling
+  // the spectrum open does not change `value`, so manual opening
+  // is unaffected; preset/recent picks also close it directly.
+  useEffect(() => {
+    if (isPresetValue) setCustomOpen(false);
+  }, [isPresetValue]);
 
   const handlePreset = (color) => {
     record(color.key, { immediate: true });
+    setCustomOpen(false);
     onChange(color.key);
   };
 
   const handleRecent = (recent) => {
     record(recent, { immediate: true });
+    setCustomOpen(false);
     onChange(recent);
   };
 
@@ -52,12 +74,11 @@ export default function ColorPicker({ value, onChange }) {
               hitSlop={6}
               style={({ pressed }) => [
                 styles.swatch,
-                { backgroundColor: color.hex },
+                selected && styles.swatchSelected,
                 pressed && styles.swatchPressed,
               ]}
             >
-              <GlossSheenFill />
-              {selected ? <Ionicons name="checkmark" size={17} color="#0B0D12" /> : null}
+              <View style={[styles.swatchInner, { backgroundColor: color.hex }]} />
             </Pressable>
           );
         })}
@@ -78,27 +99,46 @@ export default function ColorPicker({ value, onChange }) {
                   hitSlop={6}
                   style={({ pressed }) => [
                     styles.swatch,
-                    styles.recentSwatch,
-                    { backgroundColor: recentColor.hex },
+                    selected && styles.swatchSelected,
                     pressed && styles.swatchPressed,
                   ]}
                 >
-                  <GlossSheenFill />
-                  {selected ? (
-                    <Ionicons name="checkmark" size={17} color="#0B0D12" />
-                  ) : null}
+                  <View style={[styles.swatchInner, { backgroundColor: recentColor.hex }]} />
                 </Pressable>
               );
             })}
           </>
         ) : null}
+
+        {/* sw192: spectrum trigger — toggles the custom picker. */}
+        <Pressable
+          onPress={() => setCustomOpen((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityLabel="Custom color"
+          accessibilityState={{ selected: spectrumSelected, expanded: customOpen }}
+          hitSlop={6}
+          style={({ pressed }) => [
+            styles.swatch,
+            spectrumSelected && styles.swatchSelected,
+            pressed && styles.swatchPressed,
+          ]}
+        >
+          <LinearGradient
+            colors={SPECTRUM}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.swatchInner}
+          />
+        </Pressable>
       </View>
 
       <Text style={styles.label}>{current.label}</Text>
 
-      <View style={styles.section}>
-        <HsvColorPicker value={value} onChange={handleHsvChange} />
-      </View>
+      {customOpen ? (
+        <View style={styles.section}>
+          <HsvColorPicker value={value} onChange={handleHsvChange} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -111,24 +151,29 @@ function createStyles(palette) {
     flexWrap: 'wrap',
     gap: spacing.sm,
   },
+  // sw192: outer wrapper carries the selection ring — 3pt padding
+  // inside a 2px white border (border transparent when unselected
+  // so the swatches never shift); the flat colour sits inside.
   swatch: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    overflow: 'hidden',
+    padding: 3,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // Recent swatches read slightly smaller than the presets they sit
-  // beside; the thin line between the two groups separates them.
-  recentSwatch: {
+  swatchSelected: {
+    borderColor: '#FFFFFF',
+  },
+  swatchInner: {
     width: 30,
     height: 30,
     borderRadius: 15,
+    overflow: 'hidden',
   },
   divider: {
     width: StyleSheet.hairlineWidth,
-    height: 34,
+    height: 40,
     backgroundColor: palette.separator,
     marginHorizontal: spacing.xs,
   },

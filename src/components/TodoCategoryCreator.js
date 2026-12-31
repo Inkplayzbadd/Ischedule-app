@@ -26,9 +26,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import HsvColorPicker from './HsvColorPicker';
+import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { DEFAULT_TODO_COLOR, EVENT_COLORS, colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import useRecentColors from '../hooks/useRecentColors';
+
+// sw192: spectrum trigger gradient (mirrors ColorPicker).
+const SPECTRUM = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#007AFF', '#AF52DE'];
 
 /**
  * Bottom panel for creating a new category box, styled like the assignment
@@ -44,6 +48,9 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [color, setColor] = useState(DEFAULT_TODO_COLOR);
+  // sw192: custom HSV section stays collapsed until the spectrum
+  // circle is tapped (the default colour is a preset).
+  const [customOpen, setCustomOpen] = useState(false);
   const [error, setError] = useState('');
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
   const { recents, record } = useRecentColors();
@@ -104,6 +111,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const handleDotPress = (key) => {
     record(key, { immediate: true });
     setColor(key);
+    setCustomOpen(false);
     // Keep the keyboard bar's colour dots in sync (bar picks arrive
     // through here too).
     syncAccessoryColor(key);
@@ -113,6 +121,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
     // HSV drags fire continuously — remember only the settled colour.
     record(next);
     setColor(next);
+    setCustomOpen(true);
     syncAccessoryColor(next);
   };
 
@@ -120,10 +129,15 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
     if (!visible) return;
     setName('');
     setColor(DEFAULT_TODO_COLOR);
+    setCustomOpen(false);
     setError('');
   }, [visible]);
 
   const canCreate = Boolean(name.trim());
+  // sw192: spectrum ring shows for a custom hex that is not one
+  // of the recent swatches.
+  const spectrumSelected =
+    !EVENT_COLORS.some((item) => item.key === color) && !recents.includes(color);
 
   const handleCreate = () => {
     const trimmed = name.trim();
@@ -230,11 +244,12 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                     accessibilityState={{ selected: isSelected }}
                     style={({ pressed }) => [
                       styles.dot,
-                      { backgroundColor: item.hex },
                       isSelected && styles.dotSelected,
                       pressed && styles.dotPressed,
                     ]}
-                  />
+                  >
+                    <View style={[styles.dotInner, { backgroundColor: item.hex }]} />
+                  </Pressable>
                 );
               })}
 
@@ -253,21 +268,43 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                         accessibilityState={{ selected: isSelected }}
                         style={({ pressed }) => [
                           styles.dot,
-                          styles.recentDot,
-                          { backgroundColor: recentColor.hex },
                           isSelected && styles.dotSelected,
                           pressed && styles.dotPressed,
                         ]}
-                      />
+                      >
+                        <View style={[styles.dotInner, { backgroundColor: recentColor.hex }]} />
+                      </Pressable>
                     );
                   })}
                 </>
               ) : null}
+
+              {/* sw192: spectrum trigger toggles the custom picker */}
+              <Pressable
+                onPress={() => setCustomOpen((prev) => !prev)}
+                accessibilityRole="button"
+                accessibilityLabel="Custom colour"
+                accessibilityState={{ selected: spectrumSelected, expanded: customOpen }}
+                style={({ pressed }) => [
+                  styles.dot,
+                  spectrumSelected && styles.dotSelected,
+                  pressed && styles.dotPressed,
+                ]}
+              >
+                <LinearGradient
+                  colors={SPECTRUM}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.dotInner}
+                />
+              </Pressable>
             </ScrollView>
 
-            <View style={styles.hsvWrap}>
-              <HsvColorPicker value={color} onChange={handleHsvChange} squareHeight={144} />
-            </View>
+            {customOpen ? (
+              <View style={styles.hsvWrap}>
+                <HsvColorPicker value={color} onChange={handleHsvChange} squareHeight={120} />
+              </View>
+            ) : null}
 
             <View style={styles.inputRow}>
               <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
@@ -403,14 +440,23 @@ function createStyles(palette) {
     alignItems: 'center',
     paddingRight: spacing.lg,
   },
+  // sw192: flat 30pt swatch inside a padded wrapper; selection is
+  // the crisp 2px white outer ring (padding 3 + border 2).
   dot: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    padding: 3,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dotInner: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     overflow: 'hidden',
   },
   dotSelected: {
-    borderWidth: 2.5,
     borderColor: '#FFFFFF',
   },
   dotPressed: {
@@ -418,17 +464,12 @@ function createStyles(palette) {
     transform: [{ scale: 0.92 }],
   },
   // Last-3-used colours sit at the right of the preset dots, set off
-  // by this thin line; slightly smaller than the presets.
+  // by this thin line.
   recentDivider: {
     width: StyleSheet.hairlineWidth,
-    height: 38,
+    height: 40,
     backgroundColor: palette.separator,
     marginHorizontal: spacing.xs,
-  },
-  recentDot: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
   },
   hsvWrap: {
     marginBottom: spacing.md,
