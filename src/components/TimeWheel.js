@@ -48,9 +48,9 @@ export function TimeWheelFields({ value, onChange, onInteractionChange }) {
 
   return (
     <View style={styles.wheels}>
-      {/* sw183: one continuous selection pill behind all three
-          columns (same 40pt / radius-12 bar as TimerPage's
-          Timers/Alarm wheels) instead of per-column bands. */}
+      {/* sw183/sw186: one continuous selection pill behind all
+          three columns (same slim 34pt / radius-10 bar as
+          TimerPage's Timers/Alarm wheels). */}
       <View style={styles.wheelPill} pointerEvents="none" />
       <WheelColumn
         count={12}
@@ -149,17 +149,18 @@ function createStyles(palette) {
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
-  // sw183: unified single-pill centre bar — spans the whole
+  // sw183/sw186: unified single-pill centre bar — spans the whole
   // wheels row (TimerPage wheelPill/alarmWheelPill geometry:
-  // 40pt tall, radius 12, centred on the middle row; the
-  // spacing.xs term offsets the row's paddingVertical).
+  // slim 34pt tall, radius 10, centred on the middle row; the
+  // spacing.xs term offsets the row's paddingVertical and 180 is
+  // the shared wheel height, 5 rows x 36).
   wheelPill: {
     position: 'absolute',
     left: 6,
     right: 6,
-    top: spacing.xs + (180 - 40) / 2,
-    height: 40,
-    borderRadius: 12,
+    top: spacing.xs + (180 - 34) / 2,
+    height: 34,
+    borderRadius: 10,
     backgroundColor: isLight ? '#E7E7EC' : '#2C2C2E',
   },
   periodColumn: {

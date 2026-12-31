@@ -41,7 +41,9 @@ const wheelStyles = StyleSheet.create({
     justifyContent: 'center',
   },
   text: {
-    fontSize: 24,
+    // sw186: sleek iOS sizing — the centred row renders at 20;
+    // the drum scale (0.87 at +/-1 row) puts neighbours at ~17.
+    fontSize: 20,
     fontWeight: '600',
   },
   unitWrap: {

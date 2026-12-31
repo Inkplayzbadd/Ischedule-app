@@ -2269,10 +2269,11 @@ function createStyles(palette) {
     position: 'absolute',
     left: 6,
     right: 6,
-    // Centred on the middle row (WHEEL_H/2 = 90): slim rounded bar.
-    top: 70,
-    height: 40,
-    borderRadius: 12,
+    // sw186: slim iOS bar centred on the middle row
+    // (WHEEL_H/2 = 90): 34 tall, radius 10.
+    top: 73,
+    height: 34,
+    borderRadius: 10,
   },
   wheelRow: {
     flexDirection: 'row',
@@ -2476,9 +2477,10 @@ function createStyles(palette) {
     position: 'absolute',
     left: 12,
     right: 12,
-    top: 70,
-    height: 40,
-    borderRadius: 12,
+    // sw186: slim iOS bar centred on the middle row (90).
+    top: 73,
+    height: 34,
+    borderRadius: 10,
     backgroundColor: '#2C2C2E',
   },
   alarmCard: {
