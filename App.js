@@ -855,12 +855,6 @@ function AppShell() {
     [activeView, activateTodos],
   );
 
-  // Latest switchView for notification-tap handlers registered
-  // earlier in the component (their closures outlive renders,
-  // and switchView depends on activeView).
-  const switchViewRef = useRef(switchView);
-  switchViewRef.current = switchView;
-
   // Tapping a Capacitor local notification brings the user
   // straight to the alarm: Timer page + fired-alarm banner for
   // alarms, Timer page for timers. The plugin retains the tap
