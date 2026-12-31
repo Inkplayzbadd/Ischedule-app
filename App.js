@@ -771,6 +771,10 @@ function AppShell() {
   const prevWeekStartRef = useRef(weekStart);
   const dragTargetRef = useRef(0);
   const dragCurrentRef = useRef(0);
+  // sw215: true while a finger/mouse page-drag owns the
+  // carousel row. The settle safety timer (below) must not
+  // snap the row mid-drag; the drag's own release settles it.
+  const carouselDragActiveRef = useRef(false);
   const dragRafRef = useRef(null);
   const prevViewRef = useRef('schedule');
   const pendingEventIdRef = useRef(null);
@@ -1679,7 +1683,23 @@ function AppShell() {
           endSwish();
         }
       });
-      swishingTimeoutRef.current = setTimeout(endSwish, settleDuration + 250);
+      // sw215: if the timing above was killed without finishing
+      // (a competing gesture's stopAnimation) and no newer
+      // settle replaced it, this timeout is the only thing left
+      // - landing the row exactly on its target instead of
+      // leaving it frozen mid-slide. Skipped while a finger or
+      // mouse drag owns the row: that drag's release settles.
+      swishingTimeoutRef.current = setTimeout(() => {
+        if (!carouselDragActiveRef.current) {
+          const cur = dragX.__getValue ? dragX.__getValue() : dragCurrentRef.current;
+          if (cur !== targetX) {
+            dragX.setValue(targetX);
+            dragCurrentRef.current = targetX;
+            dragTargetRef.current = targetX;
+          }
+        }
+        endSwish();
+      }, settleDuration + 250);
     },
     [dragX, stopDragSmoothing],
   );
@@ -1726,7 +1746,17 @@ function AppShell() {
         // pages a second time from the same dx (e.g. Timer ->
         // Tasks overshooting on to Schedule).
         dragSwitchedRef.current = true;
-        switchViewRef.current(target); // swishes to the new page
+        // sw215: if a pill-tap swish is still running, switchView
+        // ignores this switch - and with the finger-follow value
+        // left mid-slide and no settle running, the row froze
+        // halfway between pages (quick enter-Timer + swipe-out).
+        // Settle back to the current page instead so the row
+        // always lands on a rest.
+        if (swishingRef.current) {
+          settleDragToCenter();
+        } else {
+          switchViewRef.current(target); // swishes to the new page
+        }
       } else {
         settleDragToCenter();
       }
@@ -1814,6 +1844,7 @@ function AppShell() {
           Math.abs(gestureState.dx) > 14 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
         onPanResponderGrant: () => {
+          carouselDragActiveRef.current = true;
           setSwipeActive(true);
           dragSwitchedRef.current = false;
           stopDragSmoothing();
@@ -1837,6 +1868,7 @@ function AppShell() {
           dragTargetRef.current = next;
         },
         onPanResponderRelease: (_event, gestureState) => {
+          carouselDragActiveRef.current = false;
           setSwipeActive(false);
           if (dragSwitchedRef.current) {
             return; // settle animation from the switch is already running
@@ -1849,6 +1881,7 @@ function AppShell() {
           dragSwitchedRef.current = true;
         },
         onPanResponderTerminate: () => {
+          carouselDragActiveRef.current = false;
           setSwipeActive(false);
           dragSwitchedRef.current = false;
           springDragBack();
@@ -1941,6 +1974,7 @@ function AppShell() {
       // Refresh the cached rects for the next gesture either way.
       measureMonthNav();
 
+      carouselDragActiveRef.current = true;
       mouseDragRef.current = { startX, startY, claimed: false };
       dragSwitchedRef.current = false;
       stopDragSmoothing();
@@ -1964,6 +1998,7 @@ function AppShell() {
         }
         // Released outside the window: stop holding immediately.
         if (moveEvent.buttons === 0) {
+          carouselDragActiveRef.current = false;
           mouseDragRef.current = null;
           cleanup();
           if (drag.claimed && !dragSwitchedRef.current) springDragBack();
@@ -1994,6 +2029,7 @@ function AppShell() {
             } else {
               goCalendarMonthRef.current?.(mdx < 0 ? 1 : -1);
             }
+            carouselDragActiveRef.current = false;
             mouseDragRef.current = null;
             cleanup();
           }
@@ -2020,6 +2056,7 @@ function AppShell() {
       };
 
       const onMouseUp = (upEvent) => {
+        carouselDragActiveRef.current = false;
         setSwipeActive(false);
         const drag = mouseDragRef.current;
         const wasMonthGesture = Boolean(drag) && monthGestureRef.current;
@@ -2062,6 +2099,7 @@ function AppShell() {
       };
 
       const onBlur = () => {
+        carouselDragActiveRef.current = false;
         setSwipeActive(false);
         const drag = mouseDragRef.current;
         mouseDragRef.current = null;
