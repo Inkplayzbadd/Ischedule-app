@@ -1810,14 +1810,30 @@ function AppShell() {
 
   // While the calendar is expanded the header arrows step months;
   // collapsed they step weeks (goWeek).
-  // Month paging lands on the SAME day-of-month in the target
-  // month (clamped to its last day when needed), so the 7-day
-  // strip always shows that day's actual week - e.g. paging
-  // Jan 15 back to December lands on Dec 15 and shows
-  // Mon Dec 14 - Sun Dec 20.
+  // Month paging (sw128): if the currently displayed week
+  // straddles into the target month (e.g. Mon Dec 28 - Sun
+  // Jan 3), stay on that SAME week - January shows exactly
+  // what December showed (and vice versa), landing on the
+  // boundary day inside the target month. Otherwise land on
+  // the same day-of-month (clamped), so the strip always
+  // shows that day's actual week (Jan 15 -> Dec 15).
   const goCalendarMonth = useCallback(
     (delta) => {
-      const next = addMonths(fromISODate(selectedISO), delta);
+      const cur = fromISODate(selectedISO);
+      const weekMon = startOfWeek(cur);
+      const weekSun = addDays(weekMon, 6);
+      const targetFirst = new Date(cur.getFullYear(), cur.getMonth() + delta, 1);
+      const targetLast = new Date(cur.getFullYear(), cur.getMonth() + delta + 1, 0);
+      if (weekSun >= targetFirst && weekMon <= targetLast) {
+        const landed =
+          delta > 0
+            ? new Date(Math.max(weekMon.getTime(), targetFirst.getTime()))
+            : new Date(Math.min(weekSun.getTime(), targetLast.getTime()));
+        setSelectedISO(toISODate(landed));
+        setWeekStart(weekMon);
+        return;
+      }
+      const next = addMonths(cur, delta);
       setSelectedISO(toISODate(next));
       setWeekStart(startOfWeek(next));
     },
