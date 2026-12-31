@@ -1354,19 +1354,41 @@ function AppShell() {
       // wins outright (competing timings flicker the whole
       // screen between curves - the Timer -> Tasks breakage).
       dragX.stopAnimation();
+      dragTargetRef.current = targetX;
+      if (dragCurrentRef.current === targetX && !swishingRef.current) {
+        dragX.setValue(targetX);
+        return;
+      }
       if (swishingTimeoutRef.current) {
         clearTimeout(swishingTimeoutRef.current);
         swishingTimeoutRef.current = null;
       }
-      // No smooth settle (sw112): snap straight to the resting
-      // offset. The timed slide was breaking the screen on
-      // Timer -> Tasks returns; instant paging cannot fight
-      // itself. (Finger-follow during an active drag is kept.)
-      dragTargetRef.current = targetX;
-      dragX.setValue(targetX);
-      dragCurrentRef.current = targetX;
-      swishingRef.current = false;
-      setSwishing(false);
+      // One smooth settle, single writer (sw117 proper pager):
+      // finger-follow during the drag, this timing on release.
+      // stopAnimation above + the handled-gesture tags
+      // (sw109/sw110) mean nothing else ever writes dragX.
+      swishingRef.current = true;
+      setSwishing(true);
+      const endSwish = () => {
+        if (swishingTimeoutRef.current) {
+          clearTimeout(swishingTimeoutRef.current);
+          swishingTimeoutRef.current = null;
+        }
+        swishingRef.current = false;
+        setSwishing(false);
+      };
+      Animated.timing(dragX, {
+        toValue: targetX,
+        duration,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) {
+          dragCurrentRef.current = targetX;
+          endSwish();
+        }
+      });
+      swishingTimeoutRef.current = setTimeout(endSwish, duration + 250);
     },
     [dragX, stopDragSmoothing],
   );
@@ -1496,16 +1518,6 @@ function AppShell() {
         },
         onPanResponderMove: (_event, gestureState) => {
           if (isPageDragLocked()) return;
-          // Scrolling TO Tasks: the category container stays
-          // exactly where it is - no finger-follow at all, the
-          // release snaps straight onto it (sw113).
-          const towardView =
-            gestureState.dx < 0
-              ? pageOnRight(activeViewRef.current)
-              : gestureState.dx > 0
-                ? pageOnLeft(activeViewRef.current)
-                : null;
-          if (towardView === 'todos' && activeViewRef.current !== 'timer') return;
           // Seamless live follow: the page row tracks the finger
           // 1:1, clamped to the first/last resting offsets, and
           // the release handler settles it to the neighbouring
@@ -2827,16 +2839,6 @@ function AppShell() {
     transform: [{ translateX: dragX }],
   };
 
-  // Tasks lock (sw115): between the Timer and Tasks resting
-  // offsets, counter-translate the Tasks page so it stays locked
-  // at the left edge of the screen while the Timer page slides
-  // away/over it - the category container never travels right.
-  // Clamped outside that range, so other rests render normally.
-  const todosLockOffset = dragX.interpolate({
-    inputRange: [-pageInnerWidth * 2, -pageInnerWidth],
-    outputRange: [pageInnerWidth, 0],
-    extrapolate: 'clamp',
-  });
 
   // Dark Mode off swaps the page backdrop (and status bar icons)
   // to the light palette; cards/sheets keep their own surfaces.
@@ -3103,10 +3105,10 @@ function AppShell() {
                   // one move, but touches lock; pointerEvents stay
                   // auto during a row drag so the dragged row's
                   // responder survives a mid-drag page flip.
-                  // Painted whenever schedule-first (sw116):
-                  // off-screen by slot at other rests (clipped),
-                  // visible sliding in during drags - no blank gap.
-                  opacity: scheduleFirst ? 1 : swishing || activeView === 'schedule' ? 1 : 0,
+                  // Always painted (sw117): exact-width slots
+                  // behind the overflow-hidden clip hide inactive
+                  // pages; incoming page visible during drags.
+                  opacity: 1,
                 },
               ]}
               pointerEvents={
@@ -3285,12 +3287,7 @@ function AppShell() {
                   top: 0,
                   bottom: 0,
                   left: scheduleFirst ? pageInnerWidth : 0,
-                  // Schedule-first: always painted (it sits
-                  // off-screen right at the Schedule rest and
-                  // behind Timer at the Timer rest) so the
-                  // locked-at-left reveal works mid-drag.
-                  opacity: scheduleFirst ? 1 : swishing || activeView === 'todos' ? 1 : 0,
-                  transform: scheduleFirst && pageInnerWidth > 0 ? [{ translateX: todosLockOffset }] : undefined,
+                  opacity: 1,
                 },
               ]}
               pointerEvents={
@@ -3430,7 +3427,7 @@ function AppShell() {
                   // Timer is always the last page on the right,
                   // whichever way Schedule/Tasks are ordered.
                   left: pageInnerWidth * 2,
-                  opacity: scheduleFirst ? 1 : swishing || activeView === 'timer' ? 1 : 0,
+                  opacity: 1,
                 },
               ]}
               pointerEvents={
