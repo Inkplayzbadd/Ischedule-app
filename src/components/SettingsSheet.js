@@ -268,16 +268,26 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
 /* ---------------- Images/files to PDF helpers ---------------- */
 
 async function readUriBytes(uri) {
+  // sw163: on web, picker/manipulator URIs are blob:/data: and
+  // FileSystem.readAsStringAsync returns empty/garbage for them
+  // WITHOUT throwing - the old FileSystem-first order silently
+  // produced empty bytes, so web photos never embedded and only
+  // text pages survived. Fetch-first for web schemes; native
+  // file/content/ph URIs still go through FileSystem.
+  const fetchBytes = async () => new Uint8Array(await (await fetch(uri)).arrayBuffer());
+  const scheme = String(uri || '').split(':')[0].toLowerCase();
+  if (scheme === 'blob' || scheme === 'http' || scheme === 'https' || scheme === 'data') {
+    return fetchBytes();
+  }
   try {
     const base64 = await FileSystem.readAsStringAsync(uri, {
       encoding: FileSystem.EncodingType.Base64,
     });
     if (base64) return base64ToBytes(base64);
   } catch (e) {
-    // Fall through to fetch (e.g. web blob URLs).
+    // Fall through to fetch.
   }
-  const response = await fetch(uri);
-  return new Uint8Array(await response.arrayBuffer());
+  return fetchBytes();
 }
 
 
@@ -341,7 +351,9 @@ async function preparePdfPayload(item) {
       });
       const partBlob = Array.isArray(part) ? part[0] : part;
       const bytes = new Uint8Array(await partBlob.arrayBuffer());
-      if (bytes.length) return { kind: 'image', bytes, format: 'jpg', name: item.name };
+      if (bytes.length && sniffImageFormat(bytes) === 'jpg') {
+        return { kind: 'image', bytes, format: 'jpg', name: item.name };
+      }
     } catch (e) {
       console.warn('[pdf] heic2any decode failed, trying transcode:', item.name, e?.message || e);
     }
@@ -391,26 +403,39 @@ async function preparePdfPayload(item) {
   for (const attempt of attempts) {
     try {
       const r = await attempt();
+      // sw163: an attempt that "succeeds" with empty/mismatched
+      // bytes (web FileSystem quirks) must not short-circuit the
+      // fallback chain - validate before accepting.
+      if (!r.bytes || !r.bytes.length) throw new Error('empty transcode output');
+      const rsniff = sniffImageFormat(r.bytes);
+      if (r.format === 'jpg' && rsniff !== 'jpg') throw new Error(`transcode sniff mismatch: ${rsniff}`);
+      if (r.format === 'png' && rsniff !== 'png') throw new Error(`transcode sniff mismatch: ${rsniff}`);
       return { kind: 'image', bytes: r.bytes, format: r.format, name: item.name };
     } catch (e) {
       lastErr = e;
       console.warn('[pdf] image transcode attempt failed:', item.name, e?.message || e);
     }
   }
-  // Last resort (sw162): anything that decodes as readable
-  // text still becomes PDF text pages instead of failing.
-  try {
-    const sample = raw.subarray(0, 8192);
-    let printable = 0;
-    for (let i = 0; i < sample.length; i += 1) {
-      const b = sample[i];
-      if (b === 9 || b === 10 || b === 13 || b >= 32) printable += 1;
-    }
-    if (sample.length && printable / sample.length >= 0.9) {
-      const text = new TextDecoder('utf-8').decode(raw);
-      if (text.trim()) return { kind: 'text', text, title: item.name };
-    }
-  } catch (e) {}
+  // Last resort (sw162/sw163): anything that decodes as
+  // strictly-valid UTF-8 readable text still becomes PDF text
+  // pages instead of failing. Known binary images (jpg/png/
+  // heic sniff) never take this path - binary data previously
+  // slipped through a loose printable-ratio check and rendered
+  // as garbage text pages instead of photos.
+  if (sniffed !== 'jpg' && sniffed !== 'png' && sniffed !== 'heic') {
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+      const sample = text.slice(0, 4096);
+      let bad = 0;
+      for (const ch of sample) {
+        const c = ch.charCodeAt(0);
+        if (c < 32 && c !== 9 && c !== 10 && c !== 13) bad += 1;
+      }
+      if (text.trim() && sample.length && bad / sample.length < 0.02) {
+        return { kind: 'text', text, title: item.name };
+      }
+    } catch (e) {}
+  }
   throw lastErr || new Error('Could not process image');
 }
 
