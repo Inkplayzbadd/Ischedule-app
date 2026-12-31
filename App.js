@@ -1354,37 +1354,19 @@ function AppShell() {
       // wins outright (competing timings flicker the whole
       // screen between curves - the Timer -> Tasks breakage).
       dragX.stopAnimation();
-      dragTargetRef.current = targetX;
-      if (dragCurrentRef.current === targetX && !swishingRef.current) {
-        dragX.setValue(targetX);
-        return;
-      }
       if (swishingTimeoutRef.current) {
         clearTimeout(swishingTimeoutRef.current);
         swishingTimeoutRef.current = null;
       }
-      swishingRef.current = true;
-      setSwishing(true);
-      const endSwish = () => {
-        if (swishingTimeoutRef.current) {
-          clearTimeout(swishingTimeoutRef.current);
-          swishingTimeoutRef.current = null;
-        }
-        swishingRef.current = false;
-        setSwishing(false);
-      };
-      Animated.timing(dragX, {
-        toValue: targetX,
-        duration,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }).start(({ finished }) => {
-        if (finished) {
-          dragCurrentRef.current = targetX;
-          endSwish();
-        }
-      });
-      swishingTimeoutRef.current = setTimeout(endSwish, duration + 250);
+      // No smooth settle (sw112): snap straight to the resting
+      // offset. The timed slide was breaking the screen on
+      // Timer -> Tasks returns; instant paging cannot fight
+      // itself. (Finger-follow during an active drag is kept.)
+      dragTargetRef.current = targetX;
+      dragX.setValue(targetX);
+      dragCurrentRef.current = targetX;
+      swishingRef.current = false;
+      setSwishing(false);
     },
     [dragX, stopDragSmoothing],
   );
