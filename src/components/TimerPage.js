@@ -2147,7 +2147,7 @@ function createStyles(palette) {
     bottom: '100%',
     left: 0,
     marginBottom: 2,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '500',
     color: '#8E8E93',
   },
