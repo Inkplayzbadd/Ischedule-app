@@ -1377,9 +1377,14 @@ function AppShell() {
         swishingRef.current = false;
         setSwishing(false);
       };
+      const startX = dragX.__getValue ? dragX.__getValue() : dragCurrentRef.current;
+      const settleDuration =
+        pageInnerWidth > 0
+          ? Math.max(120, Math.min(duration, Math.round((duration * Math.abs(targetX - startX)) / pageInnerWidth)))
+          : duration;
       Animated.timing(dragX, {
         toValue: targetX,
-        duration,
+        duration: settleDuration,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: false,
       }).start(({ finished }) => {
@@ -1388,7 +1393,7 @@ function AppShell() {
           endSwish();
         }
       });
-      swishingTimeoutRef.current = setTimeout(endSwish, duration + 250);
+      swishingTimeoutRef.current = setTimeout(endSwish, settleDuration + 250);
     },
     [dragX, stopDragSmoothing],
   );
@@ -1406,13 +1411,19 @@ function AppShell() {
       let target = current;
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
       if (horizontal) {
-        // Leftward flick -> page on the right; rightward -> page
-        // on the left (neighbour in the current page order).
-        if (dx < -64 || (dx < -36 && vx < -0.6)) {
-          target = pageOnRight(current) || current;
-        } else if (dx > 64 || (dx > 36 && vx > 0.6)) {
-          target = pageOnLeft(current) || current;
+        // Pill-style settle (sw118): project the release point
+        // by fling velocity and pull to the NEAREST page rest -
+        // the same nearest-segment rule as dragging the top
+        // Schedule/Tasks/Timer pill, animated the same way.
+        const projectedX = restingXFor(current) + dx + (vx || 0) * 140;
+        let best = null;
+        for (const view of pageOrder()) {
+          const rest = restingXFor(view);
+          if (best === null || Math.abs(rest - projectedX) < Math.abs(best.rest - projectedX)) {
+            best = { view, rest };
+          }
         }
+        if (best) target = best.view;
       }
       if (target !== current) {
         stopDragSmoothing();
