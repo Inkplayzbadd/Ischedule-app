@@ -242,6 +242,12 @@ async function scheduleAlarm(alarm, { alertOnError = true } = {}) {
       });
       return { ids: [], alarmKitId: res || 'capacitor-failed' };
     }
+    // Diagnostic (sw123): Set Alarm tap with no Capacitor plugin.
+    if (alertOnError) {
+      try {
+        alert('AlarmKitPlugin missing from Capacitor bridge');
+      } catch (e) {}
+    }
     // iOS 26+: prefer a real AlarmKit system alarm (rings through
     // Silent mode + Focus, full-screen alert, survives force-quit).
     // Falls back to a scheduled local notification everywhere else.

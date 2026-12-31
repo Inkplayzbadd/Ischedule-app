@@ -839,6 +839,19 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           </Pressable>
         </View>
 
+        {/* AlarmKit bridge diagnostics (sw123): live values. */}
+        <View style={[styles.settingsCard, styles.diagCard]}>
+          <Text style={styles.diagText}>
+            {`iOS UserAgent: ${typeof navigator !== 'undefined' ? navigator.userAgent : 'n/a'}`}
+          </Text>
+          <Text style={styles.diagText}>
+            {`Capacitor available: ${Boolean(typeof window !== 'undefined' ? window.Capacitor : undefined)}`}
+          </Text>
+          <Text style={styles.diagText}>
+            {`AlarmKitPlugin found: ${Boolean(typeof window !== 'undefined' ? window.Capacitor?.Plugins?.AlarmKitPlugin : undefined)}`}
+          </Text>
+        </View>
+
         <View style={[styles.settingsCard, styles.startScreenCard]}>
           <SelectorRow
             icon="home-outline"
@@ -1198,6 +1211,15 @@ function createStyles(palette) {
     fontSize: 12,
     color: palette.textDim,
     marginTop: 2,
+  },
+  diagCard: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: 2,
+  },
+  diagText: {
+    fontSize: 11,
+    color: palette.textDim,
   },
   selectorValue: {
     fontSize: 15,

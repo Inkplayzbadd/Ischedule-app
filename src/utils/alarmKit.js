@@ -130,7 +130,12 @@ export async function startTimerBridge({ seconds, label, alertOnError = true }) 
     // expo-notifications or web notifications here, even if the
     // call fails - surface the native rejection on screen instead.
     try {
-      await plugin.startTimer({ seconds, label: label || 'Timer' });
+      const res = await plugin.startTimer({ seconds, label: label || 'Timer' });
+      if (alertOnError) {
+        try {
+          alert('AlarmKit Result: ' + JSON.stringify(res));
+        } catch (e) {}
+      }
       return 'capacitor';
     } catch (err) {
       console.warn('[AlarmKit] Capacitor startTimer failed:', err?.message || err);
@@ -141,6 +146,12 @@ export async function startTimerBridge({ seconds, label, alertOnError = true }) 
       }
       return 'capacitor-failed';
     }
+  }
+  // Diagnostic (sw123): no Capacitor plugin on this platform.
+  if (alertOnError) {
+    try {
+      alert('AlarmKitPlugin missing from Capacitor bridge');
+    } catch (e) {}
   }
   const mod = getAlarmKitModule();
   if (!mod) return null;
