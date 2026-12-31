@@ -1162,7 +1162,7 @@ function createStyles(palette) {
   pdfResetText: {
     fontSize: 15,
     fontWeight: '600',
-    color: palette.accentText,
+    color: palette.danger,
   },
   pdfConvertRow: {
     flexDirection: 'row',
