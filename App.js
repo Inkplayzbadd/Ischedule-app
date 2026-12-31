@@ -3564,6 +3564,7 @@ function AppShell() {
         visible={restoreOpen}
         onClose={() => { setRestoreOpen(false); clearPendingSharedImage(); }}
         onSave={handleSaveRestoreData}
+        currentText={buildTodoShareText(todos)}
       />
 
       <StorageWars

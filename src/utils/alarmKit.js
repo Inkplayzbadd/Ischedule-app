@@ -100,3 +100,66 @@ export async function cancelAlarmKitAlarm(alarmKitId) {
     // Already fired or gone; nothing to cancel.
   }
 }
+
+// ---- countdown-timer bridge ----
+// Timer start/stop goes native-first: if the app ever runs inside
+// a Capacitor shell, its AlarmKitPlugin is used exactly as
+// specified (startTimer({ seconds, label }) / cancelTimer());
+// otherwise the Expo AlarmKit module schedules the same thing as
+// a one-shot fixed-timestamp alarm. Resolves null when neither
+// bridge is available so callers fall back to scheduled local
+// notifications. (No browser Notification API is used anywhere.)
+export function getCapacitorAlarmKitPlugin() {
+  try {
+    if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.AlarmKitPlugin) {
+      return window.Capacitor.Plugins.AlarmKitPlugin;
+    }
+  } catch (e) {}
+  return null;
+}
+
+export async function startTimerBridge({ seconds, label }) {
+  const plugin = getCapacitorAlarmKitPlugin();
+  if (plugin?.startTimer) {
+    try {
+      await plugin.startTimer({ seconds, label: label || 'Timer' });
+      return 'capacitor';
+    } catch (e) {
+      console.warn('[AlarmKit] Capacitor startTimer failed:', e?.message || e);
+      // fall through to the Expo module below
+    }
+  }
+  const mod = getAlarmKitModule();
+  if (!mod) return null;
+  try {
+    if (!(await isAlarmKitAvailable())) return null;
+    const auth = await mod.requestAuthorization();
+    if (auth !== 'authorized') return null;
+    const alarmKitId = makeUuid();
+    const result = await mod.scheduleAlarm({
+      id: alarmKitId,
+      hour: 0,
+      minute: 0,
+      weekdays: [],
+      title: label || 'Timer',
+      fixedTimestampMs: Date.now() + Math.max(1, Math.round(seconds)) * 1000,
+    });
+    return result || alarmKitId;
+  } catch (e) {
+    console.warn('[AlarmKit] timer schedule failed:', e?.message || e);
+    return null;
+  }
+}
+
+export async function cancelTimerBridge(alarmKitId) {
+  const plugin = getCapacitorAlarmKitPlugin();
+  if (plugin?.cancelTimer) {
+    try {
+      await plugin.cancelTimer();
+    } catch (e) {}
+    return;
+  }
+  if (alarmKitId && alarmKitId !== 'capacitor') {
+    await cancelAlarmKitAlarm(alarmKitId);
+  }
+}
