@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
+import { placeCursorAtEnd } from '../utils/textInputCursor';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -273,7 +274,8 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                   if (error) setError('');
                   syncAccessoryFromField(text);
                 }}
-                onFocus={() =>
+                onFocus={(event) => {
+                  placeCursorAtEnd(event, name);
                   focusAccessoryTarget(
                     (text) => {
                       setName(text);
@@ -282,8 +284,8 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
                     name,
                     40,
                     { color, onColorChange: handleDotPress },
-                  )
-                }
+                  );
+                }}
                 onBlur={blurAccessoryTarget}
                 placeholder="New category"
                 placeholderTextColor={palette.textFaint}

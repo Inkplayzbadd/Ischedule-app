@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
+import { placeCursorAtEnd } from '../utils/textInputCursor';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -202,7 +203,8 @@ export default function TodoEditor({
                   if (error) setError('');
                   syncAccessoryFromField(text);
                 }}
-                onFocus={() =>
+                onFocus={(event) => {
+                  placeCursorAtEnd(event, title);
                   focusAccessoryTarget(
                     (text) => {
                       setTitle(text);
@@ -211,8 +213,8 @@ export default function TodoEditor({
                     title,
                     120,
                     { color, onColorChange: handleColorPick },
-                  )
-                }
+                  );
+                }}
                 onBlur={blurAccessoryTarget}
                 style={[styles.input, error ? styles.inputError : null]}
                 returnKeyType="done"
@@ -228,12 +230,13 @@ export default function TodoEditor({
                   handleCategoryChange(text);
                   syncAccessoryFromField(text);
                 }}
-                onFocus={() =>
+                onFocus={(event) => {
+                  placeCursorAtEnd(event, category);
                   focusAccessoryTarget(handleCategoryChange, category, 40, {
                     color,
                     onColorChange: handleColorPick,
-                  })
-                }
+                  });
+                }}
                 onBlur={blurAccessoryTarget}
                 placeholder="To-do LIST"
                 placeholderTextColor={palette.textFaint}

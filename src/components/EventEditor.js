@@ -39,6 +39,7 @@ import { TimeWheelFields } from './TimeWheel';
 import AccordionRow from './AccordionRow';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+import { placeCursorAtEnd } from '../utils/textInputCursor';
 
 const DEFAULT_QUICK_TIMES = [
   { label: 'Morning', start: 9 * 60, end: 10 * 60 },
@@ -383,7 +384,8 @@ export default function EventEditor({
                     if (error) setError('');
                     syncAccessoryFromField(text);
                   }}
-                  onFocus={() =>
+                  onFocus={(event) => {
+                    placeCursorAtEnd(event, title);
                     focusAccessoryTarget(
                       (text) => {
                         setTitle(text);
@@ -391,8 +393,8 @@ export default function EventEditor({
                       },
                       title,
                       80,
-                    )
-                  }
+                    );
+                  }}
                   onBlur={blurAccessoryTarget}
                   style={styles.fieldInput}
                   accessibilityLabel="Title"
@@ -471,7 +473,10 @@ export default function EventEditor({
                     setNotes(text);
                     syncAccessoryFromField(text);
                   }}
-                  onFocus={() => focusAccessoryTarget(setNotes, notes, 200)}
+                  onFocus={(event) => {
+                    placeCursorAtEnd(event, notes);
+                    focusAccessoryTarget(setNotes, notes, 200);
+                  }}
                   onBlur={blurAccessoryTarget}
                   style={[styles.fieldInput, styles.notesInput]}
                   accessibilityLabel="Description (optional)"

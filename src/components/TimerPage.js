@@ -18,6 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
+import { placeCursorAtEnd } from '../utils/textInputCursor';
 import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
 import { previewAlarmSound, unlockAlarmAudio } from '../utils/alarmSounds';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
@@ -1700,7 +1701,7 @@ export default function TimerPage({ events = [] } = {}) {
         <View style={styles.timerCard}>
           <View style={styles.timerCardRow}>
             <Text style={styles.timerCardLabel}>Label</Text>
-            <TextInput value={timerLabel} onChangeText={setTimerLabel} style={styles.timerCardInput} placeholder="Timer" placeholderTextColor={palette.textFaint} returnKeyType="done" maxLength={30} />
+            <TextInput value={timerLabel} onChangeText={setTimerLabel} onFocus={(event) => placeCursorAtEnd(event, timerLabel)} style={styles.timerCardInput} placeholder="Timer" placeholderTextColor={palette.textFaint} returnKeyType="done" maxLength={30} />
           </View>
           <View style={styles.timerCardDivider} />
           <Pressable onPress={() => { const next = (timerSoundIdx + 1) % SOUND_NAMES.length; setTimerSoundIdx(next); previewAlarmSound(SOUND_NAMES[next]); }} accessibilityRole="button" accessibilityLabel="Timer sound" style={styles.timerCardRow}>
@@ -2143,6 +2144,7 @@ export default function TimerPage({ events = [] } = {}) {
                   <TextInput
                     value={draft.label}
                     onChangeText={(text) => updateAlarmDraft({ label: text })}
+                    onFocus={(event) => placeCursorAtEnd(event, draft.label)}
                     style={styles.alarmLabelInput}
                     placeholder="Alarm"
                     placeholderTextColor="#8E8E93"

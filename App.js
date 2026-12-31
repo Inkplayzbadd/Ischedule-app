@@ -22,6 +22,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import { cancelRemainingBurst, onLocalNotificationReceived, onLocalNotificationTap, scheduleSnoozeNotification, startAlarmChime } from './src/utils/alarmKit';
+import { placeCursorAtEnd } from './src/utils/textInputCursor';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -3135,9 +3136,10 @@ function AppShell() {
                     setSearchQuery(text);
                     syncAccessoryFromField(text);
                   }}
-                  onFocus={() =>
-                    focusAccessoryTarget(setSearchQuery, searchQuery)
-                  }
+                  onFocus={(event) => {
+                    placeCursorAtEnd(event, searchQuery);
+                    focusAccessoryTarget(setSearchQuery, searchQuery);
+                  }}
                   onBlur={blurAccessoryTarget}
                   placeholder="Search"
                   placeholderTextColor={palette.textFaint}

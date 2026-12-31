@@ -27,6 +27,7 @@ import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 import { parseRestoreText } from '../utils/restoreTextParser';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
+import { placeCursorAtEnd } from '../utils/textInputCursor';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -670,6 +671,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                         setText(value);
                         if (inputError) setInputError('');
                       }}
+                      onFocus={(event) => placeCursorAtEnd(event, text)}
                       placeholder={TEXT_BOX_PLACEHOLDER}
                       placeholderTextColor={palette.textFaint}
                       multiline
@@ -749,15 +751,15 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                                   setRenameDraft(textValue);
                                   syncAccessoryFromField(textValue);
                                 }}
-                                onFocus={() =>
+                                onFocus={(event) => {
+                                  placeCursorAtEnd(event, renameDraft);
                                   focusAccessoryTarget(
                                     setRenameDraft,
                                     renameDraft,
                                     60,
-                                  )
-                                }
+                                  );
+                                }}
                                 autoFocus
-                                selectTextOnFocus
                                 returnKeyType="done"
                                 maxLength={60}
                                 accessibilityLabel="Category name"

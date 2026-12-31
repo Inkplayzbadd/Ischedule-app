@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useInstantPress from '../utils/useInstantPress';
+import { placeCursorAtEnd } from '../utils/textInputCursor';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -233,7 +234,10 @@ export default function TodoQuickAdd({ visible, categories = [], onClose, onAdd 
                   setTitle(text);
                   syncAccessoryFromField(text);
                 }}
-                onFocus={() => focusAccessoryTarget(setTitle, title, 120)}
+                onFocus={(event) => {
+                  placeCursorAtEnd(event, title);
+                  focusAccessoryTarget(setTitle, title, 120);
+                }}
                 onBlur={blurAccessoryTarget}
                 placeholder="New assignment"
                 placeholderTextColor={palette.textFaint}

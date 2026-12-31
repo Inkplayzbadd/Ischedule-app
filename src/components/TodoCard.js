@@ -12,6 +12,7 @@ import HsvColorPicker from './HsvColorPicker';
 import RingCheckmark from './RingCheckmark';
 import useRecentColors from '../hooks/useRecentColors';
 import useInstantPress from '../utils/useInstantPress';
+import { placeCursorAtEnd } from '../utils/textInputCursor';
 import {
   blurAccessoryTarget,
   dismissKeyboardIfOpen,
@@ -1120,7 +1121,8 @@ export default function TodoCard({
                     if (renameError) setRenameError('');
                     syncAccessoryFromField(text);
                   }}
-                  onFocus={() =>
+                  onFocus={(event) => {
+                    placeCursorAtEnd(event, renameDraft);
                     focusAccessoryTarget(
                       (text) => {
                         setRenameDraft(text);
@@ -1132,13 +1134,12 @@ export default function TodoCard({
                         color: renameColorDraft,
                         onColorChange: handleRenameDotPress,
                       },
-                    )
-                  }
+                    );
+                  }}
                   onBlur={blurAccessoryTarget}
                   placeholder={group.category}
                   placeholderTextColor={palette.textFaint}
                   autoFocus
-                  selectTextOnFocus
                   returnKeyType="done"
                   onSubmitEditing={handleSaveRename}
                   accessibilityLabel="Category name"
@@ -1228,20 +1229,20 @@ export default function TodoCard({
                     if (itemRenameError) setItemRenameError('');
                     syncAccessoryFromField(text);
                   }}
-                  onFocus={() =>
+                  onFocus={(event) => {
+                    placeCursorAtEnd(event, itemRenameDraft);
                     focusAccessoryTarget(
                       (text) => {
                         setItemRenameDraft(text);
                         setItemRenameError('');
                       },
                       itemRenameDraft,
-                    )
-                  }
+                    );
+                  }}
                   onBlur={blurAccessoryTarget}
                   placeholder={itemRenameTodo?.title || 'Assignment name'}
                   placeholderTextColor={palette.textFaint}
                   autoFocus
-                  selectTextOnFocus
                   returnKeyType="done"
                   onSubmitEditing={handleSaveItemRename}
                   accessibilityLabel="Assignment name"
@@ -1331,15 +1332,16 @@ export default function TodoCard({
                     if (addError) setAddError('');
                     syncAccessoryFromField(text);
                   }}
-                  onFocus={() =>
+                  onFocus={(event) => {
+                    placeCursorAtEnd(event, addDraft);
                     focusAccessoryTarget(
                       (text) => {
                         setAddDraft(text);
                         setAddError('');
                       },
                       addDraft,
-                    )
-                  }
+                    );
+                  }}
                   onBlur={blurAccessoryTarget}
                   placeholder="Add new item"
                   placeholderTextColor={palette.textFaint}
