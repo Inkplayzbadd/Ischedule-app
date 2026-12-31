@@ -2146,6 +2146,12 @@ function createStyles(palette) {
     position: 'absolute',
     bottom: '100%',
     left: 0,
+    // sw212: explicit width + maxWidth wider than the AM/PM
+    // wrap - RNW Text carries maxWidth '100%', which otherwise
+    // caps this box at the wrap's width (the AM's width) and
+    // "Dec 31" truncates to "Dec ..." on device.
+    width: 80,
+    maxWidth: 80,
     marginBottom: 2,
     fontSize: 15,
     fontWeight: '500',
