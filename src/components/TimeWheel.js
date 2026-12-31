@@ -65,6 +65,7 @@ export function TimeWheelFields({ value, onChange, onInteractionChange, surfaceC
         <View style={styles.wheelPill} pointerEvents="none" />
         <WheelColumn
           count={12}
+          flex={1.2}
           value={hour12 - 1}
           labelOffset={1}
           unit=""
@@ -166,22 +167,23 @@ function createStyles(palette) {
   // in the middle instead of stretching across the card.
   wheelInner: {
     flexDirection: 'row',
-    width: '100%',
-    maxWidth: 250,
+    width: '92%',
+    maxWidth: 350,
     alignSelf: 'center',
     justifyContent: 'center',
     gap: 4,
   },
-  // sw183/sw186/sw187: unified single-pill centre bar — spans
-  // the centred cluster plus 14pt padding each side (TimerPage
-  // wheelPill/alarmWheelPill geometry: slim 34pt tall, radius
-  // 10, centred on the middle row of the 180pt shared wheel).
+  // sw183/sw186/sw187/sw204: unified single-pill centre bar —
+  // spans the centred cluster plus 14pt padding each side
+  // (TimerPage wheelPill/alarmWheelPill geometry: slim 36pt
+  // tall, radius 10, centred on the middle row of the 180pt
+  // shared wheel).
   wheelPill: {
     position: 'absolute',
     left: -14,
     right: -14,
-    top: 73,
-    height: 34,
+    top: 72,
+    height: 36,
     borderRadius: 10,
     backgroundColor: isLight ? '#E7E7EC' : '#2C2C2E',
   },

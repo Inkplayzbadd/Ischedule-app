@@ -24,7 +24,7 @@ const WHEEL_H = WHEEL_ITEM_H * 5;
 // centred row, so number + label stay registered at all times and
 // the whole group sits centred in its column.
 const WHEEL_NUMBER_SLOT_W = 38;
-const WHEEL_UNIT_GAP = 6;
+const WHEEL_UNIT_GAP = 4;
 
 const wheelStyles = StyleSheet.create({
   item: {
@@ -56,8 +56,10 @@ const wheelStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // sw204: unit labels render at 15px beside the 20px numbers so
+  // "hours" fits its column in full instead of truncating.
   unit: {
-    fontSize: 20,
+    fontSize: 15,
     fontWeight: '600',
   },
 });
@@ -70,7 +72,7 @@ const wheelStyles = StyleSheet.create({
 // forever. Dragging throws with momentum and springs to the
 // nearest whole item; tapping an off-centre item scrolls it to
 // the centre. The unit label stays fixed next to the number.
-export default function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null, clamp = false, slotW = WHEEL_NUMBER_SLOT_W }) {
+export default function WheelColumn({ count, value, unit, unitBoxW, centerColor, sideColor, onChange, onInteractionChange, labelOffset = 0, pad = false, labels = null, clamp = false, slotW = WHEEL_NUMBER_SLOT_W, flex = 1 }) {
   const offset = useRef(new Animated.Value(value)).current;
   const offsetValueRef = useRef(value);
   const lastReportedRef = useRef(value);
@@ -351,7 +353,7 @@ export default function WheelColumn({ count, value, unit, unitBoxW, centerColor,
   for (let k = clamp ? Math.max(0, winStart) : winStart; k < windowEnd; k++) items.push(k);
 
   return (
-    <View ref={columnRef} style={{ flex: 1, height: WHEEL_H }} {...panResponder.panHandlers}>
+    <View ref={columnRef} style={{ flex, height: WHEEL_H }} {...panResponder.panHandlers}>
       {items.map((k) => {
         const translateY = offset.interpolate({
           inputRange: [k - 1, k, k + 1],

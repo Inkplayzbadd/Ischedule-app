@@ -1249,7 +1249,7 @@ export default function TimerPage({ events = [] } = {}) {
           {/* sw187: columns sit in a compact centred cluster (see wheelInner) */}
           <View style={styles.wheelInner}>
           <View style={[styles.wheelPill, { backgroundColor: centerPillBg }]} pointerEvents="none" />
-            <WheelColumn count={100} clamp value={timerHms.h} unit="hours" unitBoxW={68} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
+            <WheelColumn count={100} clamp flex={1.2} value={timerHms.h} unit="hours" unitBoxW={68} centerColor={centerText} sideColor="#8E8E93" fadeColor={fadeColor} onInteractionChange={handleWheelInteraction} onChange={(v) => { timerHmsRef.current = { ...timerHmsRef.current, h: v }; if (!wheelActiveRef.current) setTimerHms(timerHmsRef.current); }} />
             {/* sw201: identical unit boxes on all three columns so each
                 number's right edge and its unit label sit at the same
                 offset from the column centre (hours/min/sec register). */}
@@ -1677,7 +1677,7 @@ export default function TimerPage({ events = [] } = {}) {
                 {/* sw187: compact centred column cluster */}
                 <View style={styles.wheelInner}>
                 <View style={styles.alarmWheelPill} pointerEvents="none" />
-                  <WheelColumn count={12} value={draft.hour - 1} labelOffset={1} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ hour: v + 1 })} />
+                  <WheelColumn count={12} flex={1.2} value={draft.hour - 1} labelOffset={1} unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ hour: v + 1 })} />
                   <WheelColumn count={60} value={draft.minute} pad unit="" unitBoxW={10} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ minute: v })} />
                   <WheelColumn count={2} clamp value={draft.period === 'PM' ? 1 : 0} labels={['AM', 'PM']} unit="" unitBoxW={0} slotW={60} centerColor="#FFFFFF" sideColor="#8E8E93" onInteractionChange={setAlarmWheelActive} onChange={(v) => updateAlarmDraft({ period: v === 1 ? 'PM' : 'AM' })} />
                 </View>
@@ -2261,21 +2261,22 @@ function createStyles(palette) {
     // sw187: spans the centred cluster + 14pt padding each side.
     left: -14,
     right: -14,
-    // sw186: slim iOS bar centred on the middle row
-    // (WHEEL_H/2 = 90): 34 tall, radius 10.
-    top: 73,
-    height: 34,
+    // sw186/sw204: slim iOS bar centred on the middle row
+    // (WHEEL_H/2 = 90): 36 tall, radius 10.
+    top: 72,
+    height: 36,
     borderRadius: 10,
   },
-  // sw187: compact centred column cluster (native iOS Clock
-  // proportions) — columns sit tightly side-by-side in the
-  // middle instead of stretching across the full width. The
-  // selection pill hangs inside it at -14 so it spans just the
-  // cluster plus 14pt padding each side.
+  // sw187/sw204: centred column cluster (native iOS Clock
+  // proportions) — 92% wide up to 350 so the Timers wheel's
+  // "hours"/"min"/"sec" unit labels fit in full (the old 250 cap
+  // truncated "hours" to "h..."). The selection pill hangs inside
+  // it at -14 so it spans just the cluster plus 14pt padding
+  // each side.
   wheelInner: {
     flexDirection: 'row',
-    width: '100%',
-    maxWidth: 250,
+    width: '92%',
+    maxWidth: 350,
     alignSelf: 'center',
     justifyContent: 'center',
     gap: 4,
@@ -2462,9 +2463,9 @@ function createStyles(palette) {
     // sw187: spans the centred cluster + 14pt padding each side.
     left: -14,
     right: -14,
-    // sw186: slim iOS bar centred on the middle row (90).
-    top: 73,
-    height: 34,
+    // sw186/sw204: slim iOS bar centred on the middle row (90).
+    top: 72,
+    height: 36,
     borderRadius: 10,
     backgroundColor: '#2C2C2E',
   },
