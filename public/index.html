@@ -30,12 +30,13 @@
       /*
        * Safe-area spacing (Dynamic Island top, home-indicator bottom)
        * for the Capacitor WebView build. With viewport-fit=cover the
-       * env() values are the real device insets, so the top bar sits
-       * cleanly below the Dynamic Island and bottom controls clear
-       * the home indicator. On web the RN safe-area insets are zeroed
-       * in App.js (WebInsetsReset) so this padding is not counted
-       * twice; native iOS uses the real insets natively and never
-       * loads this CSS.
+       * env() values are the real device insets, and
+       * react-native-safe-area-context measures them on web and pads
+       * via its insets - covering the root screen AND modal sheets
+       * (which render outside #root). Do NOT also pad #root here:
+       * that double-counts the insets on the root screen and cannot
+       * reach modals, leaving sheets (e.g. Main Settings) tucked
+       * under the Dynamic Island.
        */
       html,
       body {
@@ -49,8 +50,6 @@
         height: 100%;
         height: 100dvh;
         overflow: hidden;
-        padding-top: env(safe-area-inset-top, 59px);
-        padding-bottom: env(safe-area-inset-bottom, 34px);
       }
     </style>
     <link rel="icon" href="/favicon.ico" />
