@@ -15,7 +15,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -90,11 +90,26 @@ import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
 import StartupErrorBoundary from './src/components/StartupErrorBoundary';
 
+// Web (incl. the Capacitor WebView): public/index.html already
+// pads #root by env(safe-area-inset-top/bottom), so RN's measured
+// web insets are zeroed here to avoid counting the same padding
+// twice. Native platforms keep the real insets untouched.
+function WebInsetsReset({ children }) {
+  if (Platform.OS !== 'web') return children;
+  return (
+    <SafeAreaInsetsContext.Provider value={{ top: 0, left: 0, right: 0, bottom: 0 }}>
+      {children}
+    </SafeAreaInsetsContext.Provider>
+  );
+}
+
 export default function App() {
   return (
     <StartupErrorBoundary>
       <SafeAreaProvider>
-        <AppShell />
+        <WebInsetsReset>
+          <AppShell />
+        </WebInsetsReset>
       </SafeAreaProvider>
     </StartupErrorBoundary>
   );
