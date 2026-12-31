@@ -2319,16 +2319,14 @@ export default function TimerPage({ events = [] } = {}) {
   return (
     <View style={styles.root}>
       {showEdit ? (
-        <View style={styles.editToolbar}>
-          <Pressable
-            onPress={() => setEditing((v) => !v)}
-            accessibilityRole="button"
-            accessibilityLabel={editing ? 'Done editing' : 'Edit'}
-            style={styles.editButton}
-          >
-            <Text style={styles.editButtonText}>{editing ? 'Done' : 'Edit'}</Text>
-          </Pressable>
-        </View>
+        <Pressable
+          onPress={() => setEditing((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={editing ? 'Done editing' : 'Edit'}
+          style={styles.editButton}
+        >
+          <Text style={styles.editButtonText}>{editing ? 'Done' : 'Edit'}</Text>
+        </Pressable>
       ) : null}
 
       <ScrollView
@@ -2423,12 +2421,6 @@ function createStyles(palette) {
   root: {
     flex: 1,
   },
-  editToolbar: {
-    flexDirection: 'row',
-    paddingHorizontal: 4,
-    marginTop: 2,
-    marginBottom: 6,
-  },
   editButton: {
     height: 36,
     paddingHorizontal: 16,
@@ -2436,6 +2428,11 @@ function createStyles(palette) {
     backgroundColor: palette.surface2,
     alignItems: 'center',
     justifyContent: 'center',
+    // sw179: docked to the right edge (no toolbar container).
+    alignSelf: 'flex-end',
+    marginTop: 2,
+    marginBottom: 6,
+    marginRight: 4,
   },
   editButtonText: {
     fontSize: 16,

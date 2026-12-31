@@ -3,13 +3,14 @@
  * it receives focus, instead of leaving WKWebView's default
  * (start of text / select-all reset) in place.
  *
- * The placement runs inside requestAnimationFrame AND a
- * setTimeout(0): iOS WKWebView applies its own focus selection
- * after the focus event, and re-asserting the end position on
- * the next frame/tick stops it from overriding the cursor back
- * to the left. Works for <input> and <textarea> (multiline
- * fields); on native the DOM target is absent and this is a
- * harmless no-op.
+ * sw179: placement is DELAYED 80ms and only applied while the
+ * field is still the document's active element. The sw178
+ * immediate rAF/0ms placement interrupted WKWebView while the
+ * keyboard was still opening (keyboard failed to appear
+ * properly); waiting until focus has settled moves the cursor
+ * without disturbing the keyboard animation. Works for
+ * <input> and <textarea> (multiline fields); on native the DOM
+ * target is absent and this is a harmless no-op.
  */
 export function placeCursorAtEnd(event, value) {
   const fallbackLength = String(value ?? '').length;
@@ -22,19 +23,24 @@ export function placeCursorAtEnd(event, value) {
     );
     nodes.forEach((node) => {
       try {
-        if (typeof node.setSelectionRange === 'function') {
-          const len =
-            typeof node.value === 'string' ? node.value.length : fallbackLength;
-          node.setSelectionRange(len, len);
+        if (typeof node.setSelectionRange !== 'function') return;
+        // sw179: only if this field is still focused — a stale
+        // placement must never steal/move another field's cursor.
+        if (
+          typeof document !== 'undefined' &&
+          document.activeElement &&
+          document.activeElement !== node
+        ) {
+          return;
         }
+        const len =
+          typeof node.value === 'string' ? node.value.length : fallbackLength;
+        node.setSelectionRange(len, len);
       } catch (e) {
         // Some input types reject setSelectionRange; end-of-text
         // is best-effort and never blocks the focus itself.
       }
     });
   };
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(place);
-  }
-  setTimeout(place, 0);
+  setTimeout(place, 80);
 }

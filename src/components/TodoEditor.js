@@ -124,17 +124,20 @@ export default function TodoEditor({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable
-        style={styles.backdrop}
-        onPress={() => {
-          if (!dismissKeyboardIfOpen()) onClose();
-        }}
-      >
+      <View style={styles.backdropWrap}>
+        <Pressable
+          style={[StyleSheet.absoluteFillObject, styles.backdrop]}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) onClose();
+          }}
+        />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.sheetWrap}
+          pointerEvents="box-none"
         >
           <Animated.View
+            pointerEvents="box-none"
             style={[
               styles.sheetAnimated,
               {
@@ -329,19 +332,24 @@ export default function TodoEditor({
           </View>
           </Animated.View>
         </KeyboardAvoidingView>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
 
 function createStyles(palette) {
   return StyleSheet.create({
-  backdrop: {
+  backdropWrap: {
     flex: 1,
+  },
+  // sw179: sibling fill layer behind the sheet (see
+  // TodoCategoryCreator/EventEditor) — never an ancestor
+  // Pressable, so taps in a TextInput cannot blur the keyboard.
+  backdrop: {
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    justifyContent: 'flex-end',
   },
   sheetWrap: {
+    flex: 1,
     width: '100%',
     alignItems: 'center',
     justifyContent: 'flex-end',

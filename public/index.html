@@ -107,46 +107,20 @@
       })();
     </script>
     <script>
-      // sw176: permanently pin the outer viewport at (0, 0) in
-      // iOS WKWebView. Tapping any TextInput or opening any
-      // modal/keyboard must never zoom, pan, or scroll the page
-      // behind the app — only inner RN scrollers move. Pin on
-      // every outer scroll/resize, and keep re-pinning on
-      // requestAnimationFrame for 400ms after any field focus so
-      // the keyboard animation itself cannot drag the viewport.
+      // sw179: pin the outer viewport at (0, 0) — but ONLY from
+      // 'scroll' events. sw176 also called scrollTo(0, 0) on
+      // resize/focusin (plus a 400ms rAF re-pin), which cancelled
+      // the iOS keyboard opening animation when a field was
+      // tapped. The fixed-position lock above already makes the
+      // outer page unscrollable; if anything does shift it, the
+      // scroll event corrects it here without ever touching
+      // focus/resize. Inner RN scrollers are unaffected.
       (function () {
-        var lockUntil = 0;
-        var rafId = null;
         function pin() { window.scrollTo(0, 0); }
-        function tick() {
-          pin();
-          if (Date.now() < lockUntil) {
-            rafId = requestAnimationFrame(tick);
-          } else {
-            rafId = null;
-          }
-        }
-        function arm() {
-          lockUntil = Date.now() + 400;
-          pin();
-          if (rafId == null) rafId = requestAnimationFrame(tick);
-        }
         window.addEventListener('scroll', pin, { passive: true });
-        window.addEventListener('resize', pin, { passive: true });
         if (window.visualViewport) {
           window.visualViewport.addEventListener('scroll', pin, { passive: true });
-          window.visualViewport.addEventListener('resize', pin, { passive: true });
         }
-        document.addEventListener('focusin', function (event) {
-          var t = event.target;
-          var tag = t && t.tagName;
-          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) {
-            arm();
-          } else {
-            pin();
-          }
-        });
-        document.addEventListener('focusout', pin);
       })();
     </script>
   </body>

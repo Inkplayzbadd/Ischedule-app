@@ -145,19 +145,22 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable
-        style={styles.backdrop}
-        onPress={() => {
-          if (!dismissKeyboardIfOpen()) onClose();
-        }}
-      >
+      <View style={styles.backdropWrap}>
+        <Pressable
+          style={[StyleSheet.absoluteFillObject, styles.backdrop]}
+          onPress={() => {
+            if (!dismissKeyboardIfOpen()) onClose();
+          }}
+        />
         <Animated.View
+          pointerEvents="box-none"
           style={[
             styles.sheetWrap,
             { paddingBottom: Animated.add(kbAnim, insets.bottom) },
           ]}
         >
           <Animated.View
+            pointerEvents="box-none"
             style={[
               styles.sheetAnimated,
               {
@@ -314,22 +317,29 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
           </View>
           </Animated.View>
         </Animated.View>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
 
 function createStyles(palette) {
   return StyleSheet.create({
-  backdrop: {
+  backdropWrap: {
     flex: 1,
+  },
+  // sw179: backdrop is a sibling fill layer BEHIND the sheet
+  // (not an ancestor Pressable wrapping it — ancestor presses
+  // could fire when a tap landed in the TextInput and blur the
+  // keyboard immediately). Fill placement comes from
+  // StyleSheet.absoluteFillObject in the JSX.
+  backdrop: {
     // sw157: near-opaque + top zIndex so the + FABs behind the
     // sheet never bleed through the Create button area.
     backgroundColor: 'rgba(0, 0, 0, 0.75)',
     zIndex: 999,
-    justifyContent: 'flex-end',
   },
   sheetWrap: {
+    flex: 1,
     width: '100%',
     alignItems: 'center',
     justifyContent: 'flex-end',
