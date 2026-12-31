@@ -19,6 +19,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MENU_POPOVER, palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
+import { guardPress, isSwiping } from '../utils/swipeGuard';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
 import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
 import { cancelTimerBridge, getLocalNotificationsPlugin, scheduleRepeatingLocalNotifications, startAlarmChime, startTimerBridge } from '../utils/alarmKit';
@@ -643,6 +644,7 @@ function SwitchToggle({ on, onPress, accessibilityLabel, styles, onStyle }) {
   return (
     <Pressable
       onPress={onPress}
+      delayPressIn={65}
       accessibilityRole="switch"
       accessibilityState={{ checked: on }}
       accessibilityLabel={accessibilityLabel}
@@ -960,7 +962,8 @@ export default function TimerPage({ events = [] } = {}) {
 
   const renderDeleteButton = (onDelete, label) => (
     <Pressable
-      onPress={onDelete}
+      onPress={guardPress(onDelete)}
+      delayPressIn={65}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -1262,10 +1265,10 @@ export default function TimerPage({ events = [] } = {}) {
           </Text>
         ) : null}
         <View style={styles.timerButtonsRow}>
-          <Pressable onPress={cancelActiveTimer} accessibilityRole="button" accessibilityLabel="Cancel timer" style={styles.timerCircleBtn}>
+          <Pressable onPress={guardPress(cancelActiveTimer)} delayPressIn={65} accessibilityRole="button" accessibilityLabel="Cancel timer" style={styles.timerCircleBtn}>
             <Ionicons name="close" size={30} color="#8E8E93" />
           </Pressable>
-          <Pressable onPress={mainTimerPress} accessibilityRole="button" accessibilityLabel={running ? 'Pause timer' : 'Start timer'} style={[styles.timerCircleBtn, styles.timerPlayBtn]}>
+          <Pressable onPress={guardPress(mainTimerPress)} delayPressIn={65} accessibilityRole="button" accessibilityLabel={running ? 'Pause timer' : 'Start timer'} style={[styles.timerCircleBtn, styles.timerPlayBtn]}>
             <Ionicons name={running ? 'pause' : 'play'} size={32} color={GREEN} />
           </Pressable>
         </View>
@@ -1275,7 +1278,7 @@ export default function TimerPage({ events = [] } = {}) {
             <TextInput value={timerLabel} onChangeText={setTimerLabel} onFocus={(event) => placeCursorAtEnd(event, timerLabel)} style={styles.timerCardInput} placeholder="Timer" placeholderTextColor={palette.textFaint} returnKeyType="done" maxLength={30} />
           </View>
           <View style={styles.timerCardDivider} />
-          <Pressable onPress={() => { const next = (timerSoundIdx + 1) % SOUND_NAMES.length; setTimerSoundIdx(next); previewAlarmSound(SOUND_NAMES[next]); }} accessibilityRole="button" accessibilityLabel="Timer sound" style={styles.timerCardRow}>
+          <Pressable onPress={guardPress(() => { const next = (timerSoundIdx + 1) % SOUND_NAMES.length; setTimerSoundIdx(next); previewAlarmSound(SOUND_NAMES[next]); })} delayPressIn={65} accessibilityRole="button" accessibilityLabel="Timer sound" style={styles.timerCardRow}>
             <Text style={styles.timerCardLabel}>Sound</Text>
             <View style={styles.timerSoundValue}>
               <Text style={styles.timerCardValue} numberOfLines={1}>{SOUND_NAMES[timerSoundIdx]}</Text>
@@ -1308,7 +1311,7 @@ export default function TimerPage({ events = [] } = {}) {
               isOpen={swipeDeleteId === `recent-${recent.id}`}
               deleteButton={(
                 <Pressable
-                  onPress={() => deleteRecent(recent)}
+                  onPress={guardPress(() => deleteRecent(recent))}
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`}
@@ -1331,12 +1334,12 @@ export default function TimerPage({ events = [] } = {}) {
                 </Text>
               </View>
               {editing ? (
-                <Pressable onPress={() => deleteRecent(recent)} accessibilityRole="button" accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`} style={styles.recentDeleteBtn}>
+                <Pressable onPress={guardPress(() => deleteRecent(recent))} delayPressIn={65} accessibilityRole="button" accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`} style={styles.recentDeleteBtn}>
                   <DangerGlossFill />
                   <Ionicons name="trash" size={15} color="#FFFFFF" />
                 </Pressable>
               ) : (
-                <Pressable onPress={() => (isActiveRecent ? mainTimerPress() : playRecent(recent))} accessibilityRole="button" accessibilityLabel={recentRunning ? 'Pause recent timer' : 'Play recent timer'} style={styles.recentPlayBtn}>
+                <Pressable onPress={guardPress(() => (isActiveRecent ? mainTimerPress() : playRecent(recent)))} delayPressIn={65} accessibilityRole="button" accessibilityLabel={recentRunning ? 'Pause recent timer' : 'Play recent timer'} style={styles.recentPlayBtn}>
                   <Ionicons name={recentRunning ? 'pause' : 'play'} size={24} color={GREEN} />
                 </Pressable>
               )}
@@ -1811,10 +1814,10 @@ export default function TimerPage({ events = [] } = {}) {
           isOpen={swipeDeleteId === `alarm-${alarm.id}`}
           deleteButton={(
             <Pressable
-              onPress={() => {
+              onPress={guardPress(() => {
                 cancelAlarm(alarm).catch(() => {});
                 setAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
-              }}
+              })}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
@@ -1833,6 +1836,7 @@ export default function TimerPage({ events = [] } = {}) {
               alarmPressRef.current = { id: `alarm-${alarm.id}`, t: Date.now() };
             }}
             onPress={() => {
+              if (isSwiping()) return;
               const rid = `alarm-${alarm.id}`;
               if (swipeDeleteId === rid) {
                 // The same press-and-hold (>=0.2s) just revealed
@@ -1868,7 +1872,7 @@ export default function TimerPage({ events = [] } = {}) {
               styles={styles}
               on={alarm.on}
               accessibilityLabel={`Alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`}
-              onPress={() => toggleAlarm(alarm)}
+              onPress={guardPress(() => toggleAlarm(alarm))}
             />
           )}
         </SwipeableRow>
@@ -1881,7 +1885,8 @@ export default function TimerPage({ events = [] } = {}) {
       <Text style={styles.stopwatchTime}>{formatStopwatch(swElapsed)}</Text>
       <View style={styles.stopwatchButtons}>
         <Pressable
-          onPress={pressStopwatchLeft}
+          onPress={guardPress(pressStopwatchLeft)}
+          delayPressIn={65}
           accessibilityRole="button"
           accessibilityLabel={swRunning ? 'Lap' : 'Reset stopwatch'}
           style={styles.stopwatchLeftButton}
@@ -1889,7 +1894,8 @@ export default function TimerPage({ events = [] } = {}) {
           <Text style={styles.stopwatchLeftText}>{swRunning ? 'Lap' : 'Reset'}</Text>
         </Pressable>
         <Pressable
-          onPress={toggleStopwatch}
+          onPress={guardPress(toggleStopwatch)}
+          delayPressIn={65}
           accessibilityRole="button"
           accessibilityLabel={swRunning ? 'Stop stopwatch' : 'Start stopwatch'}
           style={[styles.stopwatchRightButton, swRunning ? styles.stopwatchStopButton : styles.stopwatchStartButton]}
@@ -1915,7 +1921,8 @@ export default function TimerPage({ events = [] } = {}) {
       <View style={styles.headerRow}>
         <Pressable
           ref={sectionTitleRef}
-          onPress={toggleSectionMenu}
+          onPress={guardPress(toggleSectionMenu)}
+          delayPressIn={65}
           accessibilityRole="button"
           accessibilityLabel={`${tab.label} section. Switch section`}
           accessibilityState={{ expanded: sectionMenuOpen }}
@@ -1933,7 +1940,8 @@ export default function TimerPage({ events = [] } = {}) {
         </Pressable>
         {showEdit ? (
           <Pressable
-            onPress={() => setEditing((v) => !v)}
+            onPress={guardPress(() => setEditing((v) => !v))}
+            delayPressIn={65}
             accessibilityRole="button"
             accessibilityLabel={editing ? 'Done editing' : 'Edit'}
             style={styles.editButton}
@@ -1984,7 +1992,8 @@ export default function TimerPage({ events = [] } = {}) {
       </ScrollView>
 
       <Pressable
-        onPress={openAddAlarm}
+        onPress={guardPress(openAddAlarm)}
+        delayPressIn={65}
         accessibilityRole="button"
         accessibilityLabel="Add"
         style={[styles.addTimerButton, { bottom: insets.bottom + 24 }]}

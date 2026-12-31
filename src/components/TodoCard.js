@@ -12,6 +12,7 @@ import HsvColorPicker from './HsvColorPicker';
 import RingCheckmark from './RingCheckmark';
 import useRecentColors from '../hooks/useRecentColors';
 import useInstantPress from '../utils/useInstantPress';
+import { guardInstantPress, guardPress } from '../utils/swipeGuard';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
 import {
   blurAccessoryTarget,
@@ -821,7 +822,8 @@ export default function TodoCard({
           {editMode ? (
             <Pressable
               ref={pencilRef}
-              onPress={openRename}
+              onPress={guardPress(openRename)}
+              delayPressIn={65}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`Rename ${group.category} category`}
@@ -843,7 +845,8 @@ export default function TodoCard({
           <View style={styles.headerActions}>
             <Pressable
               ref={gearRef}
-              {...gearPress}
+              {...guardInstantPress(gearPress)}
+              delayPressIn={65}
               onLayout={() => {
                 gearRef.current?.measureInWindow?.((px, py, w, h) => {
                   if (w > 0 && h > 0) {
@@ -885,7 +888,8 @@ export default function TodoCard({
             </Pressable>
             <Pressable
               ref={addRef}
-              {...addPress}
+              {...guardInstantPress(addPress)}
+              delayPressIn={65}
               onLayout={() => {
                 addRef.current?.measureInWindow?.((px, py, w, h) => {
                   if (w > 0 && h > 0) {
@@ -966,7 +970,8 @@ export default function TodoCard({
 
       {hasMore ? (
         <Pressable
-          onPress={() => setExpanded((prev) => !prev)}
+          onPress={guardPress(() => setExpanded((prev) => !prev))}
+          delayPressIn={65}
           accessibilityRole="button"
           accessibilityLabel={expanded ? 'Show less' : 'Show more'}
           accessibilityState={{ expanded }}
@@ -988,7 +993,8 @@ export default function TodoCard({
 
       {group.items.length === 0 && deleteMode && onDeleteCategory ? (
         <Pressable
-          {...emptyTrashPress}
+          {...guardInstantPress(emptyTrashPress)}
+          delayPressIn={65}
           accessibilityRole="button"
           accessibilityLabel={`Delete ${group.category} category`}
           style={({ pressed }) => [
@@ -1606,7 +1612,8 @@ function TodoRow({
     >
       <Pressable
         ref={editPencilRef}
-        onPress={handlePress}
+        onPress={guardPress(handlePress)}
+        delayPressIn={65}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={pressLabel}
@@ -1639,7 +1646,8 @@ function TodoRow({
 
       {deleteMode || editMode ? (
         <Pressable
-          onPress={handlePress}
+          onPress={guardPress(handlePress)}
+          delayPressIn={65}
           accessibilityRole="button"
           accessibilityLabel={pressLabel}
           accessibilityState={{ checked: completed, disabled: Boolean(todo._pending) }}

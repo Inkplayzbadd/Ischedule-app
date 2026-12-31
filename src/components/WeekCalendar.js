@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { palette, paletteLight, useTheme } from '../theme';
 import AccentGlossFill from './AccentGlossFill';
 import { animateExpand } from '../utils/motion';
+import { guardPress } from '../utils/swipeGuard';
 import {
   getTodoDragSession,
   setTodoDragHoverDate,
@@ -236,7 +237,7 @@ export default function WeekCalendar({
           if (node) dragCellNodesRef.current[iso] = node;
           else delete dragCellNodesRef.current[iso];
         }}
-        onPress={() => onSelect(iso)}
+        onPress={guardPress(() => onSelect(iso))}
         accessibilityRole="button"
         accessibilityLabel={`${WEEKDAY_SHORT[weekdayIndex(day)]} ${day.getDate()}`}
         accessibilityState={{ selected: isSelected }}

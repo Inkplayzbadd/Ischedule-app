@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { formatMinutes, timeToMinutes } from '../utils/date';
+import { guardPress } from '../utils/swipeGuard';
 import HighlightFlash from './HighlightFlash';
 import { DangerGlossFill } from './AccentGlossFill';
 
@@ -36,7 +37,8 @@ export default function EventCard({ event, onEdit, onDelete, onQuickEdit, highli
 
   return (
     <Pressable
-      onPress={() => onEdit(event)}
+      onPress={guardPress(() => onEdit(event))}
+      delayPressIn={65}
       accessibilityRole="button"
       accessibilityLabel={`${event.title}, ${formatMinutes(startMin)} to ${formatMinutes(endMin)}`}
       style={({ pressed }) => [
@@ -70,7 +72,8 @@ export default function EventCard({ event, onEdit, onDelete, onQuickEdit, highli
 
       {onQuickEdit ? (
         <Pressable
-          onPress={() => onQuickEdit(event)}
+          onPress={guardPress(() => onQuickEdit(event))}
+          delayPressIn={65}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel={`Quick edit ${event.title}`}
@@ -84,7 +87,8 @@ export default function EventCard({ event, onEdit, onDelete, onQuickEdit, highli
       ) : null}
 
       <Pressable
-        onPress={handleDelete}
+        onPress={guardPress(handleDelete)}
+        delayPressIn={65}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={`Delete ${event.title}`}

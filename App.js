@@ -62,6 +62,7 @@ import {
 import { categoryKey, describeTodoError } from './src/data/todosRepository';
 import { DEFAULT_APP_SETTINGS, readAppSettings, readEmptyCategories, readTodoOrder, writeAppSettings, writeEmptyCategories, writeTodoOrder } from './src/data/localStore';
 import { isPageDragLocked, setBackgroundScrollLocked, setPageDragLocked } from './src/utils/pageDragLock';
+import { guardInstantPress, guardPress, setSwipeActive, useSwipeGuard } from './src/utils/swipeGuard';
 import useInstantPress from './src/utils/useInstantPress';
 import {
   blurAccessoryTarget,
@@ -313,6 +314,8 @@ async function addScheduleAlarmForEvent(payload) {
 }
 
 function AppShell() {
+  // sw203: global swipe tap-guard tracker (see utils/swipeGuard).
+  useSwipeGuard();
   const insets = useSafeAreaInsets();
   const [firedAlarm, setFiredAlarm] = useState(null);
 
@@ -1811,6 +1814,7 @@ function AppShell() {
           Math.abs(gestureState.dx) > 14 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
         onPanResponderGrant: () => {
+          setSwipeActive(true);
           dragSwitchedRef.current = false;
           stopDragSmoothing();
           dragX.stopAnimation();
@@ -1833,6 +1837,7 @@ function AppShell() {
           dragTargetRef.current = next;
         },
         onPanResponderRelease: (_event, gestureState) => {
+          setSwipeActive(false);
           if (dragSwitchedRef.current) {
             return; // settle animation from the switch is already running
           }
@@ -1844,6 +1849,7 @@ function AppShell() {
           dragSwitchedRef.current = true;
         },
         onPanResponderTerminate: () => {
+          setSwipeActive(false);
           dragSwitchedRef.current = false;
           springDragBack();
         },
@@ -1870,7 +1876,14 @@ function AppShell() {
           Math.abs(gestureState.dx) > 12 &&
           Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onPanResponderGrant: () => {
+          setSwipeActive(true);
           monthGestureRef.current = true;
+        },
+        onPanResponderRelease: () => {
+          setSwipeActive(false);
+        },
+        onPanResponderTerminate: () => {
+          setSwipeActive(false);
         },
         onPanResponderMove: (_event, gestureState) => {
           if (monthPagedRef.current || monthSwishRef.current) return;
@@ -1973,6 +1986,7 @@ function AppShell() {
           const mdx = moveEvent.clientX - drag.startX;
           const mdy = moveEvent.clientY - drag.startY;
           if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy)) {
+            setSwipeActive(true);
             monthGestureRef.current = false;
             if (labelGestureRef.current) {
               labelGestureRef.current = false;
@@ -1994,6 +2008,7 @@ function AppShell() {
           Math.abs(dx) > Math.abs(dy) * 1.5
         ) {
           drag.claimed = true;
+          setSwipeActive(true);
         }
         if (!drag.claimed) return;
 
@@ -2005,6 +2020,7 @@ function AppShell() {
       };
 
       const onMouseUp = (upEvent) => {
+        setSwipeActive(false);
         const drag = mouseDragRef.current;
         const wasMonthGesture = Boolean(drag) && monthGestureRef.current;
         const wasLabelGesture = Boolean(drag) && labelGestureRef.current;
@@ -2046,6 +2062,7 @@ function AppShell() {
       };
 
       const onBlur = () => {
+        setSwipeActive(false);
         const drag = mouseDragRef.current;
         mouseDragRef.current = null;
         cleanup();
@@ -3240,7 +3257,8 @@ function AppShell() {
           <View style={styles.headerSideLeft}>
             <Pressable
               ref={menuButtonRef}
-              {...hamburgerPress}
+              {...guardInstantPress(hamburgerPress)}
+              delayPressIn={65}
               accessibilityRole="button"
               accessibilityLabel="Menu"
               accessibilityState={{ expanded: menuOpen }}
@@ -3264,7 +3282,8 @@ function AppShell() {
 
           <View style={styles.headerSideRight}>
             <Pressable
-              {...searchPress}
+              {...guardInstantPress(searchPress)}
+              delayPressIn={65}
               accessibilityRole="button"
               accessibilityLabel="Search"
               accessibilityState={{ selected: searchOpen }}
@@ -3282,7 +3301,8 @@ function AppShell() {
             </Pressable>
             <Pressable
               ref={shareBtnRef}
-              {...overviewPress}
+              {...guardInstantPress(overviewPress)}
+              delayPressIn={65}
               accessibilityRole="button"
               accessibilityLabel="Assignments overview"
               hitSlop={8}
@@ -3328,7 +3348,8 @@ function AppShell() {
                   autoFocus={searchOpen}
                 />
                 <Pressable
-                  {...closeSearchPress}
+                  {...guardInstantPress(closeSearchPress)}
+                  delayPressIn={65}
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Close search"
@@ -3368,7 +3389,7 @@ function AppShell() {
                       {searchResults.map((result, index) => (
                       <Pressable
                         key={result.key}
-                        onPress={() => handleSearchResultPress(result)}
+                        onPress={guardPress(() => handleSearchResultPress(result))}
                         accessibilityRole="button"
                         accessibilityLabel={result.title}
                         style={({ pressed }) => [
@@ -3593,7 +3614,8 @@ function AppShell() {
               </View>
 
               <Pressable
-                onPress={openCreateEvent}
+                onPress={guardPress(openCreateEvent)}
+                delayPressIn={65}
                 accessibilityRole="button"
                 accessibilityLabel="Add event"
                 style={({ pressed }) => [
@@ -3643,7 +3665,8 @@ function AppShell() {
                 ))}
                 {visibleDayEvents.length > 6 && !showAllDayEvents ? (
                   <Pressable
-                    onPress={() => setShowAllDayEvents(true)}
+                    onPress={guardPress(() => setShowAllDayEvents(true))}
+                    delayPressIn={65}
                     accessibilityRole="button"
                     accessibilityLabel={`Show all ${visibleDayEvents.length} events`}
                     style={({ pressed }) => [
@@ -3710,7 +3733,8 @@ function AppShell() {
                   style={{ transform: [{ scale: editDonePopAnim }] }}
                 >
                   <Pressable
-                    onPress={handleEditDonePress}
+                    onPress={guardPress(handleEditDonePress)}
+                    delayPressIn={65}
                     accessibilityRole="button"
                     accessibilityLabel="Done editing tasks"
                     style={({ pressed }) => [
@@ -3733,10 +3757,11 @@ function AppShell() {
                   color={palette.danger}
                 />
                 <Pressable
-                  onPress={() => {
+                  onPress={guardPress(() => {
                     setDeleteMode(false);
                     setScopedDeleteKey(null);
-                  }}
+                  })}
+                  delayPressIn={65}
                   accessibilityRole="button"
                   accessibilityLabel="Done deleting tasks"
                   style={({ pressed }) => [
@@ -4070,7 +4095,8 @@ function AppShell() {
       {activeView !== 'timer' ? (
       <Pressable
         ref={fabRef}
-        onPress={openCreateForActiveView}
+        onPress={guardPress(openCreateForActiveView)}
+        delayPressIn={65}
         onPressIn={handleFabPressIn}
         onPressOut={handleFabPressOut}
         hitSlop={10}

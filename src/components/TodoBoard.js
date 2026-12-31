@@ -7,6 +7,7 @@ import TodoCard from './TodoCard';
 import AnchoredPopover, { MenuRow } from './AnchoredPopover';
 import { animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
+import { guardInstantPress } from '../utils/swipeGuard';
 
 /**
  * Groups todos by category while preserving first-appearance order.
@@ -294,7 +295,8 @@ export default function TodoBoard({
             <View style={styles.emptyHeaderActions}>
               <Pressable
                 ref={emptyGearRef}
-                {...emptyGearPress}
+                {...guardInstantPress(emptyGearPress)}
+                delayPressIn={65}
                 onLayout={() => {
                   emptyGearRef.current?.measureInWindow?.(
                     (px, py, w, h) => {
@@ -340,7 +342,8 @@ export default function TodoBoard({
                 </Animated.View>
               </Pressable>
               <Pressable
-                {...emptyAddPress}
+                {...guardInstantPress(emptyAddPress)}
+                delayPressIn={65}
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="Add assignment"
