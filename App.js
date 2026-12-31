@@ -1408,6 +1408,11 @@ function AppShell() {
       }
       if (target !== current) {
         stopDragSmoothing();
+        // Tag BEFORE switching: the root touch-end handler runs
+        // right after this release and must stand down, or it
+        // pages a second time from the same dx (e.g. Timer ->
+        // Tasks overshooting on to Schedule).
+        dragSwitchedRef.current = true;
         switchViewRef.current(target); // swishes to the new page
       } else {
         settleDragToCenter();
