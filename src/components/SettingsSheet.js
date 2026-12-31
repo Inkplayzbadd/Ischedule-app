@@ -456,6 +456,17 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [rendered, setRendered] = useState(false);
+  // sw169: freeze the morph target size when the sheet opens.
+  // Binding it live to useWindowDimensions made the whole sheet
+  // (and the Convert button pinned at its bottom) resize/clip
+  // for a few frames every time the photo/file picker opened
+  // and dismissed (web viewport dimensions jitter meanwhile).
+  const frozenSizeRef = useRef({ width: windowWidth, height: windowHeight });
+  const prevVisibleRef = useRef(false);
+  if (visible && !prevVisibleRef.current) {
+    frozenSizeRef.current = { width: windowWidth, height: windowHeight };
+  }
+  prevVisibleRef.current = visible;
   // Images/files to PDF card (below Starting screen): picked items
   // waiting to be converted, plus convert progress/status.
   const [pdfItems, setPdfItems] = useState([]);
@@ -835,8 +846,8 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
         {
           left: morph(source.x, 0),
           top: morph(source.y, 0),
-          width: morph(source.width, windowWidth),
-          height: morph(source.height, windowHeight),
+          width: morph(source.width, frozenSizeRef.current.width),
+          height: morph(source.height, frozenSizeRef.current.height),
           borderRadius: morph(10, 0),
           backgroundColor: progress.interpolate({
             inputRange: [0, 1],
