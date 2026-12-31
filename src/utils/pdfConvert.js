@@ -71,23 +71,32 @@ export function bytesToBase64(bytes) {
 
 /* ---------------- file classification ---------------- */
 
-/** 'pdf' | 'image' | 'text' | null for a picked file/photo asset. */
+/**
+ * 'pdf' | 'image' | 'text' for a picked file/photo asset.
+ * sw162: ANY file gets a conversion attempt - unknown types
+ * route to 'image', where preparePdfPayload sniffs the bytes
+ * and tries, in order: direct embed, HEIC decode (web),
+ * ImageManipulator transcode, and finally a text render for
+ * anything that decodes as readable text. Only asset-less
+ * entries (no uri at all) return null.
+ */
 export function classifyFileAsset(asset) {
+  if (!asset?.uri) return null;
   const mime = String(asset?.mimeType || '').toLowerCase();
   const name = String(asset?.name || asset?.fileName || asset?.uri || '').toLowerCase();
-  if (mime === 'application/pdf' || name.split(/[?#]/)[0].endsWith('.pdf')) return 'pdf';
+  const cleanName = name.split(/[?#]/)[0];
+  if (mime === 'application/pdf' || cleanName.endsWith('.pdf')) return 'pdf';
   if (mime.startsWith('image/')) return 'image';
   // Files-app picks often carry an empty mimeType - fall back to
-  // the extension so JPEG/PNG photos are never skipped (sw154).
-  if (/\.(jpe?g|png|webp|gif|heic|heif|avif|bmp)$/.test(name.split(/[?#]/)[0])) return 'image';
+  // the extension so JPEG/PNG/HEIC photos are never skipped.
+  if (/\.(jpe?g|png|webp|gif|heic|heif|avif|bmp|tiff?)$/.test(cleanName)) return 'image';
   if (
     mime.startsWith('text/') ||
-    name.split(/[?#]/)[0].endsWith('.txt') ||
-    name.split(/[?#]/)[0].endsWith('.md')
+    /\.(txt|md|markdown|csv|log|json|xml|htm|html)$/.test(cleanName)
   ) {
     return 'text';
   }
-  return null;
+  return 'image';
 }
 
 const HEIF_BRANDS = new Set([

@@ -327,6 +327,25 @@ async function preparePdfPayload(item) {
   if ((sniffed === 'jpg' || sniffed === 'png') && raw.length <= 12 * 1024 * 1024 && (await canEmbedImageBytes(raw, sniffed))) {
     return { kind: 'image', bytes: raw, format: sniffed, name: item.name };
   }
+  // Web browsers cannot decode HEIC/HEIF at all (canvas
+  // included), so the transcode attempts below always fail for
+  // HEIC in preview/desktop browsers. Decode with libheif
+  // (heic2any, lazy-loaded web-only) first (sw162).
+  if (Platform.OS === 'web' && (sniffed === 'heic' || sniffed === 'other')) {
+    try {
+      const heic2any = (await import('heic2any')).default;
+      const part = await heic2any({
+        blob: new Blob([raw], { type: 'image/heic' }),
+        toType: 'image/jpeg',
+        quality: 0.92,
+      });
+      const partBlob = Array.isArray(part) ? part[0] : part;
+      const bytes = new Uint8Array(await partBlob.arrayBuffer());
+      if (bytes.length) return { kind: 'image', bytes, format: 'jpg', name: item.name };
+    } catch (e) {
+      console.warn('[pdf] heic2any decode failed, trying transcode:', item.name, e?.message || e);
+    }
+  }
   const srcW = item.width || 0;
   const srcH = item.height || 0;
   const longest = Math.max(srcW, srcH);
@@ -378,6 +397,20 @@ async function preparePdfPayload(item) {
       console.warn('[pdf] image transcode attempt failed:', item.name, e?.message || e);
     }
   }
+  // Last resort (sw162): anything that decodes as readable
+  // text still becomes PDF text pages instead of failing.
+  try {
+    const sample = raw.subarray(0, 8192);
+    let printable = 0;
+    for (let i = 0; i < sample.length; i += 1) {
+      const b = sample[i];
+      if (b === 9 || b === 10 || b === 13 || b >= 32) printable += 1;
+    }
+    if (sample.length && printable / sample.length >= 0.9) {
+      const text = new TextDecoder('utf-8').decode(raw);
+      if (text.trim()) return { kind: 'text', text, title: item.name };
+    }
+  } catch (e) {}
   throw lastErr || new Error('Could not process image');
 }
 
@@ -499,7 +532,9 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
   const handleAddPdfFiles = useCallback(async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: ['application/pdf', 'image/*', 'text/plain'],
+        // sw162: any file - conversion sniffs bytes and picks
+        // pdf/image/text handling per item (HEIC included).
+        type: ['*/*'],
         multiple: true,
         copyToCacheDirectory: true,
       });

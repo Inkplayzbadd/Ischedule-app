@@ -1,6 +1,6 @@
 {
   "name": "ischedule",
-  "version": "1.5.15",
+  "version": "1.5.16",
   "private": true,
   "main": "index.js",
   "scripts": {
@@ -34,6 +34,7 @@
     "expo-share-extension": "^5.0.6",
     "expo-sharing": "~14.0.7",
     "expo-status-bar": "~3.0.9",
+    "heic2any": "^0.0.4",
     "pdf-lib": "^1.17.1",
     "react": "19.1.0",
     "react-dom": "19.1.0",
