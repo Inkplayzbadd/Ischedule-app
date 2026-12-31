@@ -10,7 +10,6 @@ const TODO_KEY = '@ischedule/todos/v2';
 const EMPTY_CATEGORY_KEY = '@ischedule/emptyCategories/v2';
 const SETTINGS_KEY = '@ischedule/settings/v2';
 const TODO_ORDER_KEY = '@ischedule/todoOrder/v2';
-const TIME_PRESETS_KEY = '@ischedule/timePresets/v2';
 const RECENT_COLORS_KEY = '@ischedule/recentColors/v2';
 
 /**
@@ -143,56 +142,6 @@ export async function readTodoOrder() {
 export async function writeTodoOrder(order) {
   try {
     await AsyncStorage.setItem(TODO_ORDER_KEY, JSON.stringify(order || {}));
-  } catch (e) {
-    // Cache writes are best-effort; never let them break a mutation.
-  }
-}
-
-/**
- * User-customised quick-time presets for the event editor
- * ([{ label, start, end }] with start/end in minutes). Sanitised on
- * read; falls back to the caller's defaults when nothing valid is
- * stored. Stored presets that still match the previous defaults
- * exactly (never customised, just persisted by an earlier version)
- * migrate to the caller's current defaults; genuine edits stay.
- */
-const PREVIOUS_TIME_PRESET_DEFAULTS = {
-  Morning: { start: 540, end: 600 },
-  Lunch: { start: 720, end: 780 },
-  Evening: { start: 1080, end: 1140 },
-};
-export async function readTimePresets(fallback) {
-  try {
-    const raw = await AsyncStorage.getItem(TIME_PRESETS_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return fallback;
-    const clean = [];
-    for (const item of parsed) {
-      if (!item || typeof item.label !== 'string' || !item.label.trim()) continue;
-      const start = Number(item.start);
-      const end = Number(item.end);
-      if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
-      let s = Math.max(0, Math.min(1439, Math.round(start)));
-      let e = Math.max(0, Math.min(1439, Math.round(end)));
-      const label = item.label.trim();
-      const previous = PREVIOUS_TIME_PRESET_DEFAULTS[label];
-      const current = (fallback || []).find((f) => f.label === label);
-      if (previous && current && s === previous.start && e === previous.end) {
-        s = current.start;
-        e = current.end;
-      }
-      clean.push({ label, start: s, end: e > s ? e : Math.min(1439, s + 30) });
-    }
-    return clean.length > 0 ? clean : fallback;
-  } catch (e) {
-    return fallback;
-  }
-}
-
-export async function writeTimePresets(presets) {
-  try {
-    await AsyncStorage.setItem(TIME_PRESETS_KEY, JSON.stringify(presets || []));
   } catch (e) {
     // Cache writes are best-effort; never let them break a mutation.
   }

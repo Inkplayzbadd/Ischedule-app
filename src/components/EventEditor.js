@@ -29,10 +29,8 @@ import {
   timeToMinutes,
   todayISO,
 } from '../utils/date';
-import { readTimePresets, writeTimePresets } from '../data/localStore';
 import ColorPicker from './ColorPicker';
 import RingCheckmark from './RingCheckmark';
-import QuickTimeToggle from './QuickTimeToggle';
 import MonthCalendar from './MonthCalendar';
 import { TimeWheelFields } from './TimeWheel';
 import AccordionRow from './AccordionRow';
@@ -40,12 +38,6 @@ import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
 import useKeyboardHeight, { scrollToFocusedInput } from '../hooks/useKeyboardHeight';
-
-const DEFAULT_QUICK_TIMES = [
-  { label: 'Morning', start: 9 * 60, end: 10 * 60 },
-  { label: 'Lunch', start: 12 * 60, end: 13 * 60 },
-  { label: 'Evening', start: 17 * 60, end: 19 * 60 },
-];
 
 const DAY_END = 24 * 60 - 1;
 
@@ -103,10 +95,6 @@ export default function EventEditor({
   const [scheduleAlarmOn, setScheduleAlarmOn] = useState(false);
   const [scheduleAlarmMin, setScheduleAlarmMin] = useState(8 * 60 + 45);
   const scheduleAlarmTouchedRef = useRef(false);
-  const [presets, setPresets] = useState(DEFAULT_QUICK_TIMES);
-  // Preset currently being edited via the sliders (null = sliders edit
-  // the event's own times). Entered via the pencil beside the big time.
-  const [editingPresetIndex, setEditingPresetIndex] = useState(null);
   // Accordion: only one of Starts/Ends is expanded at a time, and
   // neither opens automatically — both stay closed until tapped.
   const [openTimeSection, setOpenTimeSection] = useState(null);
@@ -125,19 +113,6 @@ export default function EventEditor({
   // scroll clear of the keyboard, esp. on web where
   // KeyboardAvoidingView does not lift (behavior is iOS-only).
   const keyboardHeight = useKeyboardHeight();
-
-  // Load the user's customised preset times once.
-  useEffect(() => {
-    let cancelled = false;
-    readTimePresets(DEFAULT_QUICK_TIMES).then((loaded) => {
-      if (!cancelled && Array.isArray(loaded) && loaded.length > 0) {
-        setPresets(loaded);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Re-seed the form every time the sheet opens — synchronously
   // during render (React's adjust-state-during-render pattern), NOT
@@ -160,7 +135,6 @@ export default function EventEditor({
         ),
       ),
     );
-    setEditingPresetIndex(null);
     setOpenTimeSection(null);
     setColor(initial?.color || '');
     setNotes(initial?.notes || '');
@@ -177,59 +151,6 @@ export default function EventEditor({
   const changeEnd = (value) => {
     setEndMin(value);
     if (value <= startMin) setStartMin(Math.max(0, value - 30));
-  };
-
-  // Slider values: while a preset is being edited they show that
-  // preset's times, otherwise the event's own times.
-  const editingPreset =
-    editingPresetIndex !== null ? presets[editingPresetIndex] : null;
-  const sliderStart = editingPreset ? editingPreset.start : startMin;
-  const sliderEnd = editingPreset ? editingPreset.end : endMin;
-
-  // The quick-time pill always parks somewhere: on the preset that
-  // matches the current times, or (after the wheels are moved to
-  // custom times) on the nearest preset — it never disappears.
-  const matchedPresetIndex = presets.findIndex(
-    (preset) => sliderStart === preset.start && sliderEnd === preset.end,
-  );
-  const nearestPresetIndex =
-    matchedPresetIndex >= 0
-      ? matchedPresetIndex
-      : presets.reduce((best, preset, index) => {
-          const dist = (preset) =>
-            Math.abs(preset.start - sliderStart) +
-            Math.abs(preset.end - sliderEnd);
-          return index === 0 || dist(preset) < dist(presets[best]) ? index : best;
-        }, 0);
-  const quickActiveIndex =
-    editingPresetIndex !== null ? editingPresetIndex : nearestPresetIndex;
-
-  const applyPresetTimes = (index, nextStart, nextEnd) => {
-    let s = nextStart;
-    let e = nextEnd;
-    if (e <= s) e = Math.min(s + 30, DAY_END);
-    if (e <= s) s = Math.max(0, e - 30);
-    const next = presets.map((preset, i) =>
-      i === index ? { ...preset, start: s, end: e } : preset,
-    );
-    setPresets(next);
-    writeTimePresets(next);
-  };
-
-  const handleSliderStart = (value) => {
-    if (editingPresetIndex !== null && presets[editingPresetIndex]) {
-      applyPresetTimes(editingPresetIndex, value, presets[editingPresetIndex].end);
-    } else {
-      changeStart(value);
-    }
-  };
-
-  const handleSliderEnd = (value) => {
-    if (editingPresetIndex !== null && presets[editingPresetIndex]) {
-      applyPresetTimes(editingPresetIndex, presets[editingPresetIndex].start, value);
-    } else {
-      changeEnd(value);
-    }
   };
 
   // Close icon button fires on press-in (no release delay).
@@ -257,22 +178,11 @@ export default function EventEditor({
     }
     if (!scheduleAlarmTouchedRef.current) {
       setScheduleAlarmMin(
-        snapToFiveMinutes(Math.max(0, sliderStart - 15)),
+        snapToFiveMinutes(Math.max(0, startMin - 15)),
       );
     }
     setScheduleAlarmOn(true);
     setOpenTimeSection('alarm');
-  };
-
-  const handleSelectPreset = (preset) => {
-    const index = presets.findIndex((p) => p.label === preset.label);
-    if (editingPresetIndex !== null) {
-      // In edit mode the chips choose which preset the sliders edit.
-      if (index >= 0) setEditingPresetIndex(index);
-      return;
-    }
-    setStartMin(preset.start);
-    setEndMin(preset.end);
   };
 
 
@@ -284,9 +194,7 @@ export default function EventEditor({
       scrollRef.current?.scrollToEnd({ animated: true });
       return;
     }
-    const effectiveStart = editingPreset ? editingPreset.start : startMin;
-    const effectiveEnd = editingPreset ? editingPreset.end : endMin;
-    if (effectiveEnd <= effectiveStart) {
+    if (endMin <= startMin) {
       setError('The end time needs to be after the start time.');
       return;
     }
@@ -308,8 +216,8 @@ export default function EventEditor({
         id: isEditing && initial && d === initial.date ? initial.id : undefined,
         title: title.trim(),
         date: d,
-        startMin: effectiveStart,
-        endMin: effectiveEnd,
+        startMin,
+        endMin,
         color,
         notes: notes.trim(),
         groupId,
@@ -458,13 +366,13 @@ export default function EventEditor({
                 <AccordionRow
                   flat
                   title="Starts"
-                  valueLabel={formatMinutes(sliderStart)}
+                  valueLabel={formatMinutes(startMin)}
                   open={openTimeSection === 'start'}
                   onToggle={() => toggleTimeSection('start')}
                 >
                   <TimeWheelFields
-                    value={sliderStart}
-                    onChange={handleSliderStart}
+                    value={startMin}
+                    onChange={changeStart}
                     onInteractionChange={setWheelActive}
                     surfaceColor={palette === paletteLight ? palette.bgElevated : '#141518'}
                   />
@@ -473,13 +381,13 @@ export default function EventEditor({
                 <AccordionRow
                   flat
                   title="Ends"
-                  valueLabel={formatMinutes(sliderEnd)}
+                  valueLabel={formatMinutes(endMin)}
                   open={openTimeSection === 'end'}
                   onToggle={() => toggleTimeSection('end')}
                 >
                   <TimeWheelFields
-                    value={sliderEnd}
-                    onChange={handleSliderEnd}
+                    value={endMin}
+                    onChange={changeEnd}
                     onInteractionChange={setWheelActive}
                     surfaceColor={palette === paletteLight ? palette.bgElevated : '#141518'}
                   />
@@ -503,23 +411,17 @@ export default function EventEditor({
                 </AccordionRow>
               </View>
 
-              <QuickTimeToggle
-                options={presets}
-                activeIndex={quickActiveIndex}
-                onSelect={handleSelectPreset}
-              />
-
-              {/* sw197: redundant summary time + preset-edit pencil
-                  row removed - the Starts/Ends rows above carry the
-                  times (that header lives on the quick-edit sheet). */}
+              {/* sw197/sw199: no summary/preset controls - the
+                  Starts/Ends rows above carry the times directly. */}
               <Text style={styles.label}>Color</Text>
               <View style={styles.colorCard}>
                 <ColorPicker key={`${visible ? 'open' : 'closed'}-${initial?.id || 'new'}`} value={color} onChange={setColor} showRecents={false} />
               </View>
 
               <View style={[styles.fieldContainer, styles.fieldContainerSpaced]}>
-                <Text style={styles.fieldLabel}>Description (optional)</Text>
                 <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                  placeholder="Description (optional)"
+                  placeholderTextColor={palette.textFaint}
                   value={notes}
                   onChangeText={(text) => {
                     setNotes(text);
@@ -721,8 +623,8 @@ function createStyles(palette) {
     marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
-  // Title/Description: the label lives inside the field container,
-  // above the input text (not floating outside it).
+  // Title/Description are clean boxes with placeholder text inside
+  // the field itself (no separate field labels).
   fieldContainer: {
     borderRadius: radius.md,
     backgroundColor: palette.surface2,
@@ -748,13 +650,6 @@ function createStyles(palette) {
   fieldContainerError: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.danger,
-  },
-  fieldLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    color: palette.textFaint,
   },
   fieldInput: {
     paddingVertical: 4,
