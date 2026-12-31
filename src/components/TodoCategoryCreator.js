@@ -6,7 +6,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -26,8 +25,7 @@ import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import HsvColorPicker from './HsvColorPicker';
 import SheetHeader from './SheetHeader';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BlurView } from 'expo-blur';
-import { DEFAULT_TODO_COLOR, EVENT_COLORS, colorFor, isHexColor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
+import { DEFAULT_TODO_COLOR, EVENT_COLORS, isHexColor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import useRecentColors from '../hooks/useRecentColors';
 
 // sw192: spectrum trigger gradient (mirrors ColorPicker).
@@ -36,7 +34,8 @@ const SPECTRUM = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#007AFF', '#AF52D
 /**
  * Bottom panel for creating a new category box, styled like the assignment
  * quick-add: a unified SheetHeader (Cancel / New Category / Create),
- * a row of colour dots, then a name input. Creating adds an empty
+ * the name input first (typing opens cleanly, no overlap), then a
+ * clean 7-dot colour row. Creating adds an empty
  * square box beside the existing
  * ones; its first assignment can be added from the box's own + or the
  * quick-add chips. Stays open (cleared) after each create.
@@ -54,7 +53,7 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   const [customOpen, setCustomOpen] = useState(false);
   const [error, setError] = useState('');
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
-  const { recents, record } = useRecentColors();
+  const { record } = useRecentColors();
   // sw153: animated keyboard-height spacer (same kbAnim pattern
   // as TodoQuickAdd) instead of KeyboardAvoidingView, so the
   // sheet rises above the keyboard without shoving the outer
@@ -135,9 +134,9 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
   }, [visible]);
 
   const canCreate = Boolean(name.trim());
-  // sw192: spectrum ring shows for a custom hex that is not one
-  // of the recent swatches.
-  const spectrumSelected = isHexColor(color) && !recents.includes(color);
+  // sw205: no recents in this row any more — the spectrum ring
+  // shows whenever the picked colour is a custom hex.
+  const spectrumSelected = isHexColor(color);
 
   const handleCreate = () => {
     const trimmed = name.trim();
@@ -160,8 +159,13 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
       onRequestClose={onClose}
     >
       <View style={styles.backdropWrap}>
+        {/* sw205: backdrop FIRST as the bottom layer (zIndex 1,
+            0.72 black wash over the page/FABs); the sheetWrap and
+            sheet below sit at zIndex 2 on a solid opaque fill, so
+            the dim never covers the sheet's own text, colours or
+            buttons and the + FABs never bleed through it. */}
         <Pressable
-          style={[StyleSheet.absoluteFillObject, styles.backdrop]}
+          style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0, 0, 0, 0.72)', zIndex: 1 }]}
           onPress={() => {
             if (!dismissKeyboardIfOpen()) onClose();
           }}
@@ -206,7 +210,6 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
           <View
             style={[styles.sheet, { paddingBottom: spacing.lg }]}
           >
-            <BlurView intensity={55} tint="dark" style={styles.sheetBlur} pointerEvents="none" />
             <View {...panHandlers} style={styles.handleWrap}>
               <View style={styles.handle} />
             </View>
@@ -220,87 +223,6 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
               onPrimary={handleCreate}
               style={styles.sheetHeader}
             />
-
-            <ScrollView
-              horizontal
-              bounces={false}
-              alwaysBounceHorizontal={false}
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.dotsRow}
-              style={styles.dotsScroller}
-            >
-              {EVENT_COLORS.map((item) => {
-                const isSelected = color === item.key;
-                return (
-                  <Pressable
-                    key={item.key}
-                    onPress={() => handleDotPress(item.key)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.label} colour`}
-                    accessibilityState={{ selected: isSelected }}
-                    style={({ pressed }) => [
-                      styles.dot,
-                      isSelected && styles.dotSelected,
-                      pressed && styles.dotPressed,
-                    ]}
-                  >
-                    <View style={[styles.dotInner, { backgroundColor: item.hex }]} />
-                  </Pressable>
-                );
-              })}
-
-              {recents.length > 0 ? (
-                <>
-                  <View style={styles.recentDivider} />
-                  {recents.map((recent) => {
-                    const recentColor = colorFor(recent);
-                    const isSelected = color === recent;
-                    return (
-                      <Pressable
-                        key={`recent-${recent}`}
-                        onPress={() => handleDotPress(recent)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Recent colour ${recentColor.label}`}
-                        accessibilityState={{ selected: isSelected }}
-                        style={({ pressed }) => [
-                          styles.dot,
-                          isSelected && styles.dotSelected,
-                          pressed && styles.dotPressed,
-                        ]}
-                      >
-                        <View style={[styles.dotInner, { backgroundColor: recentColor.hex }]} />
-                      </Pressable>
-                    );
-                  })}
-                </>
-              ) : null}
-
-              {/* sw192: spectrum trigger toggles the custom picker */}
-              <Pressable
-                onPress={() => setCustomOpen((prev) => !prev)}
-                accessibilityRole="button"
-                accessibilityLabel="Custom colour"
-                accessibilityState={{ selected: spectrumSelected, expanded: customOpen }}
-                style={({ pressed }) => [
-                  styles.dot,
-                  spectrumSelected && styles.dotSelected,
-                  pressed && styles.dotPressed,
-                ]}
-              >
-                <LinearGradient
-                  colors={SPECTRUM}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.dotInner}
-                />
-              </Pressable>
-            </ScrollView>
-
-            {customOpen ? (
-              <View style={styles.hsvWrap}>
-                <HsvColorPicker value={color} onChange={handleHsvChange} squareHeight={120} />
-              </View>
-            ) : null}
 
             <View style={styles.inputRow}>
               <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
@@ -333,6 +255,55 @@ export default function TodoCategoryCreator({ visible, onClose, onCreate }) {
               />
             </View>
 
+            <View style={styles.dotsRow}>
+              {EVENT_COLORS.map((item) => {
+                const isSelected = color === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => handleDotPress(item.key)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.label} colour`}
+                    accessibilityState={{ selected: isSelected }}
+                    style={({ pressed }) => [
+                      styles.dot,
+                      isSelected && styles.dotSelected,
+                      pressed && styles.dotPressed,
+                    ]}
+                  >
+                    <View style={[styles.dotInner, { backgroundColor: item.hex }]} />
+                  </Pressable>
+                );
+              })}
+
+              {/* sw205: rainbow spectrum circle - the 7th dot of the
+                  clean row; toggles the custom HSV picker */}
+              <Pressable
+                onPress={() => setCustomOpen((prev) => !prev)}
+                accessibilityRole="button"
+                accessibilityLabel="Custom colour"
+                accessibilityState={{ selected: spectrumSelected, expanded: customOpen }}
+                style={({ pressed }) => [
+                  styles.dot,
+                  spectrumSelected && styles.dotSelected,
+                  pressed && styles.dotPressed,
+                ]}
+              >
+                <LinearGradient
+                  colors={SPECTRUM}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.dotInner}
+                />
+              </Pressable>
+            </View>
+
+            {customOpen ? (
+              <View style={styles.hsvWrap}>
+                <HsvColorPicker value={color} onChange={handleHsvChange} squareHeight={120} />
+              </View>
+            ) : null}
+
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
           </View>
           </Animated.View>
@@ -347,37 +318,30 @@ function createStyles(palette) {
   backdropWrap: {
     flex: 1,
   },
-  // sw179: backdrop is a sibling fill layer BEHIND the sheet
-  // (not an ancestor Pressable wrapping it — ancestor presses
-  // could fire when a tap landed in the TextInput and blur the
-  // keyboard immediately). Fill placement comes from
-  // StyleSheet.absoluteFillObject in the JSX.
-  backdrop: {
-    // sw157: near-opaque + top zIndex so the + FABs behind the
-    // sheet never bleed through the Create button area.
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-    zIndex: 999,
-  },
   sheetWrap: {
     flex: 1,
     width: '100%',
     alignItems: 'center',
     justifyContent: 'flex-end',
-  },
-  sheetBlur: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    overflow: 'hidden',
-    backgroundColor: palette.material,
+    // sw205: direct sibling of the backdrop — zIndex 2 here (not
+    // just on the inner sheet) is what actually stacks the sheet
+    // subtree above the zIndex-1 backdrop on web, where the
+    // animated wrappers' transforms trap inner z-indexes.
+    position: 'relative',
+    zIndex: 2,
   },
   sheet: {
     width: '100%',
     maxWidth: 640,
+    // sw205: 100% solid opaque fill (no translucent blur any
+    // more) so what's behind the modal — backdrop wash, page,
+    // + FABs — never bleeds through or dims this sheet's own
+    // text, colours and buttons. Light mode gets the equally
+    // solid light sheet fill instead of unreadable dark-on-dark.
+    backgroundColor: palette === paletteLight ? '#F2F2F7' : '#141518',
+    position: 'relative',
+    zIndex: 2,
+    overflow: 'hidden',
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -388,6 +352,8 @@ function createStyles(palette) {
   sheetAnimated: {
     width: '100%',
     maxWidth: 640,
+    position: 'relative',
+    zIndex: 2,
   },
   handleWrap: {
     alignItems: 'center',
@@ -404,15 +370,17 @@ function createStyles(palette) {
   sheetHeader: {
     marginHorizontal: -spacing.lg,
   },
-  dotsScroller: {
-    flexGrow: 0,
-    marginTop: 12,
-    marginBottom: spacing.md,
-  },
+  // sw205: clean 7-dot row (6 solid flat presets + 1 rainbow
+  // spectrum circle) spread edge-to-edge — replaces the
+  // horizontal scroller that squeezed 10 swatches (6 presets +
+  // recents + spectrum) onto one line.
   dotsRow: {
-    gap: spacing.sm,
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingRight: spacing.lg,
+    justifyContent: 'space-between',
+    flexWrap: 'nowrap',
+    marginTop: spacing.md,
+    marginBottom: spacing.md,
   },
   // sw192: flat 30pt swatch inside a padded wrapper; selection is
   // the crisp 2px white outer ring (padding 3 + border 2).
@@ -437,14 +405,6 @@ function createStyles(palette) {
     opacity: 0.8,
     transform: [{ scale: 0.92 }],
   },
-  // Last-3-used colours sit at the right of the preset dots, set off
-  // by this thin line.
-  recentDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 40,
-    backgroundColor: palette.separator,
-    marginHorizontal: spacing.xs,
-  },
   hsvWrap: {
     marginBottom: spacing.md,
   },
@@ -452,6 +412,9 @@ function createStyles(palette) {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    // sw205: the input now sits directly under the header (the
+    // colour row moved below it), 12px under the header row.
+    marginTop: spacing.md,
   },
   input: {
     flex: 1,
