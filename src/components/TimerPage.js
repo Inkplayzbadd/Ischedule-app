@@ -1214,8 +1214,13 @@ export default function TimerPage() {
           // Window-relative pageX minus the bar's window-left is
           // bar-relative; locationX is relative to the tapped
           // child segment and must not be used here.
-          tapStartXRef.current =
-            ne && ne.pageX != null ? ne.pageX - barLeftRef.current : ne?.locationX ?? null;
+          // Only overwrite with a window-relative pageX: the
+          // touch-start capture already recorded the start X,
+          // and the grant event's locationX is child-relative
+          // (would make every tap select segment 0).
+          if (ne && ne.pageX != null) {
+            tapStartXRef.current = ne.pageX - barLeftRef.current;
+          }
           tapMaxDxRef.current = 0;
           setPageDragLocked(true);
           progress.stopAnimation();
@@ -2148,9 +2153,12 @@ export default function TimerPage() {
         style={[styles.tabBar, { bottom: insets.bottom + 10 }]}
         onLayout={(event) => {
           setBarWidth(event.nativeEvent.layout.width);
-          tabBarRef.current?.measureInWindow((x) => {
-            barLeftRef.current = x;
-          });
+          // Bar's left edge WITHIN the Timer page (constant):
+          // when the pill is touchable the page sits at the
+          // window's left, so pageX - layout.x is bar-relative.
+          // (measureInWindow at mount measured the off-screen
+          // slot position ~2 pages right - wrong by a mile.)
+          barLeftRef.current = event.nativeEvent.layout.x;
         }}
         onTouchStartCapture={(event) => {
           // Contain the gesture to the pill bar from the first
