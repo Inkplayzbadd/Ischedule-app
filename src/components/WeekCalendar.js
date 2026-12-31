@@ -229,7 +229,11 @@ export default function WeekCalendar({
           <Text
             style={[
               styles.number,
-              outside && styles.numberOutside,
+              // Dim neighbouring-month days only in the expanded
+              // month grid; in the collapsed 7-day strip they are
+              // full-strength so spanning weeks (e.g. Dec 28 -
+              // Jan 3, "28-3") always read as a complete week.
+              outside && expanded && styles.numberOutside,
               isToday && !isSelected && styles.numberToday,
               isSelected && styles.numberSelected,
             ]}
