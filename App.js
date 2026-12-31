@@ -332,6 +332,10 @@ function AppShell() {
   const [activeView, setActiveView] = useState('schedule');
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
   const [selectedISO, setSelectedISO] = useState(() => todayISO());
+  // sw168: the calendar's blue selection bubble appears ONLY
+  // after the user taps a date. Default load and any month/week
+  // scrolling leave nothing selected.
+  const [selectionBubbleOn, setSelectionBubbleOn] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [eventEditorOpen, setEventEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
@@ -1851,6 +1855,7 @@ function AppShell() {
   /* ---------------- week navigation ---------------- */
 
   const goWeek = useCallback((delta) => {
+    setSelectionBubbleOn(false);
     setWeekStart((prev) => addDays(prev, delta * 7));
     setSelectedISO((prev) => toISODate(addDays(fromISODate(prev), delta * 7)));
   }, []);
@@ -1871,6 +1876,7 @@ function AppShell() {
   }, [weekStart, weekSlide]);
 
   const selectDay = useCallback((iso) => {
+    setSelectionBubbleOn(true);
     setSelectedISO(iso);
     setWeekStart(startOfWeek(fromISODate(iso)));
   }, []);
@@ -1897,6 +1903,7 @@ function AppShell() {
   const monthPagingRef = useRef([]);
   const goCalendarMonth = useCallback(
     (delta) => {
+      setSelectionBubbleOn(false);
       const curISO = selectedISO;
       const cur = fromISODate(curISO);
       const stack = monthPagingRef.current;
@@ -1938,6 +1945,7 @@ function AppShell() {
   // month label follow; crossing a month boundary rolls over).
   const stepSelectedDay = useCallback(
     (delta) => {
+      setSelectionBubbleOn(false);
       const next = addDays(fromISODate(selectedISO), delta);
       setSelectedISO(toISODate(next));
       setWeekStart(startOfWeek(next));
@@ -3303,6 +3311,7 @@ function AppShell() {
                 events={events}
                 selectedISO={selectedISO}
                 todayISO={today}
+                showSelection={selectionBubbleOn}
                 onSelect={selectDay}
                 expanded={calendarOpen}
                 onToggleExpanded={() => setCalendarOpen((v) => !v)}

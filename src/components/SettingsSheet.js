@@ -998,10 +998,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
             </Pressable>
           </View>
           <View style={styles.pdfUploadBox}>
-            <Ionicons name="cloud-upload-outline" size={26} color={palette.textFaint} />
-            <Text style={styles.pdfUploadText}>
-              File → PDF
-            </Text>
             <View style={styles.pdfActionsRow}>
               <Pressable
                 accessibilityRole="button"
@@ -1009,7 +1005,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
                 onPress={handleAddPdfPhotos}
                 style={({ pressed }) => [styles.pdfActionBtn, pressed && styles.settingRowPressed]}
               >
-                <Ionicons name="images-outline" size={17} color={palette.text} />
+                <Ionicons name="images-outline" size={21} color={palette.text} />
                 <Text style={styles.pdfActionText}>Photos</Text>
               </Pressable>
               <Pressable
@@ -1018,7 +1014,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
                 onPress={handleAddPdfFiles}
                 style={({ pressed }) => [styles.pdfActionBtn, pressed && styles.settingRowPressed]}
               >
-                <Ionicons name="folder-open-outline" size={17} color={palette.text} />
+                <Ionicons name="folder-open-outline" size={21} color={palette.text} />
                 <Text style={styles.pdfActionText}>Files</Text>
               </Pressable>
               <Pressable
@@ -1027,7 +1023,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
                 onPress={handleAddPdfCamera}
                 style={({ pressed }) => [styles.pdfActionBtn, pressed && styles.settingRowPressed]}
               >
-                <Ionicons name="camera-outline" size={17} color={palette.text} />
+                <Ionicons name="camera-outline" size={21} color={palette.text} />
                 <Text style={styles.pdfActionText}>Camera</Text>
               </Pressable>
             </View>
@@ -1241,11 +1237,6 @@ function createStyles(palette) {
     alignItems: 'center',
     gap: 8,
   },
-  pdfUploadText: {
-    fontSize: 14,
-    color: palette.textFaint,
-    textAlign: 'center',
-  },
   pdfActionsRow: {
     flexDirection: 'row',
     gap: 8,
@@ -1254,14 +1245,14 @@ function createStyles(palette) {
   pdfActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     backgroundColor: palette.surface3,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderRadius: radius.lg,
+    paddingHorizontal: 18,
+    paddingVertical: 13,
   },
   pdfActionText: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '500',
     color: palette.text,
   },

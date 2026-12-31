@@ -42,6 +42,7 @@ export default function WeekCalendar({
   events,
   selectedISO,
   todayISO,
+  showSelection = false,
   onSelect,
   expanded,
   onToggleExpanded,
@@ -214,7 +215,7 @@ export default function WeekCalendar({
   const renderCell = (day, outside = false) => {
     const iso = toISODate(day);
     const isToday = iso === todayISO;
-    const isSelected = iso === selectedISO;
+    const isSelected = showSelection && iso === selectedISO;
     const isDragHover = getTodoDragSession().hoverDateISO === iso;
     const eventCount = eventCountByDate.get(iso) || 0;
 
