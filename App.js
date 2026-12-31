@@ -4009,6 +4009,14 @@ function createStyles(palette) {
   headerWrap: {
     alignSelf: 'center',
     paddingHorizontal: spacing.lg,
+    // sw174: the stacking lift must live HERE, on the root-level
+    // sibling that competes with the search backdrop (80) and the
+    // page carousel. The inner headerRow's zIndex 90 cannot lift
+    // across this wrapper on iOS, so the search results dropdown
+    // (which overflows the header into the carousel area) was
+    // painted over by the later carousel sibling again.
+    position: 'relative',
+    zIndex: 90,
   },
   // Schedule day section + its events scroll region, and the Tasks
   // board scroll region: bounded flex heights so ONLY these inner
