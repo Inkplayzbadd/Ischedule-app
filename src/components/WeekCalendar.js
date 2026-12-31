@@ -55,15 +55,17 @@ export default function WeekCalendar({
   // starting here pages the month / scrolls instead).
   const arrowTouchRef = useRef(null);
 
-  // Week shown in the collapsed strip before expanding
-  // (sw129): snapshotted on expand and restored on collapse,
-  // so Show less returns to those exact 7 days even if the
-  // selection moved while expanded.
-  const anchorISORef = useRef(selectedISO);
+  // Week shown in the collapsed strip (sw130): the anchor
+  // FOLLOWS the selection whenever collapsed (month scrolls,
+  // chevrons, day-steps all move it), freezes while expanded,
+  // and Show less returns to those exact 7 days even if the
+  // selection moved in between. (sw129 froze it permanently
+  // after the first expand - the strip stopped following.)
+  const [anchorISO, setAnchorISO] = useState(selectedISO);
   const wasExpandedRef = useRef(expanded);
   useEffect(() => {
-    if (expanded && !wasExpandedRef.current) {
-      anchorISORef.current = selectedISO;
+    if (!expanded && !wasExpandedRef.current) {
+      setAnchorISO(selectedISO);
     }
     wasExpandedRef.current = expanded;
   }, [expanded, selectedISO]);
@@ -74,7 +76,7 @@ export default function WeekCalendar({
     }).start();
   }, [expanded, progress]);
 
-  const displayISO = expanded ? selectedISO : anchorISORef.current || selectedISO;
+  const displayISO = expanded ? selectedISO : anchorISO || selectedISO;
   const displayDate = fromISODate(displayISO);
   const cells = useMemo(
     () =>
