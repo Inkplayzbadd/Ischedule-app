@@ -1496,6 +1496,16 @@ function AppShell() {
         },
         onPanResponderMove: (_event, gestureState) => {
           if (isPageDragLocked()) return;
+          // Scrolling TO Tasks: the category container stays
+          // exactly where it is - no finger-follow at all, the
+          // release snaps straight onto it (sw113).
+          const towardView =
+            gestureState.dx < 0
+              ? pageOnRight(activeViewRef.current)
+              : gestureState.dx > 0
+                ? pageOnLeft(activeViewRef.current)
+                : null;
+          if (towardView === 'todos') return;
           // Seamless live follow: the page row tracks the finger
           // 1:1, clamped to the first/last resting offsets, and
           // the release handler settles it to the neighbouring
