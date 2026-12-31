@@ -885,6 +885,7 @@ function AppShell() {
     return onLocalNotificationReceived((evt) => {
       const n = evt?.notification || evt || {};
       const extra = n.extra || {};
+      if (extra.kind === 'test') return;
       cancelRemainingBurst(extra).catch(() => {});
       startAlarmChime(extra.label || n.title || 'Alarm');
     });

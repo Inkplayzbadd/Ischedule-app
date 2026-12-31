@@ -20,7 +20,7 @@ import AnchoredPopover from './AnchoredPopover';
 import AccentGlossFill from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
-import { getLocalNotificationStatus } from '../utils/alarmKit';
+import { getLocalNotificationStatus, scheduleLocalNotification } from '../utils/alarmKit';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -445,6 +445,30 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     if (visible) refreshNotificationStatus(false);
   }, [visible, refreshNotificationStatus]);
 
+  // One-shot 5-second test notification (sw137): lock the phone
+  // after tapping - it should pop up with sound. Schedule
+  // failures surface via the bridge's "Notif Error" alert; no
+  // plugin / denied permission gets its own message here.
+  const sendTestNotification = async () => {
+    const res = await scheduleLocalNotification({
+      key: `test-${Math.floor(Math.random() * 1000000000)}`,
+      title: 'Test notification',
+      body: 'It works — this popped up 5 seconds after you tapped the button.',
+      seconds: 5,
+      burst: false,
+      extra: { kind: 'test' },
+    });
+    if (!res) {
+      try {
+        alert('Local Notifications plugin not found in this build. Rebuild the Capacitor shell (npm install + cap sync) and try again.');
+      } catch (e) {}
+    } else if (res === 'capacitor-failed') {
+      try {
+        alert('Could not schedule the test notification. Check the Local notifications status above, or iPhone Settings > Ischedule > Notifications.');
+      } catch (e) {}
+    }
+  };
+
   const appendPdfItems = useCallback((next) => {
     if (!next.length) return;
     setPdfItems((prev) => {
@@ -831,6 +855,31 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
               </Text>
               <Text style={styles.alarmKitStatus} numberOfLines={2}>
                 {notifStatusText}
+              </Text>
+            </View>
+          </Pressable>
+          <View style={styles.rowSeparator} />
+          <Pressable
+            onPress={sendTestNotification}
+            accessibilityRole="button"
+            accessibilityLabel="Send 5s Test Notification"
+            style={({ pressed }) => [
+              styles.settingRow,
+              pressed && styles.settingRowPressed,
+            ]}
+          >
+            <Ionicons
+              name="paper-plane-outline"
+              size={23}
+              color={palette.text}
+              style={styles.settingRowIcon}
+            />
+            <View style={styles.alarmKitTextWrap}>
+              <Text style={styles.settingRowLabel} numberOfLines={1}>
+                Send 5s Test Notification
+              </Text>
+              <Text style={styles.alarmKitStatus} numberOfLines={2}>
+                Lock your phone — it should pop up in 5 seconds
               </Text>
             </View>
           </Pressable>
