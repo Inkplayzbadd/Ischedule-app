@@ -42,7 +42,6 @@ export default function TodoCard({
   onToggle,
   onRenameTodo,
   onEnterEditMode,
-  onEnterDeleteMode,
   onDelete,
   onDeleteCategory,
   onRenameCategory,
@@ -69,7 +68,8 @@ export default function TodoCard({
   const [expanded, setExpanded] = useState(false);
 
   // Header settings (gear beside the +): anchored popover with Edit
-  // (pencil) and Delete (red trash) scoped to this category.
+  // (pencil, scoped edit mode) and Delete (red trash, removes the
+  // whole category after confirmation).
   const [actionsOpen, setActionsOpen] = useState(false);
   const [gearAnchor, setGearAnchor] = useState(null);
   const gearRef = useRef(null);
@@ -666,9 +666,11 @@ export default function TodoCard({
     if (onEnterEditMode) onEnterEditMode(group.key);
   };
 
+  // Delete in the category settings removes the whole category
+  // (App confirms first) instead of entering delete mode.
   const handleEnterDelete = () => {
     setActionsOpen(false);
-    if (onEnterDeleteMode) onEnterDeleteMode(group.key);
+    if (onDeleteCategory) onDeleteCategory(group);
   };
 
   // Icon buttons fire on press-in (no release delay).
@@ -932,7 +934,7 @@ export default function TodoCard({
         <Pressable
           {...popDeletePress}
           accessibilityRole="button"
-          accessibilityLabel={`Delete ${group.category} assignments`}
+          accessibilityLabel={`Delete ${group.category} category`}
           style={({ pressed }) => [
             styles.popRow,
             pressed && styles.popRowPressed,

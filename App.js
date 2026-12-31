@@ -968,18 +968,13 @@ function AppShell() {
     setScopedDeleteKey(null);
   }, []);
 
-  // Per-category settings (gear beside a box's +): edit/delete modes
-  // scoped to just that category's rows.
+  // Per-category settings (gear beside a box's +): edit mode scoped
+  // to just that category's rows. Delete there removes the whole
+  // category (see handleDeleteCategory) instead of entering
+  // delete mode.
   const enterScopedEdit = useCallback((categoryKeyValue) => {
     setScopedEditKey(categoryKeyValue);
     setScopedDeleteKey(null);
-    setEditMode(false);
-    setDeleteMode(false);
-  }, []);
-
-  const enterScopedDelete = useCallback((categoryKeyValue) => {
-    setScopedDeleteKey(categoryKeyValue);
-    setScopedEditKey(null);
     setEditMode(false);
     setDeleteMode(false);
   }, []);
@@ -2077,20 +2072,35 @@ function AppShell() {
     [todoCategories],
   );
 
-  const handleDeleteEmptyCategory = useCallback(
+  const handleDeleteCategory = useCallback(
     async (group) => {
+      const items = todos.filter(
+        (t) => categoryKey(t.category) === group.key,
+      );
       const confirmed = await confirmDelete({
         title: 'Delete category?',
-        message: `"${group.category}" will be removed from Tasks.`,
+        message:
+          items.length > 0
+            ? `"${group.category}" and its ${items.length} assignment${items.length === 1 ? '' : 's'} will be removed from Tasks.`
+            : `"${group.category}" will be removed from Tasks.`,
         confirmLabel: 'Delete',
       });
       if (!confirmed) return;
+      for (const item of items) {
+        try {
+          await removeTodo(item.id);
+        } catch (error) {
+          // Keep going: one failed delete must not block the rest.
+        }
+      }
       setSavedCategories((prev) => prev.filter((item) => item.key !== group.key));
       setScopedDeleteKey(null);
+      setScopedEditKey(null);
       setDeleteMode(false);
+      setEditMode(false);
       showToast('Category deleted');
     },
-    [confirmDelete, showToast],
+    [confirmDelete, showToast, todos, removeTodo],
   );
 
   // Rename a category from edit mode (pencil beside its name): every
@@ -3227,9 +3237,11 @@ function AppShell() {
             >
             {/* ---------- to-do board ---------- */}
             {editMode || scopedEditKey ? (
-              <View style={[styles.deleteModeBar, styles.editModeBar]}>
-                  <BlurView intensity={50} tint="dark" style={[styles.modeBlur, styles.modeBlurEdit]} pointerEvents="none" />
-                <Text style={styles.deleteModeText}>Edit mode enabled</Text>
+              <View style={styles.editModeRow}>
+                <View style={styles.editModeLabel}>
+                  <Text style={styles.editModeText}>Edit Mode</Text>
+                  <Ionicons name="checkmark" size={16} color={palette.accent} />
+                </View>
                 <Pressable
                   onPress={() => {
                     setEditMode(false);
@@ -3296,7 +3308,6 @@ function AppShell() {
                 onToggle={handleToggleTodo}
                 onRenameTodo={handleRenameTodo}
                 onEnterEditMode={enterScopedEdit}
-                onEnterDeleteMode={enterScopedDelete}
                 onGlobalEditMode={enableEditMode}
                 onGlobalDeleteMode={enableDeleteMode}
                 editCategoryKey={scopedEditKey}
@@ -3306,7 +3317,7 @@ function AppShell() {
                 onReorderTodos={handleReorderTodos}
                 onMoveTodoToCategory={handleMoveTodoToCategory}
                 onDelete={handleDeleteTodo}
-                onDeleteCategory={handleDeleteEmptyCategory}
+                onDeleteCategory={handleDeleteCategory}
                 onRenameCategory={handleRenameCategory}
                 onDropTodoOnDate={handleDropTodoOnDate}
                 onAdd={openCreateTodo}
@@ -4024,6 +4035,28 @@ function createStyles(palette) {
     fontWeight: '600',
     color: palette.text,
   },
+  /* Plain edit-mode label row: no rectangle container. The
+     "Edit Mode" word + tick sit immediately left of Done, on the
+     same line, vertically centred with it. */
+  editModeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 12,
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+  },
+  editModeLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  editModeText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.text,
+  },
   doneButton: {
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -4128,7 +4161,6 @@ function createStyles(palette) {
     borderRadius: 3,
     backgroundColor: palette.textFaint,
   },
-  editModeBar: {},
   modeBlur: {
     position: 'absolute',
     top: 0,
@@ -4140,9 +4172,6 @@ function createStyles(palette) {
     borderColor: palette.separator,
     overflow: 'hidden',
     backgroundColor: palette.material,
-  },
-  modeBlurEdit: {
-    backgroundColor: 'rgba(37, 99, 235, 0.20)',
   },
   modeBlurDelete: {
     backgroundColor: palette.dangerSoft,
