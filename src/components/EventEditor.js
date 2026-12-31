@@ -91,9 +91,10 @@ export default function EventEditor({
   const [dates, setDates] = useState([todayISO()]);
   const [startMin, setStartMin] = useState(9 * 60);
   const [endMin, setEndMin] = useState(10 * 60);
-  // sw181: Schedule alarm (third calendar-card accordion). Off by
-  // default; when turned on it defaults to 15 minutes before the
-  // event start unless the user has already spun the wheels.
+  // sw181/sw188: Schedule alarm (third calendar-card accordion). Off by
+  // default; tapping its header toggles it on/off, and when turned on
+  // it defaults to 15 minutes before the event start unless the user
+  // has already spun the wheels.
   const [scheduleAlarmOn, setScheduleAlarmOn] = useState(false);
   const [scheduleAlarmMin, setScheduleAlarmMin] = useState(8 * 60 + 45);
   const scheduleAlarmTouchedRef = useRef(false);
@@ -248,28 +249,27 @@ export default function EventEditor({
     setOpenTimeSection((prev) => (prev === section ? null : section));
   };
 
-  // sw181: Schedule alarm wheel + on/off. Turning the alarm on (or
-  // opening its section untouched) defaults the time to 15 minutes
-  // before the current start; once the user spins the wheels the
-  // chosen time is kept.
+  // sw181/sw188: Schedule alarm wheel + header toggle. Tapping the
+  // Schedule alarm header turns the alarm on/off and expands/collapses
+  // its wheels together. Turning it on untouched defaults the time to
+  // 15 minutes before the current start; once the user spins the
+  // wheels the chosen time is kept.
   const changeScheduleAlarmMin = (value) => {
     scheduleAlarmTouchedRef.current = true;
     setScheduleAlarmMin(value);
   };
 
-  const toggleScheduleAlarm = () => {
-    if (!scheduleAlarmOn && !scheduleAlarmTouchedRef.current) {
-      setScheduleAlarmMin(Math.max(0, sliderStart - 15));
-    }
-    setScheduleAlarmOn((prev) => !prev);
-  };
-
   const handleToggleAlarmSection = () => {
-    const opening = openTimeSection !== 'alarm';
-    if (opening && !scheduleAlarmOn && !scheduleAlarmTouchedRef.current) {
+    if (scheduleAlarmOn) {
+      setScheduleAlarmOn(false);
+      setOpenTimeSection((prev) => (prev === 'alarm' ? null : prev));
+      return;
+    }
+    if (!scheduleAlarmTouchedRef.current) {
       setScheduleAlarmMin(Math.max(0, sliderStart - 15));
     }
-    toggleTimeSection('alarm');
+    setScheduleAlarmOn(true);
+    setOpenTimeSection('alarm');
   };
 
   const handleSelectPreset = (preset) => {
@@ -489,38 +489,11 @@ export default function EventEditor({
                   flat
                   title="Schedule alarm"
                   valueLabel={
-                    scheduleAlarmOn || openTimeSection === 'alarm'
-                      ? formatMinutes(scheduleAlarmMin)
-                      : 'Off'
+                    scheduleAlarmOn ? formatMinutes(scheduleAlarmMin) : 'Off'
                   }
                   open={openTimeSection === 'alarm'}
                   onToggle={handleToggleAlarmSection}
                 >
-                  <View style={styles.scheduleAlarmControls}>
-                    <Text style={styles.scheduleAlarmToggleLabel}>
-                      Schedule alarm
-                    </Text>
-                    <Pressable
-                      onPress={toggleScheduleAlarm}
-                      accessibilityRole="switch"
-                      accessibilityState={{ checked: scheduleAlarmOn }}
-                      accessibilityLabel="Schedule alarm"
-                      style={({ pressed }) => [
-                        styles.scheduleAlarmToggleBtn,
-                        scheduleAlarmOn && styles.scheduleAlarmToggleBtnOn,
-                        pressed && styles.scheduleAlarmToggleBtnPressed,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.scheduleAlarmToggleText,
-                          scheduleAlarmOn && styles.scheduleAlarmToggleTextOn,
-                        ]}
-                      >
-                        {scheduleAlarmOn ? 'On' : 'Off'}
-                      </Text>
-                    </Pressable>
-                  </View>
                   <TimeWheelFields
                     value={scheduleAlarmMin}
                     onChange={changeScheduleAlarmMin}
@@ -809,41 +782,6 @@ function createStyles(palette) {
     backgroundColor: palette.bgElevated,
     overflow: 'hidden',
     marginTop: spacing.lg,
-  },
-  // sw181: Schedule alarm on/off pill above its wheels.
-  scheduleAlarmControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    paddingHorizontal: spacing.sm,
-    marginBottom: spacing.sm,
-  },
-  scheduleAlarmToggleLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: palette.text,
-  },
-  scheduleAlarmToggleBtn: {
-    borderRadius: 20,
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    backgroundColor: palette.surface3,
-    overflow: 'hidden',
-  },
-  scheduleAlarmToggleBtnOn: {
-    backgroundColor: palette.accent,
-  },
-  scheduleAlarmToggleBtnPressed: {
-    opacity: 0.8,
-  },
-  scheduleAlarmToggleText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: palette.text,
-  },
-  scheduleAlarmToggleTextOn: {
-    color: palette.onAccent,
   },
   summaryRow: {
     flexDirection: 'row',
