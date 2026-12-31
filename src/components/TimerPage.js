@@ -18,7 +18,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { palette, paletteLight, shadow, useTheme } from '../theme';
 import { setPageDragLocked } from '../utils/pageDragLock';
-import { cancelAlarmKitAlarm, cancelTimerBridge, getCapacitorAlarmKitPlugin, scheduleAlarmKitAlarm, startTimerBridge } from '../utils/alarmKit';
+import { cancelTimerBridge, getLocalNotificationsPlugin, playAlarmChime, startTimerBridge } from '../utils/alarmKit';
 import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
 
 /**
@@ -228,42 +228,19 @@ function secondsUntilAlarm(alarm) {
   return 86400;
 }
 
-async function scheduleAlarm(alarm, { alertOnError = true } = {}) {
+async function scheduleAlarm(alarm) {
   try {
-    // Capacitor shell: the native AlarmKitPlugin owns clock alarms
-    // too. Convert the target time to total seconds from now and
-    // start the plugin countdown; no expo-notifications fallback
-    // when the plugin is present (native errors alert on screen).
-    if (getCapacitorAlarmKitPlugin()) {
+    // Capacitor shell: standard local notifications own alarms.
+    // Convert the target time to total seconds from now and
+    // schedule; no expo-notifications fallback when present.
+    if (getLocalNotificationsPlugin()) {
       const res = await startTimerBridge({
         seconds: secondsUntilAlarm(alarm),
         label: alarm.label || 'Alarm',
-        alertOnError,
+        key: `alarm-${alarm.id}`,
       });
       return { ids: [], alarmKitId: res || 'capacitor-failed' };
     }
-    // Diagnostic (sw123): Set Alarm tap with no Capacitor plugin.
-    if (alertOnError) {
-      try {
-        alert('AlarmKitPlugin missing from Capacitor bridge');
-      } catch (e) {}
-    }
-    // iOS 26+: prefer a real AlarmKit system alarm (rings through
-    // Silent mode + Focus, full-screen alert, survives force-quit).
-    // Falls back to a scheduled local notification everywhere else.
-    const hour24ForAlarmKit = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
-    const daysForAlarmKit =
-      Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
-        ? alarm.repeatDays
-        : derivedRepeatFromLabel(alarm.label);
-    const alarmKitId = await scheduleAlarmKitAlarm({
-      id: alarm.alarmKitId || null,
-      hour24: hour24ForAlarmKit,
-      minute: alarm.minute,
-      weekdays: daysForAlarmKit.map((d, i) => (d ? i + 1 : null)).filter(Boolean),
-      title: alarm.label || 'Alarm',
-    });
-    if (alarmKitId) return { ids: [], alarmKitId };
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
     if (!status.granted) return { ids: [], alarmKitId: alarm.alarmKitId ?? null };
@@ -308,13 +285,12 @@ async function scheduleAlarm(alarm, { alertOnError = true } = {}) {
 }
 
 async function cancelAlarm(alarm) {
-  // Capacitor shell: stopping/deleting an alarm cancels the native
-  // plugin countdown (same exclusivity as timers).
-  if (getCapacitorAlarmKitPlugin()) {
+  // Capacitor shell: stopping/deleting an alarm cancels its
+  // scheduled local notification (same exclusivity as timers).
+  if (getLocalNotificationsPlugin()) {
     await cancelTimerBridge(alarm.alarmKitId);
     return;
   }
-  if (alarm.alarmKitId) await cancelAlarmKitAlarm(alarm.alarmKitId);
   const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
   for (const id of [...new Set(ids)]) {
     try {
@@ -347,10 +323,8 @@ function timerSublabel(totalSeconds, label) {
 }
 
 async function scheduleTimerEnd(endsAt, label, totalSeconds) {
-  // Native AlarmKit countdown first (Capacitor bridge when present,
-  // else the Expo AlarmKit module): a real system alarm that rings
-  // through Silent mode and Focus. Local notification only as the
-  // fallback when no native bridge is available.
+  // Capacitor LocalNotifications first when present (exclusive);
+  // expo local notification only when no Capacitor plugin exists.
   const remainingSeconds = Math.max(1, Math.round((endsAt - Date.now()) / 1000));
   const alarmKitId = await startTimerBridge({
     seconds: remainingSeconds,
@@ -1377,10 +1351,46 @@ export default function TimerPage() {
     const iv = setInterval(() => {
       const now = Date.now();
       setNowMs(now);
-      if (activeEndsAt <= now) setActiveTimer(null);
+      if (activeEndsAt <= now) {
+        playAlarmChime();
+        setActiveTimer(null);
+      }
     }, 200);
     return () => clearInterval(iv);
   }, [activeEndsAt]);
+
+  // In-app alarm chime (sw131): while the app is open, chime
+  // when an enabled alarm's time arrives (scheduled local
+  // notifications carry their own sound when backgrounded).
+  const alarmsLiveRef = useRef(alarms);
+  alarmsLiveRef.current = alarms;
+  const alarmChimeFiredRef = useRef(new Set());
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const now = new Date();
+      for (const alarm of alarmsLiveRef.current || []) {
+        if (!alarm.on) continue;
+        const days =
+          Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
+            ? alarm.repeatDays
+            : derivedRepeatFromLabel(alarm.label);
+        if (days.some(Boolean) && !days[now.getDay()]) continue;
+        const hour24 = alarm.period === 'PM' ? (alarm.hour % 12) + 12 : alarm.hour % 12;
+        const occ = new Date(now);
+        occ.setHours(hour24, alarm.minute, 0, 0);
+        const key = `${alarm.id}@${occ.getTime()}`;
+        if (
+          now >= occ &&
+          now.getTime() < occ.getTime() + 1500 &&
+          !alarmChimeFiredRef.current.has(key)
+        ) {
+          alarmChimeFiredRef.current.add(key);
+          playAlarmChime();
+        }
+      }
+    }, 500);
+    return () => clearInterval(iv);
+  }, []);
 
   const startTimerFromPicker = async () => {
     const hms = timerHmsRef.current;

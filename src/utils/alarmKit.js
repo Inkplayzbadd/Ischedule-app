@@ -1,28 +1,12 @@
-import { Platform } from 'react-native';
-
-// AlarmKit (iOS 26+) bridge. On iOS 26+ alarm scheduling prefers a
-// real system AlarmKit alarm — full-screen alert that rings
-// through Silent mode and Focus and survives force-quit/reboot.
-// Everywhere else (older iOS, Android, web, or a build without
-// the native module) this resolves null/false and callers fall
-// back to scheduled local notifications.
-let cachedModule = null;
-let moduleLookupDone = false;
-let cachedAvailable = null;
-
-export function getAlarmKitModule() {
-  if (Platform.OS !== 'ios') return null;
-  if (!moduleLookupDone) {
-    moduleLookupDone = true;
-    try {
-      // eslint-disable-next-line global-require
-      cachedModule = require('expo-modules-core').requireNativeModule('ExpoAlarmKit');
-    } catch (e) {
-      cachedModule = null;
-    }
-  }
-  return cachedModule || null;
-}
+// Local notifications bridge: timers and clock alarms schedule
+// standard iOS local notifications via
+// @capacitor/local-notifications (window.Capacitor.Plugins.
+// LocalNotifications) inside a Capacitor shell. The plugin is
+// EXCLUSIVE there - no expo-notifications fallback (callers treat
+// any non-null bridge result, including 'capacitor-failed', as
+// handled). Outside Capacitor the bridge resolves null and
+// callers fall back to expo-notifications. (File name kept from
+// the AlarmKit era.)
 
 export function makeUuid() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
@@ -32,183 +16,151 @@ export function makeUuid() {
   });
 }
 
-export async function isAlarmKitAvailable() {
-  const mod = getAlarmKitModule();
-  if (!mod) return false;
-  if (cachedAvailable !== null) return cachedAvailable;
+export function getLocalNotificationsPlugin() {
   try {
-    cachedAvailable = !!(await mod.isAvailable());
-  } catch (e) {
-    cachedAvailable = false;
-  }
-  return cachedAvailable;
-}
-
-// Schedules an AlarmKit alarm; resolves to its UUID string on
-// success, or null when unavailable / not authorized / failed
-// (callers then fall back to local notifications). Pass
-// fixedTimestampMs for an exact one-shot instant (snooze);
-// otherwise hour24/minute + weekdays (1=Sunday..7=Saturday,
-// empty = next occurrence of that time).
-export async function scheduleAlarmKitAlarm({
-  id,
-  hour24,
-  minute,
-  weekdays,
-  title,
-  fixedTimestampMs,
-}) {
-  const mod = getAlarmKitModule();
-  if (!mod) return null;
-  try {
-    if (!(await isAlarmKitAvailable())) return null;
-    const auth = await mod.requestAuthorization();
-    if (auth !== 'authorized') return null;
-    const alarmKitId = id || makeUuid();
-    if (id) {
-      // Rescheduling an existing alarm id: cancel first so a
-      // duplicate-id rejection from AlarmKit can't fail the
-      // reschedule (callers normally cancel already, belt-and-braces).
-      try {
-        await mod.cancelAlarm(alarmKitId);
-      } catch (e) {}
-    }
-    const result = await mod.scheduleAlarm({
-      id: alarmKitId,
-      hour: hour24,
-      minute,
-      weekdays: weekdays || [],
-      title: title || 'Alarm',
-      fixedTimestampMs: fixedTimestampMs || 0,
-    });
-    return result || alarmKitId;
-  } catch (e) {
-    // Surface why AlarmKit didn't engage (missing module in build,
-    // authorization, duplicate id, …) instead of failing silently;
-    // the caller still falls back to a local notification.
-    console.warn('[AlarmKit] schedule failed:', e?.message || e);
-    return null;
-  }
-}
-
-export async function cancelAlarmKitAlarm(alarmKitId) {
-  const mod = getAlarmKitModule();
-  if (!mod || !alarmKitId) return;
-  try {
-    await mod.cancelAlarm(alarmKitId);
-  } catch (e) {
-    // Already fired or gone; nothing to cancel.
-  }
-}
-
-// ---- countdown-timer bridge ----
-// Timer start/stop goes native-first. Inside a Capacitor shell
-// (window.Capacitor.Plugins.AlarmKitPlugin present) the native
-// plugin owns timers EXCLUSIVELY: startTimer({ seconds, label })
-// on start, cancelTimer() on stop, and callers must not fall back
-// to expo-notifications/web notifications (the 'capacitor' /
-// 'capacitor-failed' results exist to signal exactly that).
-// Outside a Capacitor shell the Expo AlarmKit module schedules
-// the same countdown as a one-shot fixed-timestamp alarm, and
-// only when no native bridge answers does the caller fall back
-// to a scheduled local notification. (No browser Notification
-// API is used anywhere.)
-export function getCapacitorAlarmKitPlugin() {
-  try {
-    if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.AlarmKitPlugin) {
-      return window.Capacitor.Plugins.AlarmKitPlugin;
+    if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.LocalNotifications) {
+      return window.Capacitor.Plugins.LocalNotifications;
     }
   } catch (e) {}
   return null;
 }
 
-export async function startTimerBridge({ seconds, label, alertOnError = true }) {
-  const plugin = getCapacitorAlarmKitPlugin();
-  if (plugin) {
-    // Running inside a Capacitor shell: the native AlarmKitPlugin
-    // owns timers AND clock alarms exclusively. Never fall back to
-    // expo-notifications or web notifications here, even if the
-    // call fails - surface the native rejection on screen instead.
-    try {
-      const res = await plugin.startTimer({ seconds, label: label || 'Timer' });
-      if (alertOnError) {
-        try {
-          alert('AlarmKit Result: ' + JSON.stringify(res));
-        } catch (e) {}
-      }
-      return 'capacitor';
-    } catch (err) {
-      console.warn('[AlarmKit] Capacitor startTimer failed:', err?.message || err);
-      if (alertOnError) {
-        try {
-          alert('AlarmKit Error: ' + (err?.message || JSON.stringify(err)));
-        } catch (e) {}
-      }
+// Deterministic positive int32 id for a string key (Capacitor
+// notification ids must be int32 numbers). Same key -> same id,
+// so cancels derive the id without storing it.
+export function numericIdForKey(key) {
+  const s = String(key || 'timer');
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) {
+    h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  }
+  const n = Math.abs(h) % 2147483647;
+  return n === 0 ? 1 : n;
+}
+
+// Notification permission status for the Settings row. Without
+// `request` this only checks (never prompts); with it, requests
+// (surfacing the system prompt when undetermined).
+export async function getLocalNotificationStatus(request = false) {
+  const plugin = getLocalNotificationsPlugin();
+  if (!plugin) return { linked: false, permission: 'unavailable' };
+  try {
+    const res =
+      request || typeof plugin.checkPermissions !== 'function'
+        ? await plugin.requestPermissions()
+        : await plugin.checkPermissions();
+    return { linked: true, permission: res?.receive || 'prompt' };
+  } catch (e) {
+    return { linked: true, permission: 'error' };
+  }
+}
+
+// Schedules one local notification `seconds` from now. Returns
+// the key on success, 'capacitor-failed' when the plugin is
+// present but permission/scheduling failed (handled - no
+// fallback), or null when no Capacitor plugin exists.
+export async function scheduleLocalNotification({ key, title, body, seconds }) {
+  const plugin = getLocalNotificationsPlugin();
+  if (!plugin) return null;
+  const useKey = key || `timer-${Date.now()}`;
+  try {
+    const perm = await plugin.requestPermissions();
+    if (perm?.receive !== 'granted') {
+      console.warn('[LocalNotifications] permission not granted:', perm?.receive);
       return 'capacitor-failed';
     }
-  }
-  // Diagnostic (sw123): no Capacitor plugin on this platform.
-  if (alertOnError) {
-    try {
-      alert('AlarmKitPlugin missing from Capacitor bridge');
-    } catch (e) {}
-  }
-  const mod = getAlarmKitModule();
-  if (!mod) return null;
-  try {
-    if (!(await isAlarmKitAvailable())) return null;
-    const auth = await mod.requestAuthorization();
-    if (auth !== 'authorized') return null;
-    const alarmKitId = makeUuid();
-    const result = await mod.scheduleAlarm({
-      id: alarmKitId,
-      hour: 0,
-      minute: 0,
-      weekdays: [],
-      title: label || 'Timer',
-      fixedTimestampMs: Date.now() + Math.max(1, Math.round(seconds)) * 1000,
+    await plugin.schedule({
+      notifications: [
+        {
+          id: numericIdForKey(useKey),
+          title: title || 'Timer',
+          body: body || 'Time is up!',
+          schedule: {
+            at: new Date(Date.now() + Math.max(1, Math.round(seconds)) * 1000),
+            allowWhileIdle: true,
+          },
+          sound: 'default',
+        },
+      ],
     });
-    return result || alarmKitId;
-  } catch (e) {
-    console.warn('[AlarmKit] timer schedule failed:', e?.message || e);
-    return null;
+    return useKey;
+  } catch (err) {
+    console.warn('[LocalNotifications] schedule failed:', err?.message || err);
+    return 'capacitor-failed';
   }
 }
 
-export async function cancelTimerBridge(alarmKitId) {
-  const plugin = getCapacitorAlarmKitPlugin();
-  if (plugin?.cancelTimer) {
-    try {
-      await plugin.cancelTimer();
-    } catch (e) {}
-    return;
-  }
-  if (alarmKitId && !String(alarmKitId).startsWith('capacitor')) {
-    await cancelAlarmKitAlarm(alarmKitId);
-  }
-}
-
-// Diagnostics for the Main Settings status row. Without
-// requestAuth this never prompts: linked = native module in the
-// build, available = iOS 26+ runtime. With requestAuth it also
-// resolves the live authorization state (prompting the system
-// permission dialog only when undetermined) - call that from an
-// explicit user tap, e.g. the settings row.
-export async function getAlarmKitStatus(requestAuth = false) {
-  // Capacitor shell: the native AlarmKitPlugin is the source of
-  // truth - present means available/active, no Expo module needed.
-  if (getCapacitorAlarmKitPlugin()) {
-    return { linked: true, available: true, authorization: 'authorized', viaCapacitor: true };
-  }
-  const mod = getAlarmKitModule();
-  if (!mod) return { linked: false, available: false, authorization: 'unavailable' };
-  const available = await isAlarmKitAvailable();
-  if (!available) return { linked: true, available: false, authorization: 'unavailable' };
-  if (!requestAuth) return { linked: true, available: true, authorization: 'unknown' };
+export async function cancelLocalNotification(key) {
+  const plugin = getLocalNotificationsPlugin();
+  if (!plugin || !key || key === 'capacitor-failed') return;
   try {
-    const authorization = await mod.requestAuthorization();
-    return { linked: true, available: true, authorization };
+    await plugin.cancel({ notifications: [{ id: numericIdForKey(key) }] });
   } catch (e) {
-    return { linked: true, available: true, authorization: 'error' };
+    // Already fired or gone; nothing to cancel.
+  }
+}
+
+// Timer/alarm bridge used by TimerPage (signatures kept from the
+// AlarmKit era). Resolves to the scheduling key, or
+// 'capacitor-failed' (plugin present but failed), or null (no
+// Capacitor plugin - caller falls back).
+export async function startTimerBridge({ seconds, label, key }) {
+  return scheduleLocalNotification({
+    key: key || `timer-${Date.now()}`,
+    title: label || 'Timer',
+    body: 'Time is up!',
+    seconds,
+  });
+}
+
+export async function cancelTimerBridge(key) {
+  await cancelLocalNotification(key);
+}
+
+// Compatibility shim for the App.js snooze path (fixed-timestamp
+// one-shot): schedules via LocalNotifications when available.
+export async function scheduleAlarmKitAlarm({ id, fixedTimestampMs, title }) {
+  if (!fixedTimestampMs) return null;
+  const seconds = Math.max(1, Math.round((fixedTimestampMs - Date.now()) / 1000));
+  return scheduleLocalNotification({
+    key: id || `snooze-${Date.now()}`,
+    title: title || 'Alarm',
+    body: 'Time is up!',
+    seconds,
+  });
+}
+
+// Synthesized Web Audio alarm chime: three sine beeps. Played
+// when a timer or alarm reaches zero while the app is open on
+// screen; scheduled notifications carry their own sound when
+// backgrounded/locked.
+let sharedAudioCtx = null;
+export function playAlarmChime() {
+  try {
+    const AC =
+      typeof window !== 'undefined'
+        ? window.AudioContext || window.webkitAudioContext
+        : null;
+    if (!AC) return;
+    sharedAudioCtx = sharedAudioCtx || new AC();
+    const ctx = sharedAudioCtx;
+    if (ctx.state === 'suspended') ctx.resume();
+    const t0 = ctx.currentTime + 0.01;
+    [0, 0.28, 0.56].forEach((off, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = i === 2 ? 1175 : 880;
+      gain.gain.setValueAtTime(0.0001, t0 + off);
+      gain.gain.exponentialRampToValueAtTime(0.22, t0 + off + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0 + off);
+      osc.stop(t0 + off + 0.26);
+    });
+  } catch (e) {
+    // Audio unavailable (autoplay policy etc.); the scheduled
+    // notification sound still fires.
   }
 }
