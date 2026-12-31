@@ -32,6 +32,7 @@ import KeyboardDoneAccessory, {
 import { DEFAULT_TODO_COLOR, MENU_POPOVER, TEXT_SCALES, ThemeContext, palette as paletteDark, paletteLight, radius, shadow, spacing, useTheme } from './src/theme';
 import {
   addDays,
+  addMonths,
   eventsOn,
   formatDayHeading,
   formatMinutes,
@@ -1802,18 +1803,21 @@ function AppShell() {
     }).start();
   }, [weekStart, weekSlide]);
 
-  const selectDay = useCallback((iso) => setSelectedISO(iso), []);
+  const selectDay = useCallback((iso) => {
+    setSelectedISO(iso);
+    setWeekStart(startOfWeek(fromISODate(iso)));
+  }, []);
 
   // While the calendar is expanded the header arrows step months;
   // collapsed they step weeks (goWeek).
-  // Month paging lands on the 1st of the target month, so the
-  // collapsed strip shows that month's first week - e.g. paging
-  // into January shows Mon Dec 28 - Sun Jan 3 ("28-3") with Jan 1
-  // selected, not the week containing the same day-of-month.
+  // Month paging lands on the SAME day-of-month in the target
+  // month (clamped to its last day when needed), so the 7-day
+  // strip always shows that day's actual week - e.g. paging
+  // Jan 15 back to December lands on Dec 15 and shows
+  // Mon Dec 14 - Sun Dec 20.
   const goCalendarMonth = useCallback(
     (delta) => {
-      const cur = fromISODate(selectedISO);
-      const next = new Date(cur.getFullYear(), cur.getMonth() + delta, 1);
+      const next = addMonths(fromISODate(selectedISO), delta);
       setSelectedISO(toISODate(next));
       setWeekStart(startOfWeek(next));
     },
