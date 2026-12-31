@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MENU_POPOVER, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AnchoredPopover from './AnchoredPopover';
-import AccentGlossFill from './AccentGlossFill';
+import AccentGlossFill, { GlossSheenFill } from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import * as ImagePicker from 'expo-image-picker';
@@ -571,9 +571,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       setPdfResult({ bytes, fileName: `schedule-${Date.now()}.pdf` });
       setPdfStatus({
         tone: 'done',
-        text: allFailed.length
-          ? `PDF ready — ${allFailed.length} item${allFailed.length === 1 ? '' : 's'} couldn't be added. Tap Download to save it.`
-          : 'PDF ready — tap Download to save it.',
+        text: 'Ready',
       });
     } catch (e) {
       setPdfStatus({ tone: 'error', text: 'Conversion failed. Please try again.' });
@@ -589,13 +587,48 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       if (Platform.OS === 'web') {
         const blob = new Blob([bytes], { type: 'application/pdf' });
         const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        // sw159: <a download> clicks are swallowed by iOS
+        // WKWebView (no download manager), so on iOS hand the
+        // file to the share sheet instead, falling back to
+        // opening the blob in a viewer tab. Desktop keeps the
+        // plain download anchor. URL stays alive a minute so
+        // the viewer/share target can read it.
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+        const isIOS = /iPad|iPhone|iPod/.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        let delivered = false;
+        if (isIOS && typeof navigator !== 'undefined' && navigator.canShare && navigator.share) {
+          try {
+            const file = new File([blob], fileName, { type: 'application/pdf' });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({ files: [file], title: fileName });
+              delivered = true;
+            }
+          } catch (e) {
+            if (e?.name !== 'AbortError') delivered = false;
+            else delivered = true; // user dismissed the share sheet themselves
+          }
+        }
+        if (!delivered) {
+          if (isIOS) {
+            const opened = window.open(url, '_blank');
+            if (!opened) {
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+            }
+          } else {
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+          }
+        }
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
       } else {
         const uri = `${FileSystem.cacheDirectory}${fileName}`;
         await FileSystem.writeAsStringAsync(uri, bytesToBase64(bytes), {
@@ -959,6 +992,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
                   pressed && styles.settingRowPressed,
                 ]}
               >
+                <GlossSheenFill />
                 <Text style={styles.pdfDownloadText}>Download</Text>
               </Pressable>
             ) : null}
@@ -1189,12 +1223,13 @@ function createStyles(palette) {
     marginBottom: spacing.md,
   },
   pdfDownloadBtn: {
-    backgroundColor: '#8E8E93',
+    backgroundColor: '#48484A',
     borderRadius: radius.lg,
     paddingVertical: 12,
     paddingHorizontal: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   pdfDownloadText: {
     fontSize: 16,
