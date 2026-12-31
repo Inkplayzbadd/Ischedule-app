@@ -128,6 +128,7 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState(null);
   const triggerRef = useRef(null);
+  const valueRef = useRef(null);
   const anchorRef = useRef(null);
 
   const toggle = () => {
@@ -137,7 +138,10 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
     }
     if (anchorRef.current) setAnchor(anchorRef.current);
     setOpen(true);
-    triggerRef.current?.measureInWindow?.((px, py, w, h) => {
+    // sw170: anchor to the right-side value+chevron segment
+    // (not the whole row), so the dropdown drops from the
+    // right side of the row instead of the middle of the screen.
+    (valueRef.current || triggerRef.current)?.measureInWindow?.((px, py, w, h) => {
       if (w > 0 && h > 0) {
         const rect = { x: px, y: py, width: w, height: h };
         anchorRef.current = rect;
@@ -154,7 +158,7 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
         ref={triggerRef}
         {...rowPress}
         onLayout={() => {
-          triggerRef.current?.measureInWindow?.((px, py, w, h) => {
+          (valueRef.current || triggerRef.current)?.measureInWindow?.((px, py, w, h) => {
             if (w > 0 && h > 0) {
               anchorRef.current = { x: px, y: py, width: w, height: h };
             }
@@ -177,15 +181,17 @@ function SelectorRow({ icon, label, options, value, onSelect }) {
         <Text style={styles.settingRowLabel} numberOfLines={1}>
           {label}
         </Text>
-        <Text style={styles.selectorValue} numberOfLines={1}>
-          {current.label}
-        </Text>
-        <Ionicons
-          name={open ? 'chevron-up' : 'chevron-down'}
-          size={18}
-          color={palette.textFaint}
-          style={styles.selectorChevronIcon}
-        />
+        <View ref={valueRef} style={styles.selectorValueWrap}>
+          <Text style={styles.selectorValue} numberOfLines={1}>
+            {current.label}
+          </Text>
+          <Ionicons
+            name={open ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={palette.textFaint}
+            style={styles.selectorChevronIcon}
+          />
+        </View>
       </Pressable>
       <AnchoredPopover
         open={open}
@@ -1393,6 +1399,10 @@ function createStyles(palette) {
     fontSize: 12,
     color: palette.textDim,
     marginTop: 2,
+  },
+  selectorValueWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   selectorValue: {
     fontSize: 15,
