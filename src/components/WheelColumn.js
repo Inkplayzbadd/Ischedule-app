@@ -5,8 +5,9 @@
  * items tilt on a rotateX cylinder curve around the centre row,
  * drags throw with momentum and spring to the nearest item
  * (stiffness 160-170), taps scroll an off-centre item to the
- * centre, and the mouse wheel moves strictly one item per notch
- * with a 90ms cooldown. The selection pill itself is drawn by
+ * centre, and the mouse wheel steps proportionally to deltaY
+ * (sw191: 1 item per gentle notch, up to 6 per fast spin, no
+ * cooldown). The selection pill itself is drawn by
  * the wrapping row (TimerPage wheelWrap/alarmWheelWrap,
  * TimeWheelFields wheels), not here. The unit label sits fixed
  * beside the number (Timers countdown); clock wheels pass
@@ -89,7 +90,6 @@ export default function WheelColumn({ count, value, unit, unitBoxW, centerColor,
   const dragRef = useRef({ startY: 0, startOffset: value, lastY: 0, lastT: 0, velocity: 0, moved: 0, grantY: null, active: false });
   const busyRef = useRef(false);
   const wheelTargetRef = useRef(null);
-  const lastWheelStepAtRef = useRef(0);
   const columnRef = useRef(null);
 
   const mod = (n) => ((n % count) + count) % count;
@@ -192,9 +192,10 @@ export default function WheelColumn({ count, value, unit, unitBoxW, centerColor,
       return;
     }
     const start = wheelTargetRef.current ?? offsetValueRef.current;
-    // One wheel event moves exactly one item, however large the
-    // reported delta is — a mouse-wheel notch reports ~100px,
-    // which at item height used to jump 2-3 numbers at once.
+    // sw191: the handler sizes the step (1 per gentle notch, up
+    // to 6 for a fast spin). Accumulating from the in-flight
+    // target (not the still-animating offset) lets rapid ticks
+    // register immediately instead of restarting the spring.
     let next = Math.round(start) + step;
     if (clamp) next = clampIndex(next);
     const target = next;
@@ -228,14 +229,19 @@ export default function WheelColumn({ count, value, unit, unitBoxW, centerColor,
       if (!nativeEvent.deltaY) return;
       nativeEvent.preventDefault();
       nativeEvent.stopPropagation();
-      // sw185: single-step mouse wheel — each notch moves exactly
-      // one item (sign only, never raw deltaY pixels) with a 90ms
-      // cooldown, so trackpad bursts / large reports cannot jump
-      // multiple numbers at once.
-      const now = Date.now();
-      if (now - lastWheelStepAtRef.current < 90) return;
-      lastWheelStepAtRef.current = now;
-      scrollByWheelStep(nativeEvent.deltaY > 0 ? 1 : -1);
+      // sw191: proportional mouse-wheel stepping, no cooldown —
+      // every tick registers immediately (scrollByWheelStep
+      // accumulates onto the in-flight spring target). A gentle
+      // notch (|deltaY| < 50) moves strictly 1 item, so slow
+      // ticks step one number at a time; a fast spin moves
+      // proportionally more, capped at 6 items per event, and
+      // the spring snaps it smoothly onto the target.
+      const dy = nativeEvent.deltaY;
+      const step =
+        Math.abs(dy) < 50
+          ? Math.sign(dy) * 1
+          : Math.sign(dy) * Math.min(6, Math.round(Math.abs(dy) / 35));
+      scrollByWheelStep(step);
     };
     node.addEventListener('wheel', handler, { passive: false });
     return () => node.removeEventListener('wheel', handler);
