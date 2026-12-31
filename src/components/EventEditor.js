@@ -50,6 +50,12 @@ const DEFAULT_QUICK_TIMES = [
 
 const DAY_END = 24 * 60 - 1;
 
+// sw190: the Schedule alarm wheel steps in 5 minutes, so its
+// default time (start - 15) snaps to the nearest 5 as well —
+// otherwise the header could show e.g. 8:47 while the wheel is
+// centred on 45.
+const snapToFiveMinutes = (mins) => Math.round(mins / 5) * 5;
+
 /**
  * Bottom sheet used for both creating and editing an event.
  */
@@ -145,9 +151,11 @@ export default function EventEditor({
     setScheduleAlarmOn(false);
     scheduleAlarmTouchedRef.current = false;
     setScheduleAlarmMin(
-      Math.max(
-        0,
-        (initial?.start ? timeToMinutes(initial.start) : 9 * 60) - 15,
+      snapToFiveMinutes(
+        Math.max(
+          0,
+          (initial?.start ? timeToMinutes(initial.start) : 9 * 60) - 15,
+        ),
       ),
     );
     setEditingPresetIndex(null);
@@ -266,7 +274,9 @@ export default function EventEditor({
       return;
     }
     if (!scheduleAlarmTouchedRef.current) {
-      setScheduleAlarmMin(Math.max(0, sliderStart - 15));
+      setScheduleAlarmMin(
+        snapToFiveMinutes(Math.max(0, sliderStart - 15)),
+      );
     }
     setScheduleAlarmOn(true);
     setOpenTimeSection('alarm');

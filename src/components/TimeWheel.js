@@ -7,6 +7,14 @@ import WheelColumn from './WheelColumn';
 
 const PERIOD_ITEMS = ['AM', 'PM'];
 
+// sw190: the minute wheel has 12 stops, 5 minutes apart, so it must
+// label them 00, 05, 10 ... 55. The old `pad` rendering labelled
+// the indices 00..11 instead, so the wheel looked like it stepped
+// 1 minute at a time while the stored time jumped 5.
+const MINUTE_ITEMS = Array.from({ length: 12 }, (_, i) =>
+  String(i * 5).padStart(2, '0'),
+);
+
 const clampIndex = (index, count) =>
   Math.max(0, Math.min(count - 1, index));
 
@@ -67,7 +75,7 @@ export function TimeWheelFields({ value, onChange, onInteractionChange }) {
         <WheelColumn
           count={12}
           value={clampIndex(Math.round(minute / 5), 12)}
-          pad
+          labels={MINUTE_ITEMS}
           unit=""
           unitBoxW={10}
           centerColor="#FFFFFF"
