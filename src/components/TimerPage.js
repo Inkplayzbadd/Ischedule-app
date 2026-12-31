@@ -1884,7 +1884,7 @@ export default function TimerPage({ events = [] } = {}) {
               <View style={styles.periodWrap}>
                 {scheduledDateLabel(alarm) ? (
                   <Text
-                    style={[styles.scheduledDate, alarm.on && styles.bigTimeOn]}
+                    style={styles.scheduledDate}
                     numberOfLines={1}
                   >
                     <Text style={styles.scheduledMonth}>
@@ -2145,8 +2145,8 @@ function createStyles(palette) {
     position: 'relative',
     marginLeft: 5,
   },
-  // sw213: the month abbreviation (Dec, Nov, ...) renders
-  // yellow; the day number keeps the row-state colour above.
+  // sw213/sw214: the full scheduled date (month abbreviation
+  // Dec/Nov/... AND the day number) renders yellow.
   scheduledMonth: {
     color: '#FFD60A',
   },
@@ -2163,7 +2163,8 @@ function createStyles(palette) {
     marginBottom: 2,
     fontSize: 15,
     fontWeight: '500',
-    color: '#8E8E93',
+    // sw214: the whole date (month + number) is yellow, on or off.
+    color: '#FFD60A',
   },
   rowLabel: {
     fontSize: 16,
