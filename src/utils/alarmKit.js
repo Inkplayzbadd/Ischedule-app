@@ -37,6 +37,41 @@ export function numericIdForKey(key) {
   return n === 0 ? 1 : n;
 }
 
+// Burst ringing (sw136): every one-shot timer/alarm schedule
+// fires BURST_COUNT notifications BURST_INTERVAL_MS apart so it
+// can't be missed with the screen locked or the app closed.
+// Ids are deterministic per key, so the full set is returned to
+// callers (stored) and cancellable without guessing.
+export const BURST_COUNT = 5;
+export const BURST_INTERVAL_MS = 3000;
+
+export function burstIdsForKey(key) {
+  const ids = [numericIdForKey(key)];
+  for (let i = 1; i < BURST_COUNT; i++) ids.push(numericIdForKey(`${key}-b${i}`));
+  return ids;
+}
+
+function burstExtra(extra, key, index, scopeInfo) {
+  return {
+    ...(extra || {}),
+    burstKey: String(key),
+    burstIndex: index,
+    burstCount: BURST_COUNT,
+    ...(scopeInfo || {}),
+  };
+}
+
+// Every id a cancel-by-key must clear: the one-shot burst, the
+// weekly series triggers, and this-occurrence weekly followers.
+function derivedIdsForKey(key) {
+  const ids = new Set(burstIdsForKey(key));
+  for (let w = 1; w <= 7; w++) {
+    ids.add(numericIdForKey(`${key}-w${w}`));
+    for (let i = 1; i < BURST_COUNT; i++) ids.add(numericIdForKey(`${key}-w${w}-f${i}`));
+  }
+  return [...ids];
+}
+
 // Notification permission status for the Settings row. Without
 // `request` this only checks (never prompts); with it, requests
 // (surfacing the system prompt when undetermined).
@@ -87,6 +122,37 @@ export function onLocalNotificationTap(handler) {
   };
 }
 
+// Notification-received routing: a scheduled notification that
+// fires while the app is OPEN arrives here ('localNotificationReceived'
+// via the plugin's willPresent). The handler cancels the rest of
+// the burst and starts the looping tone (see App.js).
+let receivedHandler = null;
+let receivedListenerRegistered = false;
+export function onLocalNotificationReceived(handler) {
+  receivedHandler = handler;
+  const plugin = getLocalNotificationsPlugin();
+  if (plugin && !receivedListenerRegistered && typeof plugin.addListener === 'function') {
+    receivedListenerRegistered = true;
+    try {
+      const p = plugin.addListener('localNotificationReceived', (evt) => {
+        try {
+          receivedHandler && receivedHandler(evt);
+        } catch (e) {}
+      });
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          receivedListenerRegistered = false;
+        });
+      }
+    } catch (e) {
+      receivedListenerRegistered = false;
+    }
+  }
+  return () => {
+    if (receivedHandler === handler) receivedHandler = null;
+  };
+}
+
 // True when at least one expected id is in the system pending
 // list, false when the pending list positively lacks all of
 // them, null when pending state cannot be read (callers treat
@@ -102,10 +168,13 @@ async function anyPending(plugin, expectedIds) {
   }
 }
 
-// Schedules one local notification `seconds` from now. Returns
-// the key on success, 'capacitor-failed' when the plugin is
-// present but permission/scheduling failed (handled - no
-// fallback), or null when no Capacitor plugin exists.
+// Schedules a burst of BURST_COUNT notifications `seconds`
+// from now, spaced BURST_INTERVAL_MS apart, so a timer/alarm
+// rings repeatedly and can't be missed. Returns { key, ids }
+// (all burst ids; callers store them for cancel),
+// 'capacitor-failed' when the plugin is present but
+// permission/scheduling failed (handled - no fallback), or
+// null when no Capacitor plugin exists.
 export async function scheduleLocalNotification({ key, title, body, seconds, extra }) {
   const plugin = getLocalNotificationsPlugin();
   if (!plugin) return null;
@@ -116,65 +185,115 @@ export async function scheduleLocalNotification({ key, title, body, seconds, ext
       console.warn('[LocalNotifications] permission not granted:', perm?.receive);
       return 'capacitor-failed';
     }
-    const expectedId = numericIdForKey(useKey);
+    const baseTime = Date.now() + Math.max(1, Math.round(seconds)) * 1000;
+    const expectedIds = burstIdsForKey(useKey);
     await plugin.schedule({
-      notifications: [
-        {
-          id: expectedId,
-          title: title || 'Timer',
-          body: body || 'Time is up!',
-          schedule: {
-            at: new Date(Date.now() + Math.max(1, Math.round(seconds)) * 1000),
-            allowWhileIdle: true,
-          },
-          sound: 'default',
-          ...(extra ? { extra } : {}),
+      notifications: expectedIds.map((id, i) => ({
+        id,
+        title: title || 'Timer',
+        body: body || 'Time is up!',
+        // Plugin source (v9): a not-found sound name falls back
+        // to the system default chime, while omitting `sound`
+        // delivers silently - so each burst ring keeps 'default'.
+        sound: 'default',
+        extra: burstExtra(extra, useKey, i, { burstScope: 'once' }),
+        schedule: {
+          at: new Date(baseTime + i * BURST_INTERVAL_MS),
+          allowWhileIdle: true,
         },
-      ],
+      })),
     });
-    // Confirm the request actually landed in the system pending
+    // Confirm the burst actually landed in the system pending
     // list - that list is what iOS presents from when the screen
     // is locked or the app is closed/backgrounded.
-    const pending = await anyPending(plugin, [expectedId]);
+    const pending = await anyPending(plugin, expectedIds);
     if (pending === false) {
-      console.warn('[LocalNotifications] scheduled id not pending:', expectedId);
+      console.warn('[LocalNotifications] burst ids not pending:', expectedIds);
       return 'capacitor-failed';
     }
-    return useKey;
+    return { key: useKey, ids: expectedIds };
   } catch (err) {
     console.warn('[LocalNotifications] schedule failed:', err?.message || err);
     return 'capacitor-failed';
   }
 }
 
-export async function cancelLocalNotification(key) {
+// Cancels by key (string), stored ref ({ key, ids }), or bare
+// id list ({ ids } / number[]). Unions the deterministic
+// derived set for the key so the whole burst/series clears
+// even if stored ids were lost.
+export async function cancelLocalNotification(ref) {
   const plugin = getLocalNotificationsPlugin();
-  if (!plugin || !key || key === 'capacitor-failed') return;
+  if (!plugin || !ref || ref === 'capacitor-failed') return;
   try {
-    // Base id (one-shot alarms/timers/snoozes) plus every possible
-    // weekly-repeat id for this key, so cancelling an alarm clears
-    // its whole repeating set regardless of current repeat days.
-    const ids = [
-      numericIdForKey(key),
-      ...[1, 2, 3, 4, 5, 6, 7].map((w) => numericIdForKey(`${key}-w${w}`)),
-    ];
-    await plugin.cancel({ notifications: ids.map((id) => ({ id })) });
+    const ids = new Set();
+    const add = (id) => {
+      const n = Number(id);
+      if (Number.isFinite(n) && n > 0) ids.add(n);
+    };
+    let key = null;
+    if (typeof ref === 'string') {
+      key = ref;
+    } else if (Array.isArray(ref)) {
+      ref.forEach(add);
+    } else if (typeof ref === 'object') {
+      if (Array.isArray(ref.ids)) ref.ids.forEach(add);
+      if (ref.key) key = String(ref.key);
+    }
+    if (key && key !== 'capacitor-failed') derivedIdsForKey(key).forEach(add);
+    if (ids.size === 0) return;
+    await plugin.cancel({ notifications: [...ids].map((id) => ({ id })) });
   } catch (e) {
     // Already fired or gone; nothing to cancel.
   }
 }
 
-// Schedules weekly-repeating notifications (one per weekday spec:
-// { weekday: 1-7 (1 = Sunday), hour, minute }). On iOS the plugin
-// turns schedule.on into a repeating calendar trigger, so the
-// alarm rings every week indefinitely until cancelled - the same
-// guarantee the expo path gets from weekly triggers. Returns the
-// base key on success (per-weekday ids derive from it), or
-// 'capacitor-failed' / null as in scheduleLocalNotification.
-// After scheduling, the weekly ids are verified against the
-// system pending list; if none landed, falls back to a one-shot
-// at fallbackSeconds (next occurrence) so the alarm still rings
-// as a notification at least once.
+// After a burst notification fires while the app is open, cancel
+// whatever of its burst is still pending (the looping tone in
+// App.js replaces the remaining rings). Weekly series triggers
+// are preserved - only this occurrence's one-shot followers go.
+export async function cancelRemainingBurst(extra) {
+  if (!extra || !extra.burstKey) return;
+  const key = String(extra.burstKey);
+  if (extra.burstScope === 'weekly') {
+    const w = Number(extra.weekday);
+    if (w >= 1 && w <= 7) {
+      await cancelLocalNotification({
+        ids: [1, 2, 3, 4].map((i) => numericIdForKey(`${key}-w${w}-f${i}`)),
+      });
+    }
+    return;
+  }
+  await cancelLocalNotification(key);
+}
+
+// Seconds from now until the next occurrence of clock time
+// hour:minute on a plugin weekday (1 = Sunday .. 7 = Saturday).
+function secondsUntilWeekday(weekday, hour, minute) {
+  const targetDay = weekday - 1;
+  const now = new Date();
+  for (let add = 0; add < 8; add++) {
+    const candidate = new Date(now);
+    candidate.setDate(candidate.getDate() + add);
+    if (candidate.getDay() !== targetDay) continue;
+    candidate.setHours(hour, minute, 0, 0);
+    const diff = candidate.getTime() - now.getTime();
+    if (diff > 0) return Math.max(1, Math.round(diff / 1000));
+  }
+  return 86400;
+}
+
+// Schedules weekly-repeating alarms: one native repeating
+// calendar trigger per weekday spec ({ weekday: 1-7, hour,
+// minute }) plus, for the NEXT occurrence only, one-shot burst
+// followers at +3/+6/+9/+12s so that occurrence rings 5 times;
+// the series itself then rings weekly until cancelled (the
+// restore-on-open path re-arms followers for upcoming
+// occurrences). Returns { key, ids } (all ids stored by
+// callers), or 'capacitor-failed' / null as in
+// scheduleLocalNotification. If no weekly id lands in the
+// system pending list, falls back to a one-shot burst at
+// fallbackSeconds (next occurrence).
 export async function scheduleRepeatingLocalNotifications({ key, title, body, specs, fallbackSeconds, extra }) {
   const plugin = getLocalNotificationsPlugin();
   if (!plugin) return null;
@@ -186,21 +305,41 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
       console.warn('[LocalNotifications] permission not granted:', perm?.receive);
       return 'capacitor-failed';
     }
-    await plugin.schedule({
-      notifications: specs.map((spec) => ({
-        id: numericIdForKey(`${useKey}-w${spec.weekday}`),
+    const notifications = [];
+    const expectedIds = [];
+    for (const spec of specs) {
+      const seriesId = numericIdForKey(`${useKey}-w${spec.weekday}`);
+      expectedIds.push(seriesId);
+      notifications.push({
+        id: seriesId,
         title: title || 'Alarm',
         body: body || 'Alarm ringing now',
         sound: 'default',
-        ...(extra ? { extra } : {}),
+        extra: burstExtra(extra, useKey, 0, { burstScope: 'weekly', weekday: spec.weekday }),
         schedule: {
           on: { weekday: spec.weekday, hour: spec.hour, minute: spec.minute },
           repeats: true,
           allowWhileIdle: true,
         },
-      })),
-    });
-    const expectedIds = specs.map((spec) => numericIdForKey(`${useKey}-w${spec.weekday}`));
+      });
+      const occAt = Date.now() + secondsUntilWeekday(spec.weekday, spec.hour, spec.minute) * 1000;
+      for (let i = 1; i < BURST_COUNT; i++) {
+        const followerId = numericIdForKey(`${useKey}-w${spec.weekday}-f${i}`);
+        expectedIds.push(followerId);
+        notifications.push({
+          id: followerId,
+          title: title || 'Alarm',
+          body: body || 'Alarm ringing now',
+          sound: 'default',
+          extra: burstExtra(extra, useKey, i, { burstScope: 'weekly', weekday: spec.weekday }),
+          schedule: {
+            at: new Date(occAt + i * BURST_INTERVAL_MS),
+            allowWhileIdle: true,
+          },
+        });
+      }
+    }
+    await plugin.schedule({ notifications });
     const pending = await anyPending(plugin, expectedIds);
     if (pending === false) {
       console.warn('[LocalNotifications] weekly ids not pending:', expectedIds);
@@ -215,16 +354,17 @@ export async function scheduleRepeatingLocalNotifications({ key, title, body, sp
       }
       return 'capacitor-failed';
     }
-    return useKey;
+    return { key: useKey, ids: expectedIds };
   } catch (err) {
     console.warn('[LocalNotifications] repeating schedule failed:', err?.message || err);
     return 'capacitor-failed';
   }
 }
 
-// Timer/alarm bridge used by TimerPage. Resolves to the scheduling key, or
-// 'capacitor-failed' (plugin present but failed), or null (no
-// Capacitor plugin - caller falls back).
+// Timer/alarm bridge used by TimerPage. Resolves to { key, ids }
+// (the burst set, stored by callers), or 'capacitor-failed'
+// (plugin present but failed), or null (no Capacitor plugin -
+// caller falls back).
 export async function startTimerBridge({ seconds, label, key, body, extra }) {
   return scheduleLocalNotification({
     key: key || `timer-${Date.now()}`,

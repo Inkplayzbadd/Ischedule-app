@@ -268,7 +268,10 @@ async function scheduleAlarm(alarm) {
             .filter(Boolean),
           fallbackSeconds: secondsUntilAlarm(alarm),
         });
-        return { ids: [], alarmKitId: res || 'capacitor-failed' };
+        return {
+          ids: Array.isArray(res?.ids) ? res.ids : [],
+          alarmKitId: res?.key || res || 'capacitor-failed',
+        };
       }
       const res = await startTimerBridge({
         seconds: secondsUntilAlarm(alarm),
@@ -277,7 +280,10 @@ async function scheduleAlarm(alarm) {
         extra: alarmExtra,
         key: `alarm-${alarm.id}`,
       });
-      return { ids: [], alarmKitId: res || 'capacitor-failed' };
+      return {
+        ids: Array.isArray(res?.ids) ? res.ids : [],
+        alarmKitId: res?.key || res || 'capacitor-failed',
+      };
     }
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
@@ -326,7 +332,12 @@ async function cancelAlarm(alarm) {
   // Capacitor shell: stopping/deleting an alarm cancels its
   // scheduled local notification (same exclusivity as timers).
   if (getLocalNotificationsPlugin()) {
-    await cancelTimerBridge(`alarm-${alarm.id}`);
+    // Stored burst ids (persisted on the alarm) plus the stable
+    // key's derived set clears the whole burst/series.
+    await cancelTimerBridge({
+      key: `alarm-${alarm.id}`,
+      ids: [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean),
+    });
     return;
   }
   const ids = [alarm.notifId, ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : [])].filter(Boolean);
@@ -369,7 +380,13 @@ async function scheduleTimerEnd(endsAt, label, totalSeconds) {
     label: label || 'Timer',
     extra: { kind: 'timer', label: label || 'Timer' },
   });
-  if (alarmKitId) return { notifId: null, alarmKitId };
+  if (alarmKitId) {
+    return {
+      notifId: null,
+      notifIds: Array.isArray(alarmKitId?.ids) ? alarmKitId.ids : [],
+      alarmKitId,
+    };
+  }
   try {
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });

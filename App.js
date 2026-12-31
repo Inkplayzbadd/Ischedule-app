@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
-import { onLocalNotificationTap, scheduleSnoozeNotification } from './src/utils/alarmKit';
+import { cancelRemainingBurst, onLocalNotificationReceived, onLocalNotificationTap, scheduleSnoozeNotification, startAlarmChime } from './src/utils/alarmKit';
 
 import { BlurView } from 'expo-blur';
 import AccentGlossFill from './src/components/AccentGlossFill';
@@ -875,6 +875,18 @@ function AppShell() {
         });
       }
       switchViewRef.current?.('timer');
+    });
+  }, []);
+
+  // A scheduled notification arriving while the app is OPEN:
+  // cancel the rest of its 3-second burst (the user is already
+  // here) and loop the Web Audio tone until Dismiss/Close.
+  useEffect(() => {
+    return onLocalNotificationReceived((evt) => {
+      const n = evt?.notification || evt || {};
+      const extra = n.extra || {};
+      cancelRemainingBurst(extra).catch(() => {});
+      startAlarmChime(extra.label || n.title || 'Alarm');
     });
   }, []);
 
