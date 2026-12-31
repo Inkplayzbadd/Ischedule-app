@@ -1139,6 +1139,25 @@ export default function TimerPage() {
       );
       return;
     }
+    // sw143: direct LocalNotifications wiring in the handler
+    // (before any early return below) - queues a system
+    // notification straight from the tap, independent of the
+    // bridge burst scheduled under it. Missing plugin / throws
+    // surface as an alert instead of failing silently.
+    {
+      const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
+      if (!directPlugin) {
+        try { alert('LocalNotifications plugin missing'); } catch (e) {}
+      } else {
+        try {
+          await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
+            notifications: [{ id: Math.floor(Math.random() * 2000000000) + 1, title: alarm.label || 'Alarm', body: 'Timer finished!', schedule: { at: new Date(Date.now() + secondsUntilAlarm(alarm) * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') } }],
+          });
+        } catch (e) {
+          try { alert('Notif Error: ' + (e?.message || e)); } catch (_) {}
+        }
+      }
+    }
     // Schedule first so the state we persist carries the id.
     const scheduled = await scheduleAlarm(alarm);
     const armed =
@@ -1466,9 +1485,27 @@ export default function TimerPage() {
   const startTimerFromPicker = async () => {
     const hms = timerHmsRef.current;
     const totalSeconds = hms.h * 3600 + hms.m * 60 + hms.s;
+    const labelText = timerLabel.trim() || 'Timer';
+    // sw143: direct LocalNotifications wiring in the handler
+    // (before any early return) - queues a system notification
+    // straight from the tap, independent of the bridge burst
+    // scheduled below. Missing plugin / throws alert visibly.
+    {
+      const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
+      if (!directPlugin) {
+        try { alert('LocalNotifications plugin missing'); } catch (e) {}
+      } else {
+        try {
+          await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
+            notifications: [{ id: Math.floor(Math.random() * 2000000000) + 1, title: labelText, body: 'Timer finished!', schedule: { at: new Date(Date.now() + totalSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') } }],
+          });
+        } catch (e) {
+          try { alert('Notif Error: ' + (e?.message || e)); } catch (_) {}
+        }
+      }
+    }
     if (totalSeconds <= 0) return;
     setTimerHms({ ...hms });
-    const labelText = timerLabel.trim() || 'Timer';
     const recentId = `${totalSeconds}|${labelText}`;
     setRecents((prev) => {
       const existing = prev.find((r) => r.totalSeconds === totalSeconds && r.label === labelText);
@@ -1516,6 +1553,22 @@ export default function TimerPage() {
   };
 
   const playRecent = async (recent) => {
+    // sw143: direct LocalNotifications wiring in the handler
+    // (before any early return) - see startTimerFromPicker.
+    {
+      const directPlugin = window.Capacitor?.Plugins?.LocalNotifications;
+      if (!directPlugin) {
+        try { alert('LocalNotifications plugin missing'); } catch (e) {}
+      } else {
+        try {
+          await window.Capacitor?.Plugins?.LocalNotifications?.schedule({
+            notifications: [{ id: Math.floor(Math.random() * 2000000000) + 1, title: recent.label || 'Timer', body: 'Timer finished!', schedule: { at: new Date(Date.now() + recent.totalSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') } }],
+          });
+        } catch (e) {
+          try { alert('Notif Error: ' + (e?.message || e)); } catch (_) {}
+        }
+      }
+    }
     timerHmsRef.current = {
       h: Math.floor(recent.totalSeconds / 3600),
       m: Math.floor((recent.totalSeconds % 3600) / 60),

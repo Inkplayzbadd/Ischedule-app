@@ -1190,9 +1190,7 @@ function AppShell() {
             reloadTimerRef.current = setTimeout(tryReload, 1000);
             return;
           }
-          const url = new URL(window.location.href);
-          url.searchParams.set('v', serverTag);
-          window.location.href = url.toString();
+          window.location.reload();
         };
         tryReload();
       } catch (e) {
