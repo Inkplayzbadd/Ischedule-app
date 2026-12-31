@@ -20,7 +20,6 @@ import AnchoredPopover from './AnchoredPopover';
 import AccentGlossFill from './AccentGlossFill';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
-import { diagnoseLocalNotifications, getLocalNotificationStatus } from '../utils/alarmKit';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -89,14 +88,6 @@ function SettingsSwitch({ value }) {
 }
 
 /** One switch row in the settings card: icon, label, switch. */
-function notificationStatusLabel(status) {
-  if (!status.linked) return 'Local Notifications unavailable';
-  if (status.permission === 'granted') return 'Enabled';
-  if (status.permission === 'denied') return 'Denied — enable in iPhone Settings';
-  if (status.permission === 'error') return 'Check failed — tap to retry';
-  return 'Tap to allow notifications';
-}
-
 function SettingRow({ icon, label, checked, onPress, children }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
@@ -431,27 +422,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     }, 900);
     return () => clearTimeout(safety);
   }, [visible, progress]);
-
-  // Local notifications permission row: silent check on open
-  // (checkPermissions, never prompts); a tap requests permission,
-  // which surfaces the system prompt when undetermined (sw131).
-  const [notifStatusText, setNotifStatusText] = useState('Checking…');
-  const refreshNotificationStatus = useCallback(async (request) => {
-    setNotifStatusText('Checking…');
-    const status = await getLocalNotificationStatus(request);
-    setNotifStatusText(notificationStatusLabel(status));
-  }, []);
-  useEffect(() => {
-    if (visible) refreshNotificationStatus(false);
-  }, [visible, refreshNotificationStatus]);
-
-  // Diagnostic probe (sw138): schedules id 12345 ("Test Alarm")
-  // five seconds out, then alerts Perm + system Pending count.
-  // Missing plugin / schedule throws alert from the bridge.
-  // Lock the phone after tapping and watch for the pop-up.
-  const sendTestNotification = async () => {
-    await diagnoseLocalNotifications();
-  };
 
   const appendPdfItems = useCallback((next) => {
     if (!next.length) return;
@@ -817,56 +787,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
           >
             <SettingsSwitch value={darkMode} />
           </SettingRow>
-          <View style={styles.rowSeparator} />
-          <Pressable
-            onPress={() => refreshNotificationStatus(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Local notifications"
-            style={({ pressed }) => [
-              styles.settingRow,
-              pressed && styles.settingRowPressed,
-            ]}
-          >
-            <Ionicons
-              name="notifications-outline"
-              size={23}
-              color={palette.text}
-              style={styles.settingRowIcon}
-            />
-            <View style={styles.alarmKitTextWrap}>
-              <Text style={styles.settingRowLabel} numberOfLines={1}>
-                Local notifications
-              </Text>
-              <Text style={styles.alarmKitStatus} numberOfLines={2}>
-                {notifStatusText}
-              </Text>
-            </View>
-          </Pressable>
-          <View style={styles.rowSeparator} />
-          <Pressable
-            onPress={sendTestNotification}
-            accessibilityRole="button"
-            accessibilityLabel="Send 5s Test Notification"
-            style={({ pressed }) => [
-              styles.settingRow,
-              pressed && styles.settingRowPressed,
-            ]}
-          >
-            <Ionicons
-              name="paper-plane-outline"
-              size={23}
-              color={palette.text}
-              style={styles.settingRowIcon}
-            />
-            <View style={styles.alarmKitTextWrap}>
-              <Text style={styles.settingRowLabel} numberOfLines={1}>
-                Send 5s Test Notification
-              </Text>
-              <Text style={styles.alarmKitStatus} numberOfLines={2}>
-                Lock your phone — it should pop up in 5 seconds
-              </Text>
-            </View>
-          </Pressable>
         </View>
 
         <View style={[styles.settingsCard, styles.startScreenCard]}>
@@ -1219,15 +1139,6 @@ function createStyles(palette) {
     fontSize: 16,
     fontWeight: '500',
     color: palette.text,
-  },
-  alarmKitTextWrap: {
-    flex: 1,
-    minWidth: 0,
-  },
-  alarmKitStatus: {
-    fontSize: 12,
-    color: palette.textDim,
-    marginTop: 2,
   },
   selectorValue: {
     fontSize: 15,

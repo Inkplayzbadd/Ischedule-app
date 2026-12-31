@@ -193,39 +193,6 @@ async function anyPending(plugin, expectedIds) {
   }
 }
 
-// Test probe (sw138/sw141): schedules one notification (id
-// 12345, "Test Alarm" / "Ringing now!", +5s by default), then
-// alerts "Scheduled for: <fireDate> | Pending: <json>" so the
-// tapped schedule can be eyeballed against getPending().
-// Used by the Settings test button.
-export async function diagnoseLocalNotifications({ id = 12345, title = 'Test Alarm', body = 'Ringing now!', seconds = 5 } = {}) {
-  const plugin = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.LocalNotifications : null;
-  if (!plugin) return { ok: false, missing: true };
-  try {
-    const perm = await plugin.requestPermissions();
-    const fireDate = isoNoMillis(new Date(Date.now() + seconds * 1000));
-    await plugin.schedule({
-      notifications: [
-        {
-          id,
-          title,
-          body,
-          schedule: { at: fireDate },
-        },
-      ],
-    });
-    let pending = null;
-    try {
-      pending = typeof plugin.getPending === 'function' ? await plugin.getPending() : null;
-    } catch (e) {}
-    try { alert('Scheduled for: ' + fireDate + ' | Pending: ' + JSON.stringify(pending)); } catch (e) {}
-    return { ok: true, perm, pendingCount: pending?.notifications?.length ?? 0, fireDate };
-  } catch (e) {
-    console.warn('[LocalNotifications] test schedule failed:', e?.message || e);
-    return { ok: false, error: e };
-  }
-}
-
 // Schedules a burst of BURST_COUNT notifications `seconds`
 // from now, spaced BURST_INTERVAL_MS apart, so a timer/alarm
 // rings repeatedly and can't be missed. Returns { key, ids }
@@ -233,7 +200,7 @@ export async function diagnoseLocalNotifications({ id = 12345, title = 'Test Ala
 // 'capacitor-failed' when the plugin is present but
 // permission/scheduling failed (handled - no fallback), or
 // null when no Capacitor plugin exists. burst:false schedules
-// a single notification (Settings 5s test button).
+// a single notification instead of a burst.
 export async function scheduleLocalNotification({ key, title, body, seconds, extra, burst = true }) {
   const plugin = getLocalNotificationsPlugin();
   if (!plugin) return null;

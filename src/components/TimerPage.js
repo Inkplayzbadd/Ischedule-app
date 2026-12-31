@@ -1193,7 +1193,7 @@ export default function TimerPage({ events = [] } = {}) {
       // closed, so leave it off and say why instead of faking on.
       try {
         alert(
-          'Notifications are not allowed, so this alarm cannot ring when the app is closed. Allow notifications (Settings > Local notifications, or iPhone Settings > Ischedule > Notifications), then turn the alarm on again.',
+          'Notifications are not allowed, so this alarm cannot ring when the app is closed. Allow notifications in iPhone Settings > Ischedule > Notifications, then turn the alarm on again.',
         );
       } catch (e) {}
       return;
