@@ -1229,7 +1229,7 @@ function AppShell() {
           !monthPagedRef.current &&
           !monthSwishRef.current &&
           Math.abs(dx) > 28 &&
-          Math.abs(dx) > Math.abs(dy) * 1.5
+          Math.abs(dx) > Math.abs(dy)
         ) {
           if (wasLabelGesture) {
             stepSelectedDayRef.current?.(dx < 0 ? 1 : -1);
@@ -1408,6 +1408,14 @@ function AppShell() {
   const finishPageDrag = useCallback(
     (dx, dy, vx = 0) => {
       const current = activeViewRef.current;
+      // Calendar-box gestures never switch views (sw125): a
+      // touch that started inside the calendar container pages
+      // the month (month responder / touch-end owns it), however
+      // hard the scroll - settle back here.
+      if (monthGestureRef.current) {
+        settleDragToCenter();
+        return;
+      }
       let target = current;
       const horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
       if (horizontal) {
@@ -1446,6 +1454,7 @@ function AppShell() {
   // (input locked during the slide).
   const switchViaDrag = useCallback(
     (target) => {
+      if (monthGestureRef.current) return false;
       if (target === activeViewRef.current) return false;
       dragSwitchedRef.current = true;
       stopDragSmoothing();
@@ -1576,7 +1585,7 @@ function AppShell() {
           !monthSwishRef.current &&
           !monthPagedRef.current &&
           Math.abs(gestureState.dx) > 12 &&
-          Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.5,
+          Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
         onPanResponderGrant: () => {
           monthGestureRef.current = true;
         },
@@ -1584,7 +1593,7 @@ function AppShell() {
           if (monthPagedRef.current || monthSwishRef.current) return;
           if (
             Math.abs(gestureState.dx) <= 28 ||
-            Math.abs(gestureState.dx) <= Math.abs(gestureState.dy) * 1.5
+            Math.abs(gestureState.dx) <= Math.abs(gestureState.dy)
           ) {
             return;
           }
@@ -1680,7 +1689,7 @@ function AppShell() {
           if (monthSwishRef.current) return;
           const mdx = moveEvent.clientX - drag.startX;
           const mdy = moveEvent.clientY - drag.startY;
-          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
+          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy)) {
             monthGestureRef.current = false;
             if (labelGestureRef.current) {
               labelGestureRef.current = false;
@@ -1732,7 +1741,7 @@ function AppShell() {
         ) {
           const mdx = upEvent.clientX - drag.startX;
           const mdy = upEvent.clientY - drag.startY;
-          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy) * 1.5) {
+          if (Math.abs(mdx) > 28 && Math.abs(mdx) > Math.abs(mdy)) {
             if (wasLabelGesture) {
               stepSelectedDayRef.current?.(mdx < 0 ? 1 : -1);
             } else {
