@@ -391,7 +391,18 @@ function AppShell() {
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
-  const [menuAnchor, setMenuAnchor] = useState(null);
+  // Estimated from the fixed header geometry up front so the
+  // pre-mounted menu popover can render (invisibly) from the first
+  // frame; toggleMenu refines it with a real measure on open.
+  const [menuAnchor, setMenuAnchor] = useState(() => {
+    const columnLeft = Math.max(0, (width - Math.min(width, 640)) / 2);
+    return {
+      x: columnLeft + spacing.lg,
+      y: insets.top + spacing.md,
+      width: 44,
+      height: 44,
+    };
+  });
   const searchAnim = useRef(new Animated.Value(0)).current;
   const searchDropAnim = useRef(new Animated.Value(0)).current;
   // Edit-mode row entrance: drops down from behind the top pill.
@@ -3398,6 +3409,7 @@ function AppShell() {
         anchorRect={menuAnchor}
         onClose={closeMenu}
         onClosed={flushPendingSheet}
+        keepMounted
         width={MENU_POPOVER.width}
         borderRadius={MENU_POPOVER.borderRadius}
         contentStyle={styles.menuPopContent}

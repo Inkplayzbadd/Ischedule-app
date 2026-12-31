@@ -1220,7 +1220,7 @@ export default function TodoCard({
                     {itemRenameTodo ? `Edit mode - ${itemRenameTodo.title}` : 'Edit mode'}
                   </Text>
                 </View>
-                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput autoCapitalize="none" keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={itemRenameDraft}
                   onChangeText={(text) => {
@@ -1323,7 +1323,7 @@ export default function TodoCard({
                     Add new item
                   </Text>
                 </View>
-                <TextInput keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                <TextInput autoCapitalize="none" keyboardAppearance="dark" inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                   style={styles.renameInput}
                   value={addDraft}
                   onChangeText={(text) => {
@@ -1996,7 +1996,9 @@ function createStyles(palette) {
     minWidth: 0,
     fontSize: 19,
     lineHeight: 25,
-    fontWeight: '600',
+    // Items read lighter/thinner than the category name (which
+    // keeps its own bolder style).
+    fontWeight: '400',
     letterSpacing: 0.1,
     color: palette.text,
   },

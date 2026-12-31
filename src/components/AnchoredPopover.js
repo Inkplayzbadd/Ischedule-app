@@ -28,6 +28,12 @@ import { animateExpand } from '../utils/motion';
  * `arrowOffset` (px from the panel's left edge to the arrow centre)
  * shifts the panel so the arrow sits near its left edge while still
  * pointing at the trigger — used by the hamburger menu.
+ *
+ * `keepMounted` (hamburger menu only): the tree stays mounted after
+ * the first measure instead of unmounting on close. Only the Modal
+ * presentation toggles (`visible={mounted}`), so opening is just a
+ * native presentation + the opacity/scale animation — no React
+ * mount/layout cost on the tap frame.
  */
 export default function AnchoredPopover({
   open,
@@ -39,6 +45,7 @@ export default function AnchoredPopover({
   contentStyle,
   solid = false,
   arrowOffset,
+  keepMounted = false,
   children,
 }) {
   const palette = useTheme();
@@ -117,7 +124,7 @@ export default function AnchoredPopover({
     return undefined;
   }, [open, anim]);
 
-  if (!mounted || !anchorRect) return null;
+  if (!anchorRect || (!keepMounted && !mounted)) return null;
 
   const popWidth = Math.min(width, 300, windowWidth - 16);
   const centerX = anchorRect.x + anchorRect.width / 2;
@@ -135,7 +142,7 @@ export default function AnchoredPopover({
   });
 
   return (
-    <Modal transparent visible animationType="none" onRequestClose={onClose}>
+    <Modal transparent visible={mounted} animationType="none" onRequestClose={onClose}>
       <View style={styles.root}>
         <Pressable
           style={styles.backdrop}
