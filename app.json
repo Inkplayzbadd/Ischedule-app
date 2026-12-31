@@ -3,7 +3,7 @@
     "name": "Schedule",
     "slug": "ischedule",
     "icon": "./assets/icon.png",
-    "version": "1.5.55",
+    "version": "1.5.56",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#000000",

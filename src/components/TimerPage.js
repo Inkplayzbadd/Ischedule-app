@@ -1321,7 +1321,14 @@ export default function TimerPage({ events = [] } = {}) {
             >
               <View style={styles.recentTexts}>
                 <Text style={[styles.recentTime, isActiveRecent ? styles.recentTimeActive : null]}>{bigText}</Text>
-                <Text style={styles.recentSub}>{timerSublabel(recent.totalSeconds, recent.label)}</Text>
+                <Text
+                  style={[
+                    styles.recentSub,
+                    { marginLeft: bigText.startsWith('1') ? 5 : 2 },
+                  ]}
+                >
+                  {timerSublabel(recent.totalSeconds, recent.label)}
+                </Text>
               </View>
               {editing ? (
                 <Pressable onPress={() => deleteRecent(recent)} accessibilityRole="button" accessibilityLabel={`Delete recent timer ${formatTimerDuration(recent.totalSeconds)}`} style={styles.recentDeleteBtn}>
@@ -1843,7 +1850,18 @@ export default function TimerPage({ events = [] } = {}) {
               </Text>
               <Text style={[styles.period, alarm.on && styles.bigTimeOn]}>{alarm.period}</Text>
             </View>
-            <Text style={styles.rowLabel} numberOfLines={1}>{baseLabelFromLabel(alarm.label)}</Text>
+            <Text
+              style={[
+                styles.rowLabel,
+                // sw202: line the label up under the time's first digit
+                // ink — a leading "1" carries a much wider left bearing
+                // at 56pt than other digits (the 11:30 case).
+                { marginLeft: String(alarm.hour).startsWith('1') ? 7 : 2 },
+              ]}
+              numberOfLines={1}
+            >
+              {baseLabelFromLabel(alarm.label)}
+            </Text>
           </Pressable>
           {editing ? renderDeleteButton(() => { cancelAlarm(alarm).catch(() => {}); setAlarms((prev) => prev.filter((a) => a.id !== alarm.id)); }, `Delete alarm ${alarm.hour}:${String(alarm.minute).padStart(2, '0')} ${alarm.period}`) : (
             <SwitchToggle
@@ -2073,9 +2091,6 @@ function createStyles(palette) {
     fontSize: 16,
     color: palette.textDim,
     marginTop: 1,
-    // sw201: inset by the big number's left side-bearing so the
-    // label's first glyph lines up under the time's first digit.
-    marginLeft: 3,
     textAlign: 'left',
   },
   deleteButton: {
@@ -2367,8 +2382,6 @@ function createStyles(palette) {
     fontSize: 15,
     color: palette.textDim,
     marginTop: 2,
-    // sw201: same optical inset as the alarm rows (44pt bearing).
-    marginLeft: 2,
     textAlign: 'left',
   },
   recentPlayBtn: {
