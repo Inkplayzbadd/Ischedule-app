@@ -267,7 +267,6 @@ function WheelColumn({ items, selectedIndex, onSelectIndex, style }) {
 
   return (
     <View style={[styles.column, style]}>
-      <View style={[styles.centerBand, { top: CENTER_SLOT * ITEM_H }]} />
       <View
         ref={wheelRef}
         {...panResponder.panHandlers}
@@ -342,6 +341,10 @@ export function TimeWheelFields({ value, onChange }) {
 
   return (
       <View style={styles.wheels}>
+        {/* sw183: one continuous selection pill behind all three
+            columns (same 40pt / radius-12 bar as TimerPage's
+            Timers/Alarm wheels) instead of per-column bands. */}
+        <View style={styles.wheelPill} pointerEvents="none" />
         <WheelColumn
           items={HOUR_ITEMS}
           selectedIndex={hour12 - 1}
@@ -379,6 +382,7 @@ export default function TimeWheel({ label, value, onChange }) {
 }
 
 function createStyles(palette) {
+  const isLight = palette === paletteLight;
   return StyleSheet.create({
   wrap: {
     marginTop: spacing.md,
@@ -425,14 +429,18 @@ function createStyles(palette) {
     // the surrounding editor ScrollView steal them (web).
     touchAction: 'none',
   },
-  centerBand: {
+  // sw183: unified single-pill centre bar — spans the whole
+  // wheels row (TimerPage wheelPill/alarmWheelPill geometry:
+  // 40pt tall, radius 12, centred on the middle row; the
+  // spacing.xs term offsets the row's paddingVertical).
+  wheelPill: {
     position: 'absolute',
-    left: 4,
-    right: 4,
-    height: ITEM_H,
-    borderRadius: radius.sm,
-    backgroundColor: palette.surface3,
-    opacity: 0.6,
+    left: 6,
+    right: 6,
+    top: spacing.xs + (WHEEL_H - 40) / 2,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: isLight ? '#E7E7EC' : '#2C2C2E',
   },
   item: {
     height: ITEM_H,
