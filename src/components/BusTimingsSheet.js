@@ -434,7 +434,7 @@ const MAP_HTML = `<!DOCTYPE html>
   .dark-sg-tiles { filter: invert(90%) hue-rotate(180deg) saturate(1.45) brightness(0.88) contrast(1.12); }
   .stop-badge-wrap { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; position: relative; z-index: 650; }
   .stop-badge {
-    width: 30px; height: 30px; border-radius: 50%;
+    width: 28px; height: 28px; border-radius: 50%;
     background: #1E3A8A; border: 2px solid #FFFFFF;
     box-shadow: 0 2px 6px rgba(0,0,0,0.55);
     display: flex; align-items: center; justify-content: center;
@@ -598,7 +598,10 @@ const MAP_HTML = `<!DOCTYPE html>
     leafletLayers.stops.clearLayers();
     (state.stops || []).forEach(function (stop) {
       if (!stop || stop.lat == null || stop.lng == null) return;
-      var icon = L.divIcon({ className: '', html: '<div class="stop-badge-wrap"><div class="' + pinClass(stop) + '">' + BUS_ICON_SVG + '</div></div>', iconSize: [36, 36], iconAnchor: [18, 18] });
+      // sw284: pixel-center the badge on the stop coord
+      // (28px/[14,14] normal, 34px/[17,17] selected, no margins).
+      var badgeSelected = !!stop.selected;
+      var icon = L.divIcon({ className: '', html: '<div class="stop-badge-wrap"><div class="' + pinClass(stop) + '">' + BUS_ICON_SVG + '</div></div>', iconSize: badgeSelected ? [34, 34] : [28, 28], iconAnchor: badgeSelected ? [17, 17] : [14, 14] });
       var marker = L.marker([stop.lat, stop.lng], { icon: icon, zIndexOffset: 800 }).addTo(leafletLayers.stops);
       marker.bindPopup(stopPopupHtml(stop));
       marker.on('click', function () {
@@ -1471,7 +1474,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
           haversineMeters(viewportCenter, b),
       );
     }
-    const capped = inBounds.slice(0, 50);
+    const capped = inBounds.slice(0, 60);
     if (selectedCode && !capped.some((stop) => stop.code === selectedCode)) {
       const selected = all.find((stop) => stop.code === selectedCode);
       if (selected) capped.push(selected);
