@@ -163,6 +163,13 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
             inputRange: [0, 1],
             outputRange: [palette.surface2, palette.bg],
           }),
+          // sw227: fade the shrinking morph box fully transparent
+          // before it reaches its tiny origin square on close, so
+          // no split-second grey box flashes at the end.
+          opacity: progress.interpolate({
+            inputRange: [0, 0.22, 1],
+            outputRange: [0, 1, 1],
+          }),
         },
       ]}
     >
