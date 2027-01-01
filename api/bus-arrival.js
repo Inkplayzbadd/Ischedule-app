@@ -6,7 +6,7 @@
 // ArriveLa2 proxy. Response shape mirrors the proxy the client
 // already consumes: { services: [{ no, operator, next, next2, next3 }] }
 const DATAMALL_URL =
-  'https://datamall2.mytransport.sg/ltaodataservice/BusArrivalv3';
+  'https://datamall2.mytransport.sg/ltaodataservice/v3/BusArrival';
 
 function numberOrNull(value) {
   const n = Number(value);
