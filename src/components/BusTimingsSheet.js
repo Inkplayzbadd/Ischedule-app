@@ -546,16 +546,18 @@ const MAP_HTML = `<!DOCTYPE html>
     if (backend !== 'leaflet' || leafletMap) return;
     var container = document.getElementById('map');
     if (container) container.innerHTML = '';
-    leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: true, dragging: true, touchZoom: true, doubleClickZoom: true, attributionControl: false, minZoom: 11, maxZoom: 19, zoomSnap: 0.5 }).setView([1.3521, 103.8198], 16);
-    // sw280: OneMap Grey (crisp vector-rendered geometry) with
-    // Retina @2x + dark filter; dark OSM on first tile error.
+    leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: true, dragging: true, touchZoom: true, doubleClickZoom: true, attributionControl: false, minZoom: 11, maxZoom: 20, zoomSnap: 0.5 }).setView([1.3521, 103.8198], 16);
+    // sw280/sw281: OneMap Grey + dark filter. detectRetina off
+    // with maxNativeZoom caps so Leaflet never requests
+    // non-existent z20 Retina tiles (404 -> blank map); it
+    // scales the crisp native tiles past native zoom instead.
     var fallbackShown = false;
-    var primaryTiles = L.tileLayer(ONEMAP_GREY_URL, { attribution: '', minZoom: 11, maxZoom: 19, detectRetina: true, className: 'dark-sg-tiles' }).addTo(leafletMap);
+    var primaryTiles = L.tileLayer(ONEMAP_GREY_URL, { attribution: '', minZoom: 11, maxNativeZoom: 19, maxZoom: 20, detectRetina: false, className: 'dark-sg-tiles' }).addTo(leafletMap);
     primaryTiles.on('tileerror', function () {
       if (fallbackShown) return;
       fallbackShown = true;
       try { leafletMap.removeLayer(primaryTiles); } catch (e) {}
-      L.tileLayer(OSM_DARK_URL, { attribution: '', minZoom: 11, maxZoom: 19, className: 'dark-sg-tiles' }).addTo(leafletMap);
+      L.tileLayer(OSM_DARK_URL, { attribution: '', minZoom: 11, maxNativeZoom: 18, maxZoom: 20, detectRetina: false, className: 'dark-sg-tiles' }).addTo(leafletMap);
     });
     leafletLayers = {
       routes: L.layerGroup().addTo(leafletMap),
