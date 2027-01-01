@@ -201,7 +201,11 @@ async function readUriBase64(uri) {
 // minutes on the hourly bands; explicit printed HH:MM-HH:MM
 // ranges still win. sw296: colored class boxes detected via
 // <canvas> getImageData supply exact block bounds; only words
-// inside each box form its class. Step C module-code line = title, room
+// inside each box form its class. sw297: when pixel detection
+// finds < 2 blocks, a spatial 2D word-cluster parser (Time-axis
+// X-boundary, header-row Y-boundary, 5 equal weekday columns,
+// lines grouped by <=28px gaps) recovers the classes so pale
+// cells never yield "No classes found". Step C module-code line = title, room
 // line = location, lecturer-name lines ignored.
 // Self-contained segment (also exercised by the sw275 harness).
 const OCR_DAY_INDEX = {
@@ -419,6 +423,246 @@ function classesFromColorBoxes(items, boxes, dayForX, minutesForY) {
   }
   return deduped;
 }
+// sw297: spatial 2D OCR word-cluster fallback. Runs whenever
+// pixel color-box detection finds < 2 blocks (e.g. pale NPal2
+// cells the canvas pass missed): the Time-axis X-boundary and
+// header-row Y-boundary are recovered from OCR words, the grid
+// right of Time is divided into 5 weekday columns, header/axis
+// words are filtered, remaining words are bucketed by column
+// (horizontal center) and grouped within each column into
+// blocks of vertically adjacent lines (gap <= 28px). Block
+// top/bottom y map to start/end on the 8:00AM-5:00PM axis rows
+// snapped to enclosing 60-minute slots (floor start, ceil end,
+// minimum 60); module-code line = title, BLK line = location.
+function classesFromSpatialClusters(items) {
+  if (!Array.isArray(items) || !items.length) return [];
+  const imgWidth = Math.max(...items.map((it) => it.x1));
+  const minX = Math.min(...items.map((it) => it.x0));
+  if (!(imgWidth > minX)) return [];
+
+  // Merge split "1:00" + "PM" axis tokens.
+  const byPos = items.slice().sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+  const merged = [];
+  for (let i = 0; i < byPos.length; i += 1) {
+    const it = byPos[i];
+    const next = byPos[i + 1];
+    if (
+      next &&
+      Math.abs(next.cy - it.cy) <= Math.max(8, it.h) &&
+      /^\d{1,2}[:.]\d{2}$/.test(it.text.trim()) &&
+      /^(AM|PM)$/i.test(next.text.trim())
+    ) {
+      merged.push({
+        ...it,
+        text: `${it.text.trim()}${next.text.trim().toUpperCase()}`,
+        x1: next.x1,
+        cx: (it.x0 + next.x1) / 2,
+      });
+      i += 1;
+      continue;
+    }
+    merged.push(it);
+  }
+
+  // Time-axis X-boundary: the 8:00AM..6:00PM labels form the
+  // leftmost time-token cluster (shared left edge); gridLeft is
+  // that cluster's right edge, plus the "Time" caption when it
+  // sits in the same gutter.
+  const timeTokens = merged.filter(
+    (it) => ocrTimeToMinutes(it.text) != null,
+  );
+  if (!timeTokens.length) return [];
+  const minTimeX0 = Math.min(...timeTokens.map((it) => it.x0));
+  const axisLabels = timeTokens.filter((it) => it.x0 <= minTimeX0 + 60);
+  let gridLeft = minX;
+  for (const it of axisLabels) gridLeft = Math.max(gridLeft, it.x1);
+  for (const it of merged) {
+    if (ocrCleanWord(it.text) === 'time' && it.x0 <= minX + 60) {
+      gridLeft = Math.max(gridLeft, it.x1);
+    }
+  }
+  if (!(imgWidth > gridLeft)) return [];
+
+  // Header-row Y-boundary from the earliest weekday labels.
+  const headerByDay = new Map();
+  for (const it of items) {
+    const d = ocrDayFromWord(it.text);
+    if (d && (!headerByDay.has(d) || it.cy < headerByDay.get(d).cy)) {
+      headerByDay.set(d, it);
+    }
+  }
+  let headerBottom = null;
+  if (headerByDay.size) {
+    headerBottom = Math.max(...[...headerByDay.values()].map((it) => it.y1));
+  }
+
+  // Grid right edge: full image width, unless a Saturday header
+  // column follows Friday - then Friday's right edge is its
+  // header center plus half the Thu->Fri spacing, so the five
+  // equal weekday columns span Mon..Fri only.
+  let gridRight = imgWidth;
+  const friH = headerByDay.get(5);
+  const thuH = headerByDay.get(4);
+  const satH = headerByDay.get(6);
+  if (friH && thuH && satH && satH.cx > friH.cx && friH.cx > thuH.cx) {
+    const friRight = friH.cx + (friH.cx - thuH.cx) / 2;
+    if (friRight > gridLeft && friRight < gridRight) gridRight = friRight;
+  }
+  const colW = (gridRight - gridLeft) / 5;
+  if (!(colW > 0)) return [];
+  const dayForCx = (cx) =>
+    Math.max(1, Math.min(5, Math.floor((cx - gridLeft) / colW) + 1));
+
+  // 8:00AM-5:00PM axis row Y-positions -> linear minutes fit.
+  const labelByMin = new Map();
+  for (const it of axisLabels
+    .slice()
+    .sort((a, b) => a.cy - b.cy || a.cx - b.cx)) {
+    const mins = ocrTimeToMinutes(it.text);
+    if (mins != null && mins >= 480 && mins <= 1080 && !labelByMin.has(mins)) {
+      labelByMin.set(mins, it.cy);
+    }
+  }
+  const labelPoints = [];
+  for (const pt of [...labelByMin.entries()]
+    .map(([mins, y]) => ({ mins, y }))
+    .sort((a, b) => a.y - b.y)) {
+    if (
+      !labelPoints.length ||
+      pt.mins > labelPoints[labelPoints.length - 1].mins
+    ) {
+      labelPoints.push(pt);
+    }
+  }
+  const minutesForY = (y) => {
+    if (labelPoints.length < 2) return null;
+    const first = labelPoints[0];
+    const last = labelPoints[labelPoints.length - 1];
+    const dy = last.y - first.y;
+    if (!dy) return null;
+    const slope = (last.mins - first.mins) / dy;
+    if (!(slope > 0)) return null;
+    return Math.max(
+      0,
+      Math.min(1439, Math.round(first.mins + (y - first.y) * slope)),
+    );
+  };
+  const floor60 = (v) => (v == null ? null : Math.floor(v / 60) * 60);
+  const ceil60 = (v) => (v == null ? null : Math.ceil(v / 60) * 60);
+
+  // Filter header/time-axis words; bucket the rest by column.
+  const byDayWords = new Map();
+  for (const it of items) {
+    if (it.cx < gridLeft) continue;
+    if (ocrCleanWord(it.text) === 'time') continue;
+    if (ocrDayFromWord(it.text) != null) continue;
+    if (ocrTimeToMinutes(it.text) != null) continue;
+    if (/^(AM|PM)$/i.test(it.text.trim())) continue;
+    if (headerBottom != null && it.cy <= headerBottom) continue;
+    const day = dayForCx(it.cx);
+    if (!byDayWords.has(day)) byDayWords.set(day, []);
+    byDayWords.get(day).push(it);
+  }
+  if (!byDayWords.size) return [];
+
+  const out = [];
+  for (let day = 1; day <= 5; day += 1) {
+    const words = (byDayWords.get(day) || [])
+      .slice()
+      .sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+    if (!words.length) continue;
+    // Visual lines first (same-line words share a baseline band).
+    const lines = [];
+    for (const it of words) {
+      let line = null;
+      for (const cand of lines) {
+        if (Math.abs(it.cy - cand.cy) <= Math.max(8, cand.h * 0.6)) {
+          line = cand;
+          break;
+        }
+      }
+      if (!line) {
+        line = { words: [], cy: it.cy, h: it.h, y0: it.y0, y1: it.y1 };
+        lines.push(line);
+      }
+      line.words.push(it);
+      line.y0 = Math.min(line.y0, it.y0);
+      line.y1 = Math.max(line.y1, it.y1);
+      line.h = Math.max(line.h, it.h);
+    }
+    lines.sort((a, b) => a.y0 - b.y0);
+    // Blocks: consecutive lines whose vertical gap is <= 28px.
+    const blocks = [];
+    for (const line of lines) {
+      const prevBlock = blocks[blocks.length - 1];
+      if (prevBlock && line.y0 - prevBlock.y1 <= 28) {
+        prevBlock.lines.push(line);
+        prevBlock.y1 = Math.max(prevBlock.y1, line.y1);
+      } else {
+        blocks.push({ lines: [line], y0: line.y0, y1: line.y1 });
+      }
+    }
+    for (const block of blocks) {
+      let title = '';
+      let location = '';
+      let explicitRange = null;
+      for (const line of block.lines) {
+        line.words.sort((a, b) => a.cx - b.cx);
+        const lineText = line.words.map((w) => w.text).join(' ');
+        const range = ocrExtractTimeRange(lineText);
+        if (range && !explicitRange) explicitRange = range;
+        let rest = lineText;
+        if (range) {
+          rest = `${lineText.slice(0, range.index)} ${lineText.slice(
+            range.index + range.matched.length,
+          )}`;
+        }
+        const loc = ocrExtractLocation(rest);
+        if (loc.location && !location) location = loc.location;
+        const cand = ocrTitleFromRest(loc.rest);
+        if (!cand) continue;
+        if (!title) {
+          title = cand;
+          continue;
+        }
+        const toks = cand.split(/\s+/).filter(Boolean);
+        const lecturerLike =
+          !loc.location &&
+          toks.length >= 2 &&
+          toks.length <= 4 &&
+          toks.every((tok) => /^[A-Za-z][A-Za-z'.-]*$/.test(tok));
+        if (lecturerLike && !location) continue;
+        if (/\d/.test(cand)) title = `${title} ${cand}`.trim();
+      }
+      if (!title || title.replace(/[^A-Za-z]/g, '').length < 2) continue;
+      let startMin;
+      let endMin;
+      if (explicitRange && explicitRange.endMin > explicitRange.startMin) {
+        startMin = explicitRange.startMin;
+        endMin = explicitRange.endMin;
+      } else {
+        startMin = floor60(minutesForY(block.y0));
+        endMin = ceil60(minutesForY(block.y1));
+        if (startMin == null || endMin == null) continue;
+      }
+      if (endMin <= startMin) endMin = startMin + 60;
+      out.push({ title, location, dayOfWeek: day, startMin, endMin });
+    }
+  }
+  out.sort(
+    (a2, b2) => a2.dayOfWeek - b2.dayOfWeek || a2.startMin - b2.startMin,
+  );
+  const seen = new Set();
+  const deduped = [];
+  for (const c of out) {
+    const key = `${c.title.toUpperCase()}|${c.dayOfWeek}|${c.startMin}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(c);
+    if (deduped.length >= 80) break;
+  }
+  return deduped;
+}
 function classesFromOcr(data, boxes) {
   const rawWords =
     Array.isArray(data?.words) && data.words.length
@@ -564,12 +808,17 @@ function classesFromOcr(data, boxes) {
   };
 
   // sw296: colored-box path first - exact block bounds; only
-  // words inside each box form its class. Falls through to the
-  // word-geometry path only when no boxes/words matched.
-  if (Array.isArray(boxes) && boxes.length) {
+  // words inside each box form its class. sw297: when pixel
+  // detection returns < 2 blocks (pale cells missed), the
+  // spatial 2D word-cluster fallback runs next so a scan with
+  // OCR words never comes back as "No classes found"; the
+  // word-geometry path below remains the last resort.
+  if (Array.isArray(boxes) && boxes.length >= 2) {
     const boxed = classesFromColorBoxes(items, boxes, dayForX, minutesForY);
     if (boxed.length) return boxed;
   }
+  const clustered = classesFromSpatialClusters(items);
+  if (clustered.length) return clustered;
 
   // Group words into visual lines, then split at day boundaries.
   const sortedWords = items.slice().sort((a, b) => a.cy - b.cy || a.cx - b.cx);
@@ -739,8 +988,8 @@ function classesFromOcr(data, boxes) {
   return out;
 }
 
-// sw296: detect contiguous saturated/colored class-cell
-// rectangles (cyan/aqua, yellow/amber NPal2 blocks) on a
+// sw296/sw297: detect contiguous saturated/colored class-cell
+// rectangles (pastel cyan + pastel yellow NPal2 blocks) on a
 // <canvas> via getImageData, ignoring white/light-grey grid
 // background. Sampled on a 4px grid with union-find components;
 // returns exact [x0,y0,x1,y1] boxes in image pixels.
@@ -791,7 +1040,15 @@ async function detectColoredClassBoxes(imageDataUrl) {
       if (a < 128) continue;
       const mx = Math.max(r, g, b);
       const mn = Math.min(r, g, b);
-      if (mx - mn >= 40 && mx >= 80) colored[gy * gw + gx] = 1;
+      // sw297 pastel NPal2 cells: cyan R<180,G>210,B>210 and
+      // yellow R>210,G>210,B<180 (white/light-grey grid fails
+      // both); strongly saturated cells still pass as before.
+      const isPastelCyan = r < 180 && g > 210 && b > 210;
+      const isPastelYellow = r > 210 && g > 210 && b < 180;
+      const isSaturated = mx - mn >= 40 && mx >= 80;
+      if (isPastelCyan || isPastelYellow || isSaturated) {
+        colored[gy * gw + gx] = 1;
+      }
     }
   }
   const parent = new Int32Array(gw * gh);
@@ -856,8 +1113,9 @@ async function detectColoredClassBoxes(imageDataUrl) {
 // dynamic import keeps the engine out of the initial bundle
 // until a scan is actually tapped.
 async function scanTimetableImage(imageDataUrl, onProgress) {
-  // sw296: colored-box detection runs alongside OCR; boxes map
-  // words/times geometrically, OCR-only geometry is the fallback.
+  // sw296/sw297: colored-box detection runs alongside OCR; boxes
+  // map words/times geometrically, and < 2 boxes falls back to
+  // the spatial 2D word-cluster parser inside classesFromOcr.
   const boxesPromise = detectColoredClassBoxes(imageDataUrl).catch(() => []);
   const mod = await import('tesseract.js');
   const Tesseract = mod.default || mod;
