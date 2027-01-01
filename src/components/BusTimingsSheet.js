@@ -426,7 +426,7 @@ const MAP_HTML = `<!DOCTYPE html>
   .leaflet-control-attribution { display: none !important; }
   .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
   .osm-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%); }
-  .dark-sg-tiles { filter: invert(92%) hue-rotate(190deg) brightness(0.88) contrast(1.15) saturate(1.25); }
+  .dark-sg-tiles { filter: invert(90%) hue-rotate(180deg) saturate(1.45) brightness(0.88) contrast(1.12); }
   .stop-badge-wrap { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; position: relative; z-index: 650; }
   .stop-badge {
     width: 30px; height: 30px; border-radius: 50%;
@@ -484,7 +484,7 @@ const MAP_HTML = `<!DOCTYPE html>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   var ONEMAP_NIGHT_URL = 'https://www.onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png';
-  var ONEMAP_GREY_URL = 'https://www.onemap.gov.sg/maps/tiles/Grey/{z}/{x}/{y}.png';
+  var ONEMAP_ORIGINAL_URL = 'https://www.onemap.gov.sg/maps/tiles/Original/{z}/{x}/{y}.png';
   var OSM_DARK_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   var latestState = null;
   var backend = 'leaflet';
@@ -547,12 +547,13 @@ const MAP_HTML = `<!DOCTYPE html>
     var container = document.getElementById('map');
     if (container) container.innerHTML = '';
     leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: true, dragging: true, touchZoom: true, doubleClickZoom: true, attributionControl: false, minZoom: 11, maxZoom: 20, zoomSnap: 0.5 }).setView([1.3521, 103.8198], 16);
-    // sw280/sw281: OneMap Grey + dark filter. detectRetina off
-    // with maxNativeZoom caps so Leaflet never requests
-    // non-existent z20 Retina tiles (404 -> blank map); it
-    // scales the crisp native tiles past native zoom instead.
+    // sw280-sw282: full-color OneMap Original + tuned dark
+    // filter (navy water, emerald parks, white labels).
+    // detectRetina off with maxNativeZoom caps so Leaflet never
+    // requests non-existent z20 Retina tiles (404 -> blank
+    // map); it scales crisp native tiles past native zoom.
     var fallbackShown = false;
-    var primaryTiles = L.tileLayer(ONEMAP_GREY_URL, { attribution: '', minZoom: 11, maxNativeZoom: 19, maxZoom: 20, detectRetina: false, className: 'dark-sg-tiles' }).addTo(leafletMap);
+    var primaryTiles = L.tileLayer(ONEMAP_ORIGINAL_URL, { attribution: '', minZoom: 11, maxNativeZoom: 19, maxZoom: 20, detectRetina: false, className: 'dark-sg-tiles' }).addTo(leafletMap);
     primaryTiles.on('tileerror', function () {
       if (fallbackShown) return;
       fallbackShown = true;
@@ -805,7 +806,7 @@ const MAP_HTML = `<!DOCTYPE html>
         var wx = ((tx % n) + n) % n;
         var left = Math.round(tx * 256 - (cw.x - W / 2));
         var top = Math.round(ty * 256 - (cw.y - H / 2));
-        html += '<img alt="" draggable="false" class="dark-sg-tiles" data-onemap="1" data-x="' + wx + '" data-y="' + ty + '" src="https://www.onemap.gov.sg/maps/tiles/Grey/' + zoom + '/' + wx + '/' + ty + '.png" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
+        html += '<img alt="" draggable="false" class="dark-sg-tiles" data-onemap="1" data-x="' + wx + '" data-y="' + ty + '" src="https://www.onemap.gov.sg/maps/tiles/Original/' + zoom + '/' + wx + '/' + ty + '.png" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
       }
     }
     (state.routeLines || []).forEach(function (line) {
