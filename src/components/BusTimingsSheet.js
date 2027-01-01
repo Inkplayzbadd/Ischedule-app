@@ -35,6 +35,7 @@ import useKeyboardHeight, {
   MODAL_SCROLL_WEB_STYLE,
 } from '../hooks/useKeyboardHeight';
 import { readSavedBusStops, writeSavedBusStops } from '../data/localStore';
+import { SG_BUS_STOPS_SEED } from '../data/sgBusStopsSeed';
 
 // sw253/sw255/sw256/sw257: full-screen Singabus-style bus tracker.
 // Top ~44%: full-width dark Leaflet map (web iframe via srcDoc,
@@ -176,15 +177,30 @@ let directoryPromise = null;
 
 // sw277: busrouter dataset first; if CORS/network blocks it,
  // fall back to our /api/bus-stops proxy (same JSON shape).
+let directoryLastSource = 'network';
+
 async function fetchStopsDirectoryJson() {
   try {
     const response = await fetch(STOPS_DIRECTORY_URL);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    directoryLastSource = 'network';
     return await response.json();
   } catch (e) {
-    const fallback = await fetch('/api/bus-stops');
-    if (!fallback.ok) throw new Error(`HTTP ${fallback.status}`);
-    return fallback.json();
+    try {
+      const fallback = await fetch('/api/bus-stops');
+      if (!fallback.ok) throw new Error(`HTTP ${fallback.status}`);
+      directoryLastSource = 'api';
+      return await fallback.json();
+    } catch (e2) {
+      // sw279: bundled seed keeps badges rendering when both
+      // directory sources are unreachable (e.g. local preview).
+      directoryLastSource = 'seed';
+      const seeded = {};
+      for (const stop of SG_BUS_STOPS_SEED) {
+        seeded[stop.code] = [stop.lng, stop.lat, stop.label, stop.road];
+      }
+      return seeded;
+    }
   }
 }
 
@@ -202,6 +218,38 @@ async function loadStopsDirectory() {
       });
   }
   return directoryPromise;
+}
+
+function getDirectorySource() {
+  return directoryLastSource;
+}
+
+// sw279: CORS-free Overpass viewport fallback (bus_stop nodes
+// inside the visible bounds) for when the directory sources
+// failed but the user is panned around Singapore at zoom>=14.
+async function fetchOverpassBusStops(bounds) {
+  const query =
+    `[out:json][timeout:20];(node["highway"="bus_stop"](${bounds.south},${bounds.west},${bounds.north},${bounds.east}););out body;`;
+  const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(query)}`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
+  const json = await response.json();
+  const entries = [];
+  for (const el of Array.isArray(json?.elements) ? json.elements : []) {
+    const lat = finiteNumber(el?.lat);
+    const lng = finiteNumber(el?.lon);
+    if (lat == null || lng == null) continue;
+    const tags = el.tags || {};
+    const code = String(tags.ref || '').trim() || `ov${el.id}`;
+    entries.push({
+      code,
+      label: String(tags.name || tags.ref || code).trim() || code,
+      road: String(tags['addr:street'] || '').trim(),
+      lat,
+      lng,
+    });
+  }
+  return entries;
 }
 
 // routes.min.json: { serviceNo: [encodedPolyline per direction] }
@@ -375,6 +423,7 @@ const MAP_HTML = `<!DOCTYPE html>
 <style>
   html, body, #map { height: 100%; margin: 0; background: #101114; overflow: hidden; }
   .leaflet-container { background: #101114; }
+  .leaflet-control-attribution { display: none !important; }
   .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
   .osm-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%); }
   .stop-badge-wrap { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; position: relative; z-index: 650; }
@@ -412,10 +461,10 @@ const MAP_HTML = `<!DOCTYPE html>
   }
   .zoom-controls {
     position: absolute; right: 12px; bottom: 62px; z-index: 800;
-    display: flex; flex-direction: column; gap: 8px;
+    display: flex; flex-direction: column; gap: 4px;
   }
   .zoom-controls button {
-    width: 40px; height: 40px; border-radius: 10px;
+    width: 40px; height: 40px; border-radius: 12px;
     border: 1px solid rgba(255, 255, 255, 0.28);
     background: rgba(16, 17, 20, 0.88); color: #FFFFFF;
     font-size: 22px; line-height: 1; cursor: pointer;
@@ -434,6 +483,8 @@ const MAP_HTML = `<!DOCTYPE html>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   var ONEMAP_NIGHT_URL = 'https://www.onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png';
+  var ESRI_DARK_BASE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+  var ESRI_DARK_LABELS_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
   var OSM_DARK_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   var latestState = null;
   var backend = 'leaflet';
@@ -495,14 +546,18 @@ const MAP_HTML = `<!DOCTYPE html>
     if (backend !== 'leaflet' || leafletMap) return;
     var container = document.getElementById('map');
     if (container) container.innerHTML = '';
-    leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: true, dragging: true, touchZoom: true, doubleClickZoom: true, attributionControl: true, minZoom: 11, maxZoom: 19, zoomSnap: 0.5 }).setView([1.3521, 103.8198], 16);
-    var osmFallbackShown = false;
-    var primaryTiles = L.tileLayer(ONEMAP_NIGHT_URL, { attribution: 'OneMap &copy; SLA', minZoom: 11, maxZoom: 19 }).addTo(leafletMap);
+    leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: true, dragging: true, touchZoom: true, doubleClickZoom: true, attributionControl: false, minZoom: 11, maxZoom: 19, zoomSnap: 0.5 }).setView([1.3521, 103.8198], 16);
+    // sw279: crisp Retina Esri Dark Gray Canvas base + labels
+    // (detectRetina requests @2x tiles on HiDPI displays).
+    var fallbackShown = false;
+    var primaryTiles = L.tileLayer(ESRI_DARK_BASE_URL, { attribution: '', detectRetina: true, maxNativeZoom: 16, maxZoom: 19 }).addTo(leafletMap);
+    var labelTiles = L.tileLayer(ESRI_DARK_LABELS_URL, { attribution: '', detectRetina: true, maxNativeZoom: 16, maxZoom: 19, pane: 'shadowPane' }).addTo(leafletMap);
     primaryTiles.on('tileerror', function () {
-      if (osmFallbackShown) return;
-      osmFallbackShown = true;
+      if (fallbackShown) return;
+      fallbackShown = true;
       try { leafletMap.removeLayer(primaryTiles); } catch (e) {}
-      L.tileLayer(OSM_DARK_URL, { attribution: '&copy; OpenStreetMap contributors', minZoom: 11, maxZoom: 19, className: 'osm-dark-tiles' }).addTo(leafletMap);
+      try { leafletMap.removeLayer(labelTiles); } catch (e) {}
+      L.tileLayer(ONEMAP_NIGHT_URL, { attribution: '', minZoom: 11, maxZoom: 19 }).addTo(leafletMap);
     });
     leafletLayers = {
       routes: L.layerGroup().addTo(leafletMap),
@@ -673,9 +728,8 @@ const MAP_HTML = `<!DOCTYPE html>
         var y = t.getAttribute('data-y');
         t.removeAttribute('data-onemap');
         if (x != null && y != null) {
-          t.src = 'https://tile.openstreetmap.org/' + domZoom + '/' + x + '/' + y + '.png';
+          t.src = 'https://www.onemap.gov.sg/maps/tiles/Night/' + domZoom + '/' + x + '/' + y + '.png';
         }
-        if (t.classList && t.classList.add) t.classList.add('osm-dark-tiles');
       }, true);
     }
     // sw276: pointer-drag pan + wheel/trackpad zoom (DOM tier).
@@ -751,7 +805,7 @@ const MAP_HTML = `<!DOCTYPE html>
         var wx = ((tx % n) + n) % n;
         var left = Math.round(tx * 256 - (cw.x - W / 2));
         var top = Math.round(ty * 256 - (cw.y - H / 2));
-        html += '<img alt="" draggable="false" data-onemap="1" data-x="' + wx + '" data-y="' + ty + '" src="https://www.onemap.gov.sg/maps/tiles/Night/' + zoom + '/' + wx + '/' + ty + '.png" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
+        html += '<img alt="" draggable="false" data-onemap="1" data-x="' + wx + '" data-y="' + ty + '" src="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/' + zoom + '/' + ty + '/' + wx + '" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
       }
     }
     (state.routeLines || []).forEach(function (line) {
@@ -848,6 +902,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [query, setQuery] = useState('');
   const [directory, setDirectory] = useState(null);
   const [directoryStatus, setDirectoryStatus] = useState('idle'); // idle|loading|ready|error
+  const [directorySource, setDirectorySource] = useState('network'); // sw279: network|api|seed
   const searchInputRef = useRef(null);
 
   const [userLocation, setUserLocation] = useState(null);
@@ -1015,6 +1070,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
       .then((list) => {
         if (cancelled) return;
         setDirectory(list);
+        setDirectorySource(getDirectorySource());
         setDirectoryStatus('ready');
       })
       .catch(() => {
@@ -1024,6 +1080,33 @@ export default function BusTimingsSheet({ visible, onClose }) {
       cancelled = true;
     };
   }, [visible, directoryStatus]);
+
+  // sw279: Overpass viewport fallback - only when the directory
+  // sources failed (error) or fell back to the bundled seed.
+  const overpassSeqRef = useRef(0);
+  useEffect(() => {
+    if (!visible || !isWeb) return undefined;
+    if (!mapBounds || mapBounds.zoom < 14) return undefined;
+    if (directoryStatus !== 'error' && directorySource !== 'seed') {
+      return undefined;
+    }
+    const seq = (overpassSeqRef.current += 1);
+    const timer = setTimeout(() => {
+      fetchOverpassBusStops(mapBounds)
+        .then((entries) => {
+          if (seq !== overpassSeqRef.current || !entries.length) return;
+          setDirectory((prev) => {
+            const byCode = new Map();
+            for (const stop of prev || []) byCode.set(stop.code, stop);
+            for (const stop of entries) byCode.set(stop.code, stop);
+            return [...byCode.values()];
+          });
+          if (directoryStatus === 'error') setDirectoryStatus('ready');
+        })
+        .catch(() => {});
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [directorySource, directoryStatus, isWeb, mapBounds, visible]);
 
   const savedCodes = useMemo(
     () => new Set(stops.map((stop) => stop.code)),
@@ -1382,7 +1465,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
           haversineMeters(viewportCenter, b),
       );
     }
-    const capped = inBounds.slice(0, 45);
+    const capped = inBounds.slice(0, 50);
     if (selectedCode && !capped.some((stop) => stop.code === selectedCode)) {
       const selected = all.find((stop) => stop.code === selectedCode);
       if (selected) capped.push(selected);
@@ -1820,12 +1903,12 @@ export default function BusTimingsSheet({ visible, onClose }) {
                       ]}
                     >
                       {locating ? (
-                        <ActivityIndicator size="small" color={ACCENT} />
+                        <ActivityIndicator size="small" color="#FFFFFF" />
                       ) : (
                         <Ionicons
                           name="locate-outline"
                           size={21}
-                          color={ACCENT}
+                          color="#FFFFFF"
                         />
                       )}
                     </Pressable>
@@ -2104,12 +2187,12 @@ function createStyles(palette) {
     },
     nearMeFab: {
       position: 'absolute',
-      right: 14,
+      right: 12,
       bottom: 14,
-      width: 46,
-      height: 46,
-      borderRadius: 23,
-      backgroundColor: PANEL_SURFACE,
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      backgroundColor: ACCENT,
       borderWidth: 1,
       borderColor: 'rgba(255, 255, 255, 0.14)',
       alignItems: 'center',
