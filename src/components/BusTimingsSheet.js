@@ -48,7 +48,7 @@ const STOPS_DIRECTORY_URL = 'https://data.busrouter.sg/v1/stops.min.json';
 const ROUTES_URL = 'https://data.busrouter.sg/v1/routes.min.json';
 const arrivalsUrlFor = (code) =>
   `https://arrivelah2.busrouter.sg/?id=${encodeURIComponent(code)}`;
-const REFRESH_INTERVAL_MS = 20000;
+const REFRESH_INTERVAL_MS = 15000;
 const NEARBY_RADIUS_M = 600;
 
 const LOAD_COLORS = {
@@ -245,25 +245,37 @@ function sortServices(services) {
   });
 }
 
-// Live minutes from the ISO `time` when present, else the proxy's
-// duration_ms. <= 1 min reads "Arr"; nothing scheduled reads "-".
-function arrivalMinutes(bus, now) {
-  if (!bus || typeof bus !== 'object') return null;
-  if (typeof bus.duration_ms === 'number' && Number.isFinite(bus.duration_ms)) {
-    return Math.floor(bus.duration_ms / 60000);
-  }
+// sw256: countdown strictly from the ISO arrival timestamp
+// (never the proxy's static duration_ms, which drifts as its
+// cache ages). "Arr" while arrival is within
+// [-45000ms, 60000ms] (bus at the bay, slightly overdue ok);
+// older than -45000ms or no timestamp reads "-".
+const ARR_DUE_EARLY_MS = -45000;
+const ARR_DUE_LATE_MS = 60000;
+
+function arrivalInfo(bus, nowMs) {
+  const dash = { label: '—', mins: null, arrivalMs: null };
+  if (!bus || typeof bus !== 'object') return dash;
   const rawTime = bus.time || bus.estimatedArrival || bus.EstimatedArrival;
-  const parsed = rawTime ? Date.parse(rawTime) : NaN;
-  if (Number.isFinite(parsed)) {
-    return Math.floor((parsed - now) / 60000);
-  }
-  return null;
+  const arrivalMs = rawTime ? Date.parse(rawTime) : NaN;
+  if (!Number.isFinite(arrivalMs)) return dash;
+  const diff = arrivalMs - nowMs;
+  if (diff < ARR_DUE_EARLY_MS) return dash;
+  if (diff <= ARR_DUE_LATE_MS) return { label: 'Arr', mins: 0, arrivalMs };
+  const mins = Math.floor(diff / 60000);
+  return { label: `${mins} min`, mins, arrivalMs };
 }
 
-function arrivalLabel(bus, now) {
-  const mins = arrivalMinutes(bus, now);
-  if (mins == null) return '—';
-  return mins <= 1 ? 'Arr' : `${mins} min`;
+// monitored === 0 means the bus has not left the interchange yet
+// (static schedule estimate, no live GPS) - prefix with "~".
+function isScheduledBus(bus) {
+  return Number(bus?.monitored) === 0;
+}
+
+function arrivalLabel(bus, nowMs) {
+  const { label } = arrivalInfo(bus, nowMs);
+  if (label === '—') return label;
+  return isScheduledBus(bus) ? `~${label}` : label;
 }
 
 function loadColorFor(bus) {
@@ -275,7 +287,9 @@ function busGpsCoords(bus) {
   if (!bus || typeof bus !== 'object') return null;
   const lat = finiteNumber(bus.lat ?? bus.latitude);
   const lng = finiteNumber(bus.lng ?? bus.longitude);
-  return lat != null && lng != null ? { lat, lng } : null;
+  if (lat == null || lng == null) return null;
+  if (lat === 0 && lng === 0) return null;
+  return { lat, lng };
 }
 
 // Leaflet map document (web only, rendered via iframe srcDoc).
@@ -487,9 +501,33 @@ export default function BusTimingsSheet({ visible, onClose }) {
     const seq = (fetchSeqRef.current += 1);
     setLoading(true);
     try {
-      const response = await fetch(arrivalsUrlFor(code));
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
+      let data = null;
+      // sw256: on web, prefer the direct LTA DataMall proxy
+      // (api/bus-arrival.js; needs LTA_API_KEY server-side). Any
+      // failure - not configured, 4xx/5xx, offline preview -
+      // falls back automatically to the BusRouter ArriveLa2 proxy.
+      if (Platform.OS === 'web') {
+        try {
+          const proxied = await fetch(
+            `/api/bus-arrival?code=${encodeURIComponent(code)}&_t=${Date.now()}`,
+            { cache: 'no-store' },
+          );
+          if (proxied.ok) {
+            const parsed = await proxied.json();
+            if (Array.isArray(parsed?.services)) data = parsed;
+          }
+        } catch (e) {
+          data = null;
+        }
+      }
+      if (!data) {
+        const response = await fetch(
+          `${arrivalsUrlFor(code)}&_t=${Date.now()}`,
+          { cache: 'no-store' },
+        );
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        data = await response.json();
+      }
       if (seq !== fetchSeqRef.current) return;
       const list = Array.isArray(data?.services) ? data.services : [];
       setServices(sortServices(list));
@@ -504,7 +542,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
     }
   }, []);
 
-  // Fetch on selection/open, then auto-refresh every 20s while open.
+  // Fetch on selection/open, then auto-refresh every 15s while open.
   useEffect(() => {
     if (!visible || !selectedCode) return undefined;
     fetchArrivals(selectedCode);
@@ -514,6 +552,14 @@ export default function BusTimingsSheet({ visible, onClose }) {
     );
     return () => clearInterval(timer);
   }, [visible, selectedCode, fetchArrivals]);
+
+  // sw256: 1s ticker while open, so ISO-based countdowns tick
+  // down smoothly between polls instead of jumping every 15s.
+  useEffect(() => {
+    if (!visible) return undefined;
+    const ticker = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(ticker);
+  }, [visible]);
 
   // Directory loads lazily on first open/search and is then cached
   // for the session (module-level), powering search + map pins.
@@ -619,6 +665,16 @@ export default function BusTimingsSheet({ visible, onClose }) {
 
   const gpsMissing = Boolean(
     plottedKey && plottedService && plottedBuses.length === 0,
+  );
+
+  const hasScheduledEstimate = useMemo(
+    () =>
+      services.some((service) =>
+        [service?.next, service?.next2, service?.next3].some((bus) =>
+          isScheduledBus(bus),
+        ),
+      ),
+    [services],
   );
 
   const selectStop = useCallback((code) => {
@@ -889,6 +945,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
                   style={[
                     styles.arrivalLabel,
                     busIndex === 0 && styles.arrivalLabelNext,
+                    isScheduledBus(bus) && styles.arrivalLabelScheduled,
                   ]}
                   numberOfLines={1}
                 >
@@ -1342,6 +1399,12 @@ export default function BusTimingsSheet({ visible, onClose }) {
                       </Text>
                     ) : null}
 
+                    {hasScheduledEstimate ? (
+                      <Text style={styles.scheduledLegend}>
+                        ~ Scheduled estimate (GPS not yet active)
+                      </Text>
+                    ) : null}
+
                     {error ? (
                       <View style={styles.errorBanner}>
                         <Ionicons
@@ -1373,7 +1436,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
 
                     {lastUpdated ? (
                       <Text style={styles.updatedText}>
-                        Updated {formatClock(lastUpdated)} · refreshes every 20s ·
+                        Updated {formatClock(lastUpdated)} · refreshes every 15s ·
                         LTA DataMall via BusRouter SG
                       </Text>
                     ) : null}
@@ -1882,12 +1945,20 @@ function createStyles(palette) {
     arrivalLabelNext: {
       color: palette.accentText,
     },
+    arrivalLabelScheduled: {
+      color: palette.textFaint,
+    },
     arrivalSlotMeta: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
     },
     arrivalSlotCaption: {
+      fontSize: 11,
+      fontWeight: '500',
+      color: palette.textFaint,
+    },
+    scheduledLegend: {
       fontSize: 11,
       fontWeight: '500',
       color: palette.textFaint,
