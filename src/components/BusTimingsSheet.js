@@ -157,7 +157,12 @@ function normalizeDirectory(json) {
   const list = [];
   for (const [code, entry] of Object.entries(json)) {
     if (!Array.isArray(entry)) continue;
-    const label = String(entry[2] || '').trim();
+    // sw283: strictly bus-only UI - drop 'Stn' suffixes from
+    // directory stop names (codes/coords unchanged).
+    const label = String(entry[2] || '')
+      .trim()
+      .replace(/\s+Stn\.?$/i, '')
+      .trim();
     const road = String(entry[3] || '').trim();
     if (!label && !road) continue;
     const coords = normalizeSingaporeCoords(entry[0], entry[1]);

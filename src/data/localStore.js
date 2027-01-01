@@ -296,7 +296,7 @@ const DEFAULT_BUS_STOPS = [
   },
   {
     code: '42059',
-    label: 'King Albert Park Stn',
+    label: 'King Albert Park',
     road: 'Bt Timah Rd',
     lat: 1.33565,
     lng: 103.78345,
@@ -362,7 +362,11 @@ function sanitizeBusStops(list) {
     }
     stops.push({
       code,
-      label: String(item.label || '').trim() || code,
+      label:
+        String(item.label || '')
+          .trim()
+          .replace(/\s+Stn\.?$/i, '')
+          .trim() || code,
       road: String(item.road || '').trim(),
       lat: outLat,
       lng: outLng,
