@@ -2,7 +2,15 @@
 // build by default, whose tslib default-import interop throws at
 // runtime ("Cannot destructure property '__extends' ...") and takes
 // the whole app down. The CJS build requires tslib normally.
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib/cjs/index.js';
+import {
+  PDFDocument,
+  StandardFonts,
+  concatTransformationMatrix,
+  drawObject,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+} from 'pdf-lib/cjs/index.js';
 
 /**
  * Turn picked photos/files into a single PDF (pure JS, no RN imports
@@ -220,6 +228,80 @@ export function readJpegOrientation(bytes) {
 }
 
 /**
+ * Stored pixel dimensions of a JPEG from its SOF marker, or null
+ * when unparsable. These are the RAW stored dimensions - apply
+ * displaySizeForOrientation() for the EXIF-displayed size.
+ */
+export function readJpegSize(bytes) {
+  if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  const SOF_MARKERS = new Set([
+    0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
+  ]);
+  let off = 2;
+  while (off + 4 <= bytes.length) {
+    if (bytes[off] !== 0xff) {
+      off += 1;
+      continue;
+    }
+    const marker = bytes[off + 1];
+    if (marker === 0xda || marker === 0xd9) break;
+    const segLen = (bytes[off + 2] << 8) | bytes[off + 3];
+    if (segLen < 2) break;
+    if (SOF_MARKERS.has(marker) && off + 9 <= bytes.length) {
+      const height = (bytes[off + 5] << 8) | bytes[off + 6];
+      const width = (bytes[off + 7] << 8) | bytes[off + 8];
+      if (width > 0 && height > 0) return { width, height };
+      return null;
+    }
+    off += 2 + segLen;
+  }
+  return null;
+}
+
+/**
+ * Displayed (EXIF-applied) dimensions for stored pixels:
+ * orientations 5-8 transpose the axes, so a stored landscape
+ * 4000x3000 photo displays as a portrait 3000x4000.
+ */
+export function displaySizeForOrientation(width, height, orientation) {
+  if (orientation >= 5 && orientation <= 8) return { width: height, height: width };
+  return { width, height };
+}
+
+/**
+ * sw244: PDF transformation matrix [a b c d e f] that draws stored
+ * JPEG pixels with the EXIF correction for `orientation` applied
+ * (rotations AND the horizontal mirroring of orientations
+ * 2/4/5/7), filling a pageW x pageH page. Image space is the PDF
+ * unit square - (0,1) is the stored top-left corner, (1,1) top-
+ * right, (0,0) bottom-left, (1,0) bottom-right - and each matrix
+ * was derived from the EXIF corner mappings (row 0 / column 0
+ * placement per orientation). Only used when the embedded bytes
+ * still carry EXIF orientation != 1 (pdf-lib ignores EXIF, so
+ * without this a portrait selfie embeds sideways/mirrored).
+ */
+function exifCorrectionMatrix(orientation, pageW, pageH) {
+  switch (orientation) {
+    case 2: // mirror horizontal
+      return [-pageW, 0, 0, pageH, pageW, 0];
+    case 3: // rotate 180
+      return [-pageW, 0, 0, -pageH, pageW, pageH];
+    case 4: // mirror vertical
+      return [pageW, 0, 0, -pageH, 0, pageH];
+    case 5: // transpose
+      return [0, -pageH, -pageW, 0, pageW, pageH];
+    case 6: // rotate 90 CW
+      return [0, -pageH, pageW, 0, 0, pageH];
+    case 7: // transverse
+      return [0, pageH, pageW, 0, 0, 0];
+    case 8: // rotate 90 CCW
+      return [0, pageH, -pageW, 0, pageW, 0];
+    default:
+      return [pageW, 0, 0, pageH, 0, 0];
+  }
+}
+
+/**
  * True when pdf-lib can embed these bytes as-is. Some JPEGs
  * (CMYK, truncated, exotic markers) sniff as 'jpg' but throw in
  * embedJpg - callers use this to route them to transcoding
@@ -269,16 +351,59 @@ export async function buildPdfFromItems(items) {
             ? await doc.embedPng(item.bytes)
             : await doc.embedJpg(item.bytes);
         const { width, height } = embedded.scale(1);
+        // sw244: verify the embedded (stored) pixel dimensions
+        // against the intended DISPLAY aspect before drawing.
+        // The payload may declare intendedWidth/intendedHeight
+        // (the EXIF-applied size from preparePdfPayload); otherwise
+        // the intended size is derived from the bytes' own EXIF
+        // orientation. A transcoded image whose bytes are already
+        // orientation 1 but whose dimensions are swapped vs intent
+        // would embed sideways - fail this item rather than draw
+        // it rotated/mirrored.
+        const byteOrientation =
+          item.format === 'jpg' ? readJpegOrientation(item.bytes) : 1;
+        const derived = displaySizeForOrientation(width, height, byteOrientation);
+        const intendedW = item.intendedWidth || derived.width;
+        const intendedH = item.intendedHeight || derived.height;
+        if (byteOrientation === 1) {
+          const intendedAspect = intendedW / Math.max(intendedH, 1);
+          const actualAspect = width / Math.max(height, 1);
+          if (
+            !intendedAspect ||
+            Math.abs(actualAspect - intendedAspect) / intendedAspect > 0.03
+          ) {
+            throw new Error(
+              `embedded image ${width}x${height} does not match intended ${intendedW}x${intendedH}`,
+            );
+          }
+        }
         // The page is resized to the image itself: the photo fills the
         // whole page edge-to-edge (no white margins, nothing cropped).
         // The longest side is capped so multi-megapixel photos don't
         // create absurd page sizes; the aspect ratio is preserved.
-        const longest = Math.max(width, height) || 1;
+        // Sized from the DISPLAY dimensions, so a portrait photo
+        // always yields a vertical page (pageH > pageW).
+        const longest = Math.max(intendedW, intendedH) || 1;
         const scale = Math.min(1, 1440 / longest);
-        const pageW = Math.round(width * scale * 100) / 100;
-        const pageH = Math.round(height * scale * 100) / 100;
+        const pageW = Math.round(intendedW * scale * 100) / 100;
+        const pageH = Math.round(intendedH * scale * 100) / 100;
         const page = doc.addPage([pageW, pageH]);
-        page.drawImage(embedded, { x: 0, y: 0, width: pageW, height: pageH });
+        if (byteOrientation === 1) {
+          page.drawImage(embedded, { x: 0, y: 0, width: pageW, height: pageH });
+        } else {
+          // Bytes still carry EXIF orientation: pdf-lib ignores it,
+          // so draw through the correction matrix (rotation plus
+          // horizontal mirroring for orientations 2/4/5/7) instead
+          // of embedding the stored pixels sideways/mirrored.
+          const [a, b, c, d, e, f] = exifCorrectionMatrix(byteOrientation, pageW, pageH);
+          const xObjectKey = page.node.newXObject('Image', embedded.ref);
+          page.pushOperators(
+            pushGraphicsState(),
+            concatTransformationMatrix(a, b, c, d, e, f),
+            drawObject(xObjectKey),
+            popGraphicsState(),
+          );
+        }
       } else if (item.kind === 'pdf') {
         const src = await PDFDocument.load(item.bytes, { ignoreEncryption: true });
         const pages = await doc.copyPages(src, src.getPageIndices());

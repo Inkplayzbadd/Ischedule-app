@@ -26,7 +26,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { buildPdfFromItems, base64ToBytes, bytesToBase64, canEmbedImageBytes, classifyFileAsset, readJpegOrientation, sniffImageFormat } from '../utils/pdfConvert';
+import { buildPdfFromItems, base64ToBytes, bytesToBase64, canEmbedImageBytes, classifyFileAsset, displaySizeForOrientation, readJpegOrientation, readJpegSize, sniffImageFormat } from '../utils/pdfConvert';
 import { startAlarmChime } from '../utils/alarmKit';
 import { unlockAlarmAudio } from '../utils/alarmSounds';
 
@@ -284,6 +284,44 @@ function imageMimeForAsset(asset) {
   return IMAGE_MIME_BY_EXT[ext] || 'image/jpeg';
 }
 
+// sw244: explicit EXIF correction ops for every orientation
+// 1-8 (rotations AND horizontal flips). The mirrored
+// orientations (2, 4, 5, 7) all include a horizontal flip;
+// 4 is flip-horizontal + rotate-180 (= flip vertical), 5 is
+// flip-horizontal + rotate -90 (transpose), 7 is flip-
+// horizontal + rotate 90 (transverse).
+function exifCorrectionOps(orientation) {
+  const flipHorizontal = { flip: ImageManipulator.FlipType.Horizontal };
+  switch (orientation) {
+    case 2:
+      return [flipHorizontal];
+    case 3:
+      return [{ rotate: 180 }];
+    case 4:
+      return [flipHorizontal, { rotate: 180 }];
+    case 5:
+      return [flipHorizontal, { rotate: -90 }];
+    case 6:
+      return [{ rotate: 90 }];
+    case 7:
+      return [flipHorizontal, { rotate: 90 }];
+    case 8:
+      return [{ rotate: -90 }];
+    default:
+      return [];
+  }
+}
+
+// sw244: transcoded output dimensions (from manipulateAsync)
+// must match the intended EXIF-displayed aspect ratio. 3%
+// tolerance covers rounding on downscaled outputs.
+function aspectMatchesIntent(width, height, intendedW, intendedH) {
+  if (!width || !height || !intendedW || !intendedH) return true;
+  const actual = width / height;
+  const intended = intendedW / intendedH;
+  return Math.abs(actual - intended) / intended <= 0.03;
+}
+
 async function preparePdfPayload(item) {
   if (item.kind === 'text') {
     let text = '';
@@ -312,6 +350,15 @@ async function preparePdfPayload(item) {
   //      encode path, guaranteed non-empty actions)
   const raw = await readUriBytes(item.uri);
   const sniffed = sniffImageFormat(raw);
+  // sw244: read the JPEG EXIF orientation (1-8) before any
+  // transcoding, plus the stored pixel size, so the intended
+  // DISPLAY size (axes swapped for orientations 5-8) is known
+  // for fitting and for verifying transcode outputs.
+  const orientation = sniffed === 'jpg' ? readJpegOrientation(raw) : 1;
+  const storedSize = sniffed === 'jpg' ? readJpegSize(raw) : null;
+  const intendedSize = storedSize
+    ? displaySizeForOrientation(storedSize.width, storedSize.height, orientation)
+    : null;
   // Direct embed only when pdf-lib can really embed the bytes
   // (some JPEGs sniff fine but embedJpg throws) - otherwise fall
   // through to the transcode attempts below (sw154). EXIF-
@@ -320,8 +367,16 @@ async function preparePdfPayload(item) {
   // rotation is baked in - the PDF page then matches the
   // photo: portrait page for portrait photos, landscape only
   // for genuinely horizontal ones (sw166).
-  if ((sniffed === 'jpg' || sniffed === 'png') && raw.length <= 12 * 1024 * 1024 && (await canEmbedImageBytes(raw, sniffed)) && (sniffed === 'png' || readJpegOrientation(raw) === 1)) {
-    return { kind: 'image', bytes: raw, format: sniffed, name: item.name };
+  if ((sniffed === 'jpg' || sniffed === 'png') && raw.length <= 12 * 1024 * 1024 && (await canEmbedImageBytes(raw, sniffed)) && (sniffed === 'png' || orientation === 1)) {
+    return {
+      kind: 'image',
+      bytes: raw,
+      format: sniffed,
+      name: item.name,
+      ...(intendedSize
+        ? { intendedWidth: intendedSize.width, intendedHeight: intendedSize.height }
+        : {}),
+    };
   }
   // Web browsers cannot decode HEIC/HEIF at all (canvas
   // included), so the transcode attempts below always fail for
@@ -338,53 +393,141 @@ async function preparePdfPayload(item) {
       const partBlob = Array.isArray(part) ? part[0] : part;
       const bytes = new Uint8Array(await partBlob.arrayBuffer());
       if (bytes.length && sniffImageFormat(bytes) === 'jpg') {
-        return { kind: 'image', bytes, format: 'jpg', name: item.name };
+        // sw244: decoded bytes may still carry EXIF orientation -
+        // declare the intended display dims; buildPdfFromItems
+        // applies the PDF-level correction matrix for any
+        // residual orientation != 1 (below, the manipulator
+        // cannot decode HEIC on web to fix it instead).
+        const decodedOrientation = readJpegOrientation(bytes);
+        const decodedSize = readJpegSize(bytes);
+        const decodedIntended = decodedSize
+          ? displaySizeForOrientation(decodedSize.width, decodedSize.height, decodedOrientation)
+          : null;
+        return {
+          kind: 'image',
+          bytes,
+          format: 'jpg',
+          name: item.name,
+          ...(decodedIntended
+            ? { intendedWidth: decodedIntended.width, intendedHeight: decodedIntended.height }
+            : {}),
+        };
       }
     } catch (e) {
       console.warn('[pdf] heic2any decode failed, trying transcode:', item.name, e?.message || e);
     }
   }
-  const srcW = item.width || 0;
-  const srcH = item.height || 0;
+  // sw244: fit against the intended DISPLAY size when known
+  // (stored size + EXIF), else the picker-reported size. The
+  // resize is single-dimension (long edge only) so it scales
+  // proportionally whatever the decoder orientation is - never
+  // distorting a raw-stored canvas into the display aspect,
+  // which would defeat the output-dimension verification below.
+  const srcW = intendedSize?.width || item.width || 0;
+  const srcH = intendedSize?.height || item.height || 0;
   const longest = Math.max(srcW, srcH);
   const fitOps = (maxEdge) => {
     if (longest > maxEdge) {
-      const k = maxEdge / longest;
-      return [{ resize: { width: Math.round(srcW * k), height: Math.round(srcH * k) } }];
+      return [
+        srcW >= srcH
+          ? { resize: { width: maxEdge } }
+          : { resize: { height: maxEdge } },
+      ];
     }
     return [];
   };
+  // sw244: never pass an empty actions array to manipulateAsync
+  // for an EXIF-rotated/mirrored source - a non-empty transform
+  // forces the canvas/native bake so the re-encoded JPEG has
+  // EXIF orientation 1 and upright pixels (an empty pass-through
+  // can copy the stored bytes, EXIF and all, into pdf-lib).
+  const bakeOps = (ops) => {
+    if (ops.length || orientation === 1) return ops;
+    if (intendedSize) {
+      return [
+        intendedSize.width >= intendedSize.height
+          ? { resize: { width: intendedSize.width } }
+          : { resize: { height: intendedSize.height } },
+      ];
+    }
+    if (srcW > 0) return [{ resize: { width: srcW } }];
+    const flipHorizontal = { flip: ImageManipulator.FlipType.Horizontal };
+    return [flipHorizontal, { flip: ImageManipulator.FlipType.Horizontal }];
+  };
+  // Explicit EXIF correction (rotate/flip per orientation),
+  // then the same fit/bake sizing. Used as a verified fallback
+  // for platforms whose decoder/manipulator does NOT bake EXIF
+  // itself - on auto-orienting platforms (web <img> canvas draw,
+  // iOS manipulator) the plain bake already produces the display
+  // pixels and applying these ops again would double-correct
+  // (sideways/mirrored), so they only run when the bake output
+  // dimensions fail verification.
+  const correctiveOps = () => [
+    ...exifCorrectionOps(orientation),
+    ...bakeOps(fitOps(3200)),
+  ];
   const asJpeg = async (uri, ops) => {
     const m = await ImageManipulator.manipulateAsync(uri, ops, {
       compress: 0.9,
       format: ImageManipulator.SaveFormat.JPEG,
     });
-    return { bytes: await readUriBytes(m.uri), format: 'jpg' };
+    // sw244: carry the manipulateAsync output dimensions so the
+    // caller can verify them against the intended display size.
+    return {
+      bytes: await readUriBytes(m.uri),
+      format: 'jpg',
+      width: m.width || 0,
+      height: m.height || 0,
+    };
   };
-  const attempts = [
-    () => asJpeg(item.uri, fitOps(3200)),
-    async () => {
-      const ext = sniffed === 'heic' ? 'heic' : sniffed === 'png' ? 'png' : 'jpg';
-      const tmpUri = `${FileSystem.cacheDirectory}pdf-src-${Date.now()}.${ext}`;
-      try {
-        await FileSystem.writeAsStringAsync(tmpUri, bytesToBase64(raw), {
-          encoding: FileSystem.EncodingType.Base64,
-        });
-        return await asJpeg(tmpUri, fitOps(3200));
-      } finally {
-        FileSystem.deleteAsync(tmpUri, { idempotent: true }).catch(() => {});
-      }
-    },
-    async () => {
-      const ops = fitOps(3200).length
-        ? fitOps(3200)
-        : [{ resize: srcH > srcW ? { height: 2400 } : { width: 2400 } }];
-      const m = await ImageManipulator.manipulateAsync(item.uri, ops, {
-        format: ImageManipulator.SaveFormat.PNG,
+  const asJpegFromCache = async (ops) => {
+    const ext = sniffed === 'heic' ? 'heic' : sniffed === 'png' ? 'png' : 'jpg';
+    const tmpUri = `${FileSystem.cacheDirectory}pdf-src-${Date.now()}.${ext}`;
+    try {
+      await FileSystem.writeAsStringAsync(tmpUri, bytesToBase64(raw), {
+        encoding: FileSystem.EncodingType.Base64,
       });
-      return { bytes: await readUriBytes(m.uri), format: 'png' };
-    },
-  ];
+      return await asJpeg(tmpUri, ops);
+    } finally {
+      FileSystem.deleteAsync(tmpUri, { idempotent: true }).catch(() => {});
+    }
+  };
+  const asPng = async (ops) => {
+    const m = await ImageManipulator.manipulateAsync(item.uri, ops, {
+      format: ImageManipulator.SaveFormat.PNG,
+    });
+    return {
+      bytes: await readUriBytes(m.uri),
+      format: 'png',
+      width: m.width || 0,
+      height: m.height || 0,
+    };
+  };
+  const pngOps = () => {
+    const fit = fitOps(3200);
+    if (fit.length) return fit;
+    return [{ resize: srcH > srcW ? { height: 2400 } : { width: 2400 } }];
+  };
+  // sw244: attempt chain - platform bake first (web canvas / iOS
+  // manipulator already apply EXIF on decode, and a non-empty
+  // ops array forces the re-encode bake), then the explicit
+  // EXIF correction ops for decoders that return raw stored
+  // pixels. The dimension verification in the loop below
+  // rejects a bake that kept the stored (sideways) axes so the
+  // corrective attempt gets its turn. Orientation-1 sources
+  // keep the original three attempts unchanged.
+  const attempts = [() => asJpeg(item.uri, bakeOps(fitOps(3200)))];
+  if (orientation !== 1) {
+    attempts.push(() => asJpeg(item.uri, correctiveOps()));
+  }
+  attempts.push(() => asJpegFromCache(bakeOps(fitOps(3200))));
+  if (orientation !== 1) {
+    attempts.push(() => asJpegFromCache(correctiveOps()));
+  }
+  attempts.push(() => asPng(pngOps()));
+  if (orientation !== 1) {
+    attempts.push(() => asPng([...exifCorrectionOps(orientation), ...pngOps()]));
+  }
   let lastErr = null;
   for (const attempt of attempts) {
     try {
@@ -396,7 +539,31 @@ async function preparePdfPayload(item) {
       const rsniff = sniffImageFormat(r.bytes);
       if (r.format === 'jpg' && rsniff !== 'jpg') throw new Error(`transcode sniff mismatch: ${rsniff}`);
       if (r.format === 'png' && rsniff !== 'png') throw new Error(`transcode sniff mismatch: ${rsniff}`);
-      return { kind: 'image', bytes: r.bytes, format: r.format, name: item.name };
+      // sw244: verify the transcoded output dimensions returned
+      // by manipulateAsync against the intended EXIF-displayed
+      // aspect (e.g. height > width for a portrait selfie). A
+      // mismatch means this attempt kept the stored pixels
+      // sideways - reject it so the explicit correction attempt
+      // runs instead of embedding a rotated/mirrored page.
+      if (
+        orientation !== 1 &&
+        intendedSize &&
+        r.width &&
+        r.height &&
+        !aspectMatchesIntent(r.width, r.height, intendedSize.width, intendedSize.height)
+      ) {
+        throw new Error(
+          `transcode dimensions ${r.width}x${r.height} do not match intended ${intendedSize.width}x${intendedSize.height} (EXIF orientation ${orientation})`,
+        );
+      }
+      return {
+        kind: 'image',
+        bytes: r.bytes,
+        format: r.format,
+        name: item.name,
+        intendedWidth: intendedSize?.width || r.width || undefined,
+        intendedHeight: intendedSize?.height || r.height || undefined,
+      };
     } catch (e) {
       lastErr = e;
       console.warn('[pdf] image transcode attempt failed:', item.name, e?.message || e);
