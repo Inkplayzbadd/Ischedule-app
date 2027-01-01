@@ -426,6 +426,7 @@ const MAP_HTML = `<!DOCTYPE html>
   .leaflet-control-attribution { display: none !important; }
   .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
   .osm-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%); }
+  .dark-sg-tiles { filter: invert(92%) hue-rotate(190deg) brightness(0.88) contrast(1.15) saturate(1.25); }
   .stop-badge-wrap { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; position: relative; z-index: 650; }
   .stop-badge {
     width: 30px; height: 30px; border-radius: 50%;
@@ -483,8 +484,7 @@ const MAP_HTML = `<!DOCTYPE html>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   var ONEMAP_NIGHT_URL = 'https://www.onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png';
-  var ESRI_DARK_BASE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
-  var ESRI_DARK_LABELS_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
+  var ONEMAP_GREY_URL = 'https://www.onemap.gov.sg/maps/tiles/Grey/{z}/{x}/{y}.png';
   var OSM_DARK_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   var latestState = null;
   var backend = 'leaflet';
@@ -547,17 +547,15 @@ const MAP_HTML = `<!DOCTYPE html>
     var container = document.getElementById('map');
     if (container) container.innerHTML = '';
     leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: true, dragging: true, touchZoom: true, doubleClickZoom: true, attributionControl: false, minZoom: 11, maxZoom: 19, zoomSnap: 0.5 }).setView([1.3521, 103.8198], 16);
-    // sw279: crisp Retina Esri Dark Gray Canvas base + labels
-    // (detectRetina requests @2x tiles on HiDPI displays).
+    // sw280: OneMap Grey (crisp vector-rendered geometry) with
+    // Retina @2x + dark filter; dark OSM on first tile error.
     var fallbackShown = false;
-    var primaryTiles = L.tileLayer(ESRI_DARK_BASE_URL, { attribution: '', detectRetina: true, maxNativeZoom: 16, maxZoom: 19 }).addTo(leafletMap);
-    var labelTiles = L.tileLayer(ESRI_DARK_LABELS_URL, { attribution: '', detectRetina: true, maxNativeZoom: 16, maxZoom: 19, pane: 'shadowPane' }).addTo(leafletMap);
+    var primaryTiles = L.tileLayer(ONEMAP_GREY_URL, { attribution: '', minZoom: 11, maxZoom: 19, detectRetina: true, className: 'dark-sg-tiles' }).addTo(leafletMap);
     primaryTiles.on('tileerror', function () {
       if (fallbackShown) return;
       fallbackShown = true;
       try { leafletMap.removeLayer(primaryTiles); } catch (e) {}
-      try { leafletMap.removeLayer(labelTiles); } catch (e) {}
-      L.tileLayer(ONEMAP_NIGHT_URL, { attribution: '', minZoom: 11, maxZoom: 19 }).addTo(leafletMap);
+      L.tileLayer(OSM_DARK_URL, { attribution: '', minZoom: 11, maxZoom: 19, className: 'dark-sg-tiles' }).addTo(leafletMap);
     });
     leafletLayers = {
       routes: L.layerGroup().addTo(leafletMap),
@@ -728,7 +726,7 @@ const MAP_HTML = `<!DOCTYPE html>
         var y = t.getAttribute('data-y');
         t.removeAttribute('data-onemap');
         if (x != null && y != null) {
-          t.src = 'https://www.onemap.gov.sg/maps/tiles/Night/' + domZoom + '/' + x + '/' + y + '.png';
+          t.src = 'https://tile.openstreetmap.org/' + domZoom + '/' + x + '/' + y + '.png';
         }
       }, true);
     }
@@ -805,7 +803,7 @@ const MAP_HTML = `<!DOCTYPE html>
         var wx = ((tx % n) + n) % n;
         var left = Math.round(tx * 256 - (cw.x - W / 2));
         var top = Math.round(ty * 256 - (cw.y - H / 2));
-        html += '<img alt="" draggable="false" data-onemap="1" data-x="' + wx + '" data-y="' + ty + '" src="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/' + zoom + '/' + ty + '/' + wx + '" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
+        html += '<img alt="" draggable="false" class="dark-sg-tiles" data-onemap="1" data-x="' + wx + '" data-y="' + ty + '" src="https://www.onemap.gov.sg/maps/tiles/Grey/' + zoom + '/' + wx + '/' + ty + '.png" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
       }
     }
     (state.routeLines || []).forEach(function (line) {
