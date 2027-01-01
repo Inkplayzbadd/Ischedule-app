@@ -201,14 +201,51 @@ async function fetchStopsDirectoryJson() {
       directoryLastSource = 'api';
       return await fallback.json();
     } catch (e2) {
-      // sw279: bundled seed keeps badges rendering when both
-      // directory sources are unreachable (e.g. local preview).
-      directoryLastSource = 'seed';
-      const seeded = {};
-      for (const stop of SG_BUS_STOPS_SEED) {
-        seeded[stop.code] = [stop.lng, stop.lat, stop.label, stop.road];
+      // sw289: local preview has no /api routes - one island-wide
+      // Overpass request loads every SG bus_stop node; the result
+      // feeds loadStopsDirectory's directoryCache. Seed entries are
+      // merged first so their surveyed coords win (incl. 12099/12101).
+      try {
+        const query =
+          '[out:json][timeout:25];node["highway"="bus_stop"](1.22,103.60,1.47,104.05);out;';
+        const url =
+          'https://overpass-api.de' +
+          '/api/interpreter?data=' +
+          encodeURIComponent(query);
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
+        const json = await response.json();
+        const merged = {};
+        for (const stop of SG_BUS_STOPS_SEED) {
+          merged[stop.code] = [stop.lng, stop.lat, stop.label, stop.road];
+        }
+        for (const el of Array.isArray(json?.elements) ? json.elements : []) {
+          const lat = finiteNumber(el?.lat);
+          const lng = finiteNumber(el?.lon);
+          if (lat == null || lng == null) continue;
+          const tags = el.tags || {};
+          const code = String(tags.ref || '').trim() || `ov${el.id}`;
+          if (merged[code]) continue;
+          const label = String(tags.name || '')
+            .trim()
+            .replace(/\s+Stn\.?$/i, '')
+            .trim();
+          const road = String(tags['addr:street'] || '').trim();
+          if (!label && !road) continue;
+          merged[code] = [lng, lat, label || code, road];
+        }
+        directoryLastSource = 'overpass';
+        return merged;
+      } catch (e3) {
+        // sw279: bundled seed keeps badges rendering when every
+        // directory source is unreachable.
+        directoryLastSource = 'seed';
+        const seeded = {};
+        for (const stop of SG_BUS_STOPS_SEED) {
+          seeded[stop.code] = [stop.lng, stop.lat, stop.label, stop.road];
+        }
+        return seeded;
       }
-      return seeded;
     }
   }
 }
@@ -235,7 +272,7 @@ function getDirectorySource() {
 
 // sw279: CORS-free Overpass viewport fallback (bus_stop nodes
 // inside the visible bounds) for when the directory sources
-// failed but the user is panned around Singapore at zoom>=14.
+// failed but the user is panned around Singapore at zoom>=13.5.
 async function fetchOverpassBusStops(bounds) {
   const query =
     `[out:json][timeout:25];(nwr["highway"="bus_stop"](${bounds.south},${bounds.west},${bounds.north},${bounds.east}););out center;`;
@@ -1032,7 +1069,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [query, setQuery] = useState('');
   const [directory, setDirectory] = useState(null);
   const [directoryStatus, setDirectoryStatus] = useState('idle'); // idle|loading|ready|error
-  const [directorySource, setDirectorySource] = useState('network'); // sw279: network|api|seed
+  const [directorySource, setDirectorySource] = useState('network'); // sw279/sw289: network|api|overpass|seed
   const searchInputRef = useRef(null);
 
   const [userLocation, setUserLocation] = useState(null);
@@ -1243,7 +1280,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const overpassSeqRef = useRef(0);
   useEffect(() => {
     if (!visible || !isWeb) return undefined;
-    if (!mapBounds || mapBounds.zoom < 14) return undefined;
+    if (!mapBounds || mapBounds.zoom < 13.5) return undefined;
     if (directoryStatus !== 'error' && directorySource !== 'seed') {
       return undefined;
     }
@@ -1725,19 +1762,9 @@ export default function BusTimingsSheet({ visible, onClose }) {
     return () => window.removeEventListener('message', handler);
   }, [isWeb, pickStop, visible]);
 
-  const mapPins = useMemo(
-    () =>
-      nearbyStops.map((stop) => ({
-        code: stop.code,
-        label: stop.label,
-        road: stop.road,
-        lat: stop.lat,
-        lng: stop.lng,
-        selected: stop.code === selectedCode,
-        favorite: savedCodes.has(stop.code),
-      })),
-    [nearbyStops, savedCodes, selectedCode],
-  );
+  // sw289: map pins no longer derive from nearbyStops (the
+  // 1500m-radius Nearby-tab list) - mapStops below filters the
+  // entire directory by the visible bounds instead.
 
   // sw274: badges must appear immediately on open, before the
   // stops directory finishes downloading - always merge saved
@@ -1749,7 +1776,6 @@ export default function BusTimingsSheet({ visible, onClose }) {
         byCode.set(entry.code, entry);
       }
     };
-    mapPins.forEach(put);
     const addStop = (stop) => {
       if (!stop || !stop.code) return;
       const coords =
@@ -1771,29 +1797,56 @@ export default function BusTimingsSheet({ visible, onClose }) {
       addStop(stops.find((entry) => entry.code === code) || directoryByCode.get(code));
     }
     const all = [...byCode.values()];
-    // sw277: viewport-based rendering (Singabus-style). Badges
-    // appear for the visible area as you pan/zoom anywhere in
-    // Singapore; far zoom-out hides clutter but keeps selected.
+    // sw277/sw289: viewport-based rendering (Singabus-style).
+    // sw289: filter the ENTIRE directory by mapBounds - not the
+    // 1500m nearbyStops radius - so panning anywhere in Singapore
+    // renders its badges at once; zoom < 13.5 hides clutter but
+    // keeps the selected stop.
     if (!mapBounds) return all;
-    if (mapBounds.zoom < 14) {
+    if (mapBounds.zoom < 13.5) {
       return all.filter((stop) => stop.code === selectedCode);
     }
-    const inBounds = all.filter(
-      (stop) =>
-        stop.lat >= mapBounds.south &&
-        stop.lat <= mapBounds.north &&
-        stop.lng >= mapBounds.west &&
-        stop.lng <= mapBounds.east,
-    );
     const viewportCenter = mapBounds.center || mapCenterCoords || center;
+    const inBoundsOf = (stop) =>
+      stop &&
+      stop.lat >= mapBounds.south &&
+      stop.lat <= mapBounds.north &&
+      stop.lng >= mapBounds.west &&
+      stop.lng <= mapBounds.east;
+    const candidates = [];
+    const seen = new Set();
+    const consider = (entry) => {
+      if (!entry || !entry.code || seen.has(entry.code)) return;
+      seen.add(entry.code);
+      candidates.push(entry);
+    };
+    if (directory) {
+      for (const entry of directory) {
+        const coords = stopCoords(entry);
+        if (!coords || !inBoundsOf(coords)) continue;
+        consider({
+          code: entry.code,
+          label: entry.label || entry.code,
+          road: entry.road || '',
+          lat: coords.lat,
+          lng: coords.lng,
+          selected: entry.code === selectedCode,
+          favorite: savedCodes.has(entry.code),
+        });
+      }
+    }
+    // Saved stops not in the directory still show when on screen.
+    for (const stop of all) {
+      if (inBoundsOf(stop)) consider(stop);
+    }
     if (viewportCenter) {
-      inBounds.sort(
+      candidates.sort(
         (a, b) =>
           haversineMeters(viewportCenter, a) -
           haversineMeters(viewportCenter, b),
       );
     }
-    const capped = inBounds.slice(0, 60);
+    const capped = candidates.slice(0, 80);
     if (selectedCode && !capped.some((stop) => stop.code === selectedCode)) {
       const selected = all.find((stop) => stop.code === selectedCode);
       if (selected) capped.push(selected);
@@ -1803,8 +1856,8 @@ export default function BusTimingsSheet({ visible, onClose }) {
     center,
     directoryByCode,
     mapBounds,
+    directory,
     mapCenterCoords,
-    mapPins,
     savedCodes,
     selectedCode,
     selectedStop,
