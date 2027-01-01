@@ -28,6 +28,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, softHex, spacing } from '../theme';
+import { STORAGE_WARS } from '../data/storageKeys';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import {
@@ -64,8 +65,8 @@ import {
   normalizeEquippedArtifacts,
 } from '../game/lockerGame';
 
-// sw226 FROZEN KEY: never rename/bump/clear (see localStore.js).
-const STORAGE_KEY = '@ischedule/storagewars/v1';
+// sw226/sw241 FROZEN KEY: never rename/bump/clear (see ../data/storageKeys.js).
+const STORAGE_KEY = STORAGE_WARS;
 const COIN_ICON = require('../../assets/coin.png');
 const ARTIFACT_ARTWORK = {
   'knight-helmet': require('../../assets/artifacts/knight-helmet.png'),

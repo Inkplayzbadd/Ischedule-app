@@ -19,6 +19,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MENU_POPOVER, palette, paletteLight, shadow, useTheme } from '../theme';
+import { TIMER_ALARMS, TIMERS } from '../data/storageKeys';
 import { setPageDragLocked } from '../utils/pageDragLock';
 import { guardPress, isSwiping } from '../utils/swipeGuard';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
@@ -65,8 +66,8 @@ const SUBTABS = [
 ];
 const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
 
-// sw226 FROZEN KEY: never rename/bump/clear (see localStore.js).
-export const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
+// sw226/sw241 FROZEN KEY: never rename/bump/clear (see storageKeys.js).
+export const ALARMS_STORAGE_KEY = TIMER_ALARMS;
 // sw181: App emits this (with the new alarm) after a
 // Schedule-alarm event save writes it to storage, so TimerPage
 // merges it into its live Alarms list immediately.
@@ -660,8 +661,8 @@ function SwitchToggle({ on, onPress, accessibilityLabel, styles, onStyle }) {
 }
 
 
-// sw226 FROZEN KEY: never rename/bump/clear (see localStore.js).
-const TIMERS_STORAGE_KEY = '@ischedule/timers/v1';
+// sw226/sw241 FROZEN KEY: never rename/bump/clear (see storageKeys.js).
+const TIMERS_STORAGE_KEY = TIMERS;
 const SOUND_NAMES = ['iPhone Round N Round', 'Radar', 'Alerts', 'Timeless'];
 // sw185: WheelColumn extracted to ./WheelColumn (shared with TimeWheel).
 

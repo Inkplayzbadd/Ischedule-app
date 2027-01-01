@@ -1,35 +1,36 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_TODO_COLOR } from '../theme';
+import {
+  EVENTS,
+  TODOS,
+  EMPTY_CATEGORIES,
+  SETTINGS,
+  TODO_ORDER,
+  RECENT_COLORS,
+} from './storageKeys';
 
-// sw226: FROZEN STORAGE KEYS — these strings are forever. Never
-// rename, version-bump, or clear any of them in a live update:
-// the installed iPhone app (Capacitor AsyncStorage) must keep
-// 100% of the user's events, tasks, categories, settings, todo
-// order and recent colours across every update and every
-// live-reload (checkForNewBuild in App.js only reloads the page;
-// it never touches storage). New data must go under NEW keys;
-// these keep being read/written exactly as-is. Full frozen set
-// (see also TimerPage.js / StorageWars.js / buildInfo.js):
-//   @ischedule/events/v2          (this file, KEY)
-//   @ischedule/todos/v2           (TODO_KEY)
-//   @ischedule/emptyCategories/v2 (EMPTY_CATEGORY_KEY)
-//   @ischedule/settings/v2        (SETTINGS_KEY)
-//   @ischedule/todoOrder/v2       (TODO_ORDER_KEY)
-//   @ischedule/recentColors/v2    (RECENT_COLORS_KEY)
-//   @ischedule/timerAlarms/v1     (TimerPage.js)
-//   @ischedule/timers/v1          (TimerPage.js)
-//   @ischedule/storagewars/v1     (StorageWars.js)
+// sw241: all key strings live in ./storageKeys.js (the central
+// registry) — the constants below keep their historical local
+// names (KEY, TODO_KEY, ...) so the read/write code is unchanged.
+// sw226: FROZEN KEYS — never rename, version-bump, or clear any
+// of them in a live update: the installed iPhone app (Capacitor
+// AsyncStorage) must keep 100% of the user's events, tasks,
+// categories, settings, todo order and recent colours across
+// every update and every live-reload (checkForNewBuild in App.js
+// only reloads the page; it never touches storage). New data
+// must go under NEW registered keys; these keep being
+// read/written exactly as-is.
 // Each origin (Vercel web, Capacitor, Arena preview) has its own
 // storage, so a fresh origin naturally starts from clean
 // defaults while existing installs keep everything.
 // readEmptyCategories seeds the single default 'To-do' container
 // only when nothing was ever written under its key.
-const KEY = '@ischedule/events/v2';
-const TODO_KEY = '@ischedule/todos/v2';
-const EMPTY_CATEGORY_KEY = '@ischedule/emptyCategories/v2';
-const SETTINGS_KEY = '@ischedule/settings/v2';
-const TODO_ORDER_KEY = '@ischedule/todoOrder/v2';
-const RECENT_COLORS_KEY = '@ischedule/recentColors/v2';
+const KEY = EVENTS;
+const TODO_KEY = TODOS;
+const EMPTY_CATEGORY_KEY = EMPTY_CATEGORIES;
+const SETTINGS_KEY = SETTINGS;
+const TODO_ORDER_KEY = TODO_ORDER;
+const RECENT_COLORS_KEY = RECENT_COLORS;
 
 /**
  * Local mirror of the schedule. Used when Supabase is not configured and as an
