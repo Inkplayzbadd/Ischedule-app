@@ -348,11 +348,14 @@ const MAP_HTML = `<!DOCTYPE html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   html, body, #map { height: 100%; margin: 0; background: #101114; overflow: hidden; }
   .maplibregl-canvas { outline: none; }
   .maplibregl-ctrl-attrib { background: rgba(10,11,13,0.55); color: #8E8E93; font-size: 9px; padding: 1px 5px; }
   .maplibregl-ctrl-attrib a { color: #8E8E93; }
+  .leaflet-container { background: #101114; }
+  .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
   .stop-pin {
     width: 15px; height: 15px; border-radius: 50%;
     background: #2563EB; border: 2px solid #FFFFFF;
@@ -397,14 +400,233 @@ const MAP_HTML = `<!DOCTYPE html>
 <body>
 <div id="map"></div>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  if (window.maplibregl) {
-    var CARTO_DARK_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
-    var FALLBACK_STYLE = 'https://openfreemap.org/styles/liberty';
+  var latestState = null;
+  var backend = 'maplibre';
+  var map = null;
+  var leafletMap = null;
+  var leafletLayers = null;
+  var leafletCenterKey = '';
+  var styleReady = false;
+  var vectorLoaded = false;
+  var fallbackStyleUsed = false;
+  var styleTimer = null;
+  var lastCenterKey = '';
+  var latestRouteData = { type: 'FeatureCollection', features: [] };
+  var stopMarkers = {};
+  var busMarkers = [];
+  var userMarker = null;
 
-    var map = new maplibregl.Map({
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function pinClass(stop) {
+    var cls = 'stop-pin';
+    if (stop.favorite) cls += ' fav';
+    if (stop.selected) cls += ' selected';
+    return cls;
+  }
+
+  function stopPopupHtml(stop) {
+    return '<b>' + esc(stop.label) + '</b><br>' + esc(stop.road) + ' &middot; Stop ' + esc(stop.code);
+  }
+
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type !== 'bus-map-state') return;
+    latestState = data;
+    if (backend === 'leaflet') {
+      renderLeafletState(data);
+    } else if (map) {
+      renderState(data);
+    }
+  });
+
+  function toFeature(line) {
+    var coords = [];
+    for (var i = 0; i < line.length; i++) {
+      var pt = line[i];
+      if (pt && pt.length >= 2 && isFinite(pt[0]) && isFinite(pt[1])) coords.push([pt[1], pt[0]]);
+    }
+    if (coords.length < 2) return null;
+    return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } };
+  }
+
+  function applyRouteData() {
+    if (!styleReady || !map) return;
+    if (!map.getStyle()) return;
+    if (!map.getSource('routes')) {
+      map.addSource('routes', { type: 'geojson', data: latestRouteData });
+      map.addLayer({
+        id: 'routes-line',
+        type: 'line',
+        source: 'routes',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#5E93FF', 'line-width': 4, 'line-opacity': 0.9 }
+      });
+    } else {
+      map.getSource('routes').setData(latestRouteData);
+    }
+  }
+
+  function renderState(state) {
+    if (!state || backend !== 'maplibre' || !map) return;
+
+    var features = [];
+    (state.routeLines || []).forEach(function (line) {
+      if (line && line.length > 1) { var f = toFeature(line); if (f) features.push(f); }
+    });
+    latestRouteData = { type: 'FeatureCollection', features: features };
+    applyRouteData();
+
+    var seenStops = {};
+    (state.stops || []).forEach(function (stop) {
+      if (!stop || stop.lat == null || stop.lng == null) return;
+      var code = String(stop.code);
+      seenStops[code] = true;
+      var entry = stopMarkers[code];
+      if (entry) {
+        entry.marker.setLngLat([stop.lng, stop.lat]);
+        entry.el.className = pinClass(stop);
+        entry.popup.setHTML(stopPopupHtml(stop));
+      } else {
+        var el = document.createElement('div');
+        el.className = pinClass(stop);
+        var popup = new maplibregl.Popup({ offset: 18, closeButton: false, className: 'bus-popup' }).setHTML(stopPopupHtml(stop));
+        var marker = new maplibregl.Marker({ element: el }).setLngLat([stop.lng, stop.lat]).setPopup(popup).addTo(map);
+        el.addEventListener('click', function () {
+          window.parent.postMessage({ type: 'bus-stop-pick', code: code }, '*');
+        });
+        stopMarkers[code] = { marker: marker, el: el, popup: popup };
+      }
+    });
+    Object.keys(stopMarkers).forEach(function (code) {
+      if (!seenStops[code]) {
+        var stale = stopMarkers[code];
+        if (stale.popup.isOpen()) stale.popup.remove();
+        stale.marker.remove();
+        delete stopMarkers[code];
+      }
+    });
+
+    busMarkers.forEach(function (m) { m.remove(); });
+    busMarkers = [];
+    (state.buses || []).forEach(function (bus) {
+      if (!bus || bus.lat == null || bus.lng == null) return;
+      var el = document.createElement('div');
+      el.className = 'bus-pill';
+      el.textContent = bus.label || '';
+      var marker = new maplibregl.Marker({ element: el }).setLngLat([bus.lng, bus.lat]).addTo(map);
+      if (bus.label) {
+        marker.setPopup(new maplibregl.Popup({ offset: 16, closeButton: false, className: 'bus-popup' }).setHTML('<b>' + esc(bus.label) + '</b>'));
+      }
+      busMarkers.push(marker);
+    });
+
+    if (state.userLocation) {
+      if (!userMarker) {
+        var uel = document.createElement('div');
+        uel.className = 'user-dot';
+        userMarker = new maplibregl.Marker({ element: uel }).setLngLat([state.userLocation.lng, state.userLocation.lat]).addTo(map);
+      } else {
+        userMarker.setLngLat([state.userLocation.lng, state.userLocation.lat]);
+      }
+    } else if (userMarker) {
+      userMarker.remove();
+      userMarker = null;
+    }
+
+    if (state.center) {
+      var key = state.center.lat.toFixed(5) + ',' + state.center.lng.toFixed(5);
+      if (key !== lastCenterKey) {
+        lastCenterKey = key;
+        map.flyTo({ center: [state.center.lng, state.center.lat], zoom: 16, duration: 1100, essential: true });
+      }
+    }
+  }
+
+  function initLeafletFallback() {
+    if (backend === 'leaflet') return;
+    backend = 'leaflet';
+    if (styleTimer) { clearTimeout(styleTimer); styleTimer = null; }
+    if (map) {
+      try { map.remove(); } catch (e) {}
+      map = null;
+    }
+    var container = document.getElementById('map');
+    if (container) container.innerHTML = '';
+    if (!window.L) return;
+    leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: false, attributionControl: true }).setView([1.3521, 103.8198], 16);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png', {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      subdomains: 'abcd',
+      maxZoom: 19
+    }).addTo(leafletMap);
+    leafletLayers = {
+      routes: L.layerGroup().addTo(leafletMap),
+      stops: L.layerGroup().addTo(leafletMap),
+      buses: L.layerGroup().addTo(leafletMap),
+      user: L.layerGroup().addTo(leafletMap)
+    };
+    if (latestState) renderLeafletState(latestState);
+  }
+
+  function renderLeafletState(state) {
+    if (!state || !leafletMap || !leafletLayers) return;
+
+    leafletLayers.routes.clearLayers();
+    (state.routeLines || []).forEach(function (line) {
+      if (line && line.length > 1) {
+        L.polyline(line, { color: '#5E93FF', weight: 4, opacity: 0.9, lineJoin: 'round', lineCap: 'round' }).addTo(leafletLayers.routes);
+      }
+    });
+
+    leafletLayers.stops.clearLayers();
+    (state.stops || []).forEach(function (stop) {
+      if (!stop || stop.lat == null || stop.lng == null) return;
+      var icon = L.divIcon({ className: '', html: '<div class="' + pinClass(stop) + '"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+      var marker = L.marker([stop.lat, stop.lng], { icon: icon }).addTo(leafletLayers.stops);
+      marker.bindPopup(stopPopupHtml(stop));
+      marker.on('click', function () {
+        window.parent.postMessage({ type: 'bus-stop-pick', code: String(stop.code) }, '*');
+      });
+    });
+
+    leafletLayers.buses.clearLayers();
+    (state.buses || []).forEach(function (bus) {
+      if (!bus || bus.lat == null || bus.lng == null) return;
+      var bIcon = L.divIcon({ className: '', html: '<div class="bus-pill" style="transform:translate(-50%,-50%)">' + esc(bus.label || '') + '</div>', iconSize: [0, 0], iconAnchor: [0, 0] });
+      var bMarker = L.marker([bus.lat, bus.lng], { icon: bIcon }).addTo(leafletLayers.buses);
+      if (bus.label) bMarker.bindPopup('<b>' + esc(bus.label) + '</b>');
+    });
+
+    leafletLayers.user.clearLayers();
+    if (state.userLocation) {
+      L.circleMarker([state.userLocation.lat, state.userLocation.lng], {
+        radius: 8, color: '#FFFFFF', weight: 2, fillColor: '#30D158', fillOpacity: 1
+      }).addTo(leafletLayers.user);
+    }
+
+    if (state.center) {
+      var key = state.center.lat.toFixed(5) + ',' + state.center.lng.toFixed(5);
+      if (key !== leafletCenterKey) {
+        leafletCenterKey = key;
+        leafletMap.setView([state.center.lat, state.center.lng], 16, { animate: true });
+      }
+    }
+  }
+
+  function initMapLibre() {
+    map = new maplibregl.Map({
       container: 'map',
-      style: CARTO_DARK_STYLE,
+      style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
       center: [103.8198, 1.3521],
       zoom: 16,
       pitch: 25,
@@ -413,154 +635,43 @@ const MAP_HTML = `<!DOCTYPE html>
       boxZoom: false,
       attributionControl: { compact: true }
     });
-
-    var styleReady = false;
-    var fallbackUsed = false;
-    map.on('load', function () { styleReady = true; applyRouteData(); });
+    var container = document.getElementById('map');
+    if (container) {
+      container.addEventListener('webglcontextcreationerror', function () { initLeafletFallback(); }, true);
+    }
+    styleTimer = setTimeout(function () {
+      if (!vectorLoaded) initLeafletFallback();
+    }, 3500);
+    map.on('load', function () {
+      vectorLoaded = true;
+      if (styleTimer) { clearTimeout(styleTimer); styleTimer = null; }
+      styleReady = true;
+      applyRouteData();
+      // sw266: replay last state so pins/centering survive a
+      // bus-map-state that arrived before the style finished.
+      if (latestState) renderState(latestState);
+    });
     map.on('styledata', function () { applyRouteData(); });
     map.on('error', function () {
-      if (!styleReady && !fallbackUsed) {
-        fallbackUsed = true;
-        map.setStyle(FALLBACK_STYLE);
+      if (backend !== 'maplibre') return;
+      if (!vectorLoaded && !fallbackStyleUsed) {
+        fallbackStyleUsed = true;
+        map.setStyle('https://openfreemap.org/styles/liberty');
       }
     });
-
-    var lastCenterKey = '';
-    var latestRouteData = { type: 'FeatureCollection', features: [] };
-    var stopMarkers = {};
-    var busMarkers = [];
-    var userMarker = null;
-
-    function esc(value) {
-      return String(value == null ? '' : value)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
-
-    function pinClass(stop) {
-      var cls = 'stop-pin';
-      if (stop.favorite) cls += ' fav';
-      if (stop.selected) cls += ' selected';
-      return cls;
-    }
-
-    function stopPopupHtml(stop) {
-      return '<b>' + esc(stop.label) + '</b><br>' + esc(stop.road) + ' &middot; Stop ' + esc(stop.code);
-    }
-
-    function toFeature(line) {
-      var coords = [];
-      for (var i = 0; i < line.length; i++) {
-        var pt = line[i];
-        if (pt && pt.length >= 2 && isFinite(pt[0]) && isFinite(pt[1])) coords.push([pt[1], pt[0]]);
-      }
-      if (coords.length < 2) return null;
-      return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } };
-    }
-
-    function applyRouteData() {
-      if (!styleReady) return;
-      if (!map.getStyle()) return;
-      if (!map.getSource('routes')) {
-        map.addSource('routes', { type: 'geojson', data: latestRouteData });
-        map.addLayer({
-          id: 'routes-line',
-          type: 'line',
-          source: 'routes',
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#5E93FF', 'line-width': 4, 'line-opacity': 0.9 }
-        });
-      } else {
-        map.getSource('routes').setData(latestRouteData);
-      }
-    }
-
-    function renderState(state) {
-      if (!state) return;
-
-      var features = [];
-      (state.routeLines || []).forEach(function (line) {
-        if (line && line.length > 1) { var f = toFeature(line); if (f) features.push(f); }
-      });
-      latestRouteData = { type: 'FeatureCollection', features: features };
-      applyRouteData();
-
-      var seenStops = {};
-      (state.stops || []).forEach(function (stop) {
-        if (!stop || stop.lat == null || stop.lng == null) return;
-        var code = String(stop.code);
-        seenStops[code] = true;
-        var entry = stopMarkers[code];
-        if (entry) {
-          entry.marker.setLngLat([stop.lng, stop.lat]);
-          entry.el.className = pinClass(stop);
-          entry.popup.setHTML(stopPopupHtml(stop));
-        } else {
-          var el = document.createElement('div');
-          el.className = pinClass(stop);
-          var popup = new maplibregl.Popup({ offset: 18, closeButton: false, className: 'bus-popup' }).setHTML(stopPopupHtml(stop));
-          var marker = new maplibregl.Marker({ element: el }).setLngLat([stop.lng, stop.lat]).setPopup(popup).addTo(map);
-          el.addEventListener('click', function () {
-            window.parent.postMessage({ type: 'bus-stop-pick', code: code }, '*');
-          });
-          stopMarkers[code] = { marker: marker, el: el, popup: popup };
-        }
-      });
-      Object.keys(stopMarkers).forEach(function (code) {
-        if (!seenStops[code]) {
-          var stale = stopMarkers[code];
-          if (stale.popup.isOpen()) stale.popup.remove();
-          stale.marker.remove();
-          delete stopMarkers[code];
-        }
-      });
-
-      busMarkers.forEach(function (m) { m.remove(); });
-      busMarkers = [];
-      (state.buses || []).forEach(function (bus) {
-        if (!bus || bus.lat == null || bus.lng == null) return;
-        var el = document.createElement('div');
-        el.className = 'bus-pill';
-        el.textContent = bus.label || '';
-        var marker = new maplibregl.Marker({ element: el }).setLngLat([bus.lng, bus.lat]).addTo(map);
-        if (bus.label) {
-          marker.setPopup(new maplibregl.Popup({ offset: 16, closeButton: false, className: 'bus-popup' }).setHTML('<b>' + esc(bus.label) + '</b>'));
-        }
-        busMarkers.push(marker);
-      });
-
-      if (state.userLocation) {
-        if (!userMarker) {
-          var uel = document.createElement('div');
-          uel.className = 'user-dot';
-          userMarker = new maplibregl.Marker({ element: uel }).setLngLat([state.userLocation.lng, state.userLocation.lat]).addTo(map);
-        } else {
-          userMarker.setLngLat([state.userLocation.lng, state.userLocation.lat]);
-        }
-      } else if (userMarker) {
-        userMarker.remove();
-        userMarker = null;
-      }
-
-      if (state.center) {
-        var key = state.center.lat.toFixed(5) + ',' + state.center.lng.toFixed(5);
-        if (key !== lastCenterKey) {
-          lastCenterKey = key;
-          map.flyTo({ center: [state.center.lng, state.center.lat], zoom: 16, duration: 1100, essential: true });
-        }
-      }
-    }
-
-    window.addEventListener('message', function (event) {
-      var data = event.data;
-      if (!data || typeof data !== 'object') return;
-      if (data.type === 'bus-map-state') renderState(data);
-    });
-
-    window.parent.postMessage({ type: 'bus-map-ready' }, '*');
   }
+
+  try {
+    if (window.maplibregl) {
+      initMapLibre();
+    } else {
+      initLeafletFallback();
+    }
+  } catch (e) {
+    initLeafletFallback();
+  }
+
+  window.parent.postMessage({ type: 'bus-map-ready' }, '*');
 </script>
 </body>
 </html>`;
