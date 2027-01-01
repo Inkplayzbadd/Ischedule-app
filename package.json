@@ -1,6 +1,6 @@
 {
   "name": "ischedule",
-  "version": "1.5.118",
+  "version": "1.5.119",
   "private": true,
   "main": "index.js",
   "scripts": {

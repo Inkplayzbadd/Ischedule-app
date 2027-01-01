@@ -255,18 +255,16 @@ export const styles = StyleSheet.create({
   },
   payoutPlate: {
     position: 'absolute',
-    bottom: 16,
-    alignSelf: 'center',
     alignItems: 'center',
     backgroundColor: '#0C0E11',
     borderWidth: 1,
-    borderRadius: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
   payoutText: {
-    fontWeight: '600',
-    fontSize: 13,
+    fontWeight: '800',
+    fontSize: 17,
     letterSpacing: 0.4,
   },
   payoutTier: {

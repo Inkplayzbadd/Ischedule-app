@@ -306,7 +306,17 @@ export default function LockerCell({ locker, serial, width, height, onOpen }) {
             <View
               style={[
                 styles.payoutPlate,
-                { borderColor: locker.crit ? '#FFC93C' : tier.color },
+                {
+                  borderColor: locker.crit ? '#FFC93C' : tier.color,
+                  // sw265: start clear of the folded door edge
+                  // (scaleX 0.14 at the left hinge) so the amount
+                  // is never overlapped/hidden after opening.
+                  left: Math.round(width * 0.16),
+                  right: 8,
+                  top: 0,
+                  bottom: 0,
+                  justifyContent: 'center',
+                },
               ]}
             >
               <Text

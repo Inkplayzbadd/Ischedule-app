@@ -258,8 +258,8 @@ function rankDirectoryResults(list, query) {
   scored.sort(
     (a, b) =>
       a.score - b.score ||
-      a.label.localeCompare(b.label) ||
-      a.code.localeCompare(b.code),
+      a.stop.label.localeCompare(b.stop.label) ||
+      a.stop.code.localeCompare(b.stop.code),
   );
   return scored.slice(0, 30).map((entry) => entry.stop);
 }
