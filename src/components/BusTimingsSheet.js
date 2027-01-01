@@ -391,7 +391,7 @@ const MAP_HTML = `<!DOCTYPE html>
 <div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  var ONEMAP_NIGHT_URL = 'https://onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png';
+  var ONEMAP_NIGHT_URL = 'https://www.onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png';
   var OSM_DARK_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   var latestState = null;
   var backend = 'leaflet';
@@ -572,7 +572,7 @@ const MAP_HTML = `<!DOCTYPE html>
         var wx = ((tx % n) + n) % n;
         var left = Math.round(tx * 256 - (cw.x - W / 2));
         var top = Math.round(ty * 256 - (cw.y - H / 2));
-        html += '<img alt="" draggable="false" data-onemap="1" data-x="' + wx + '" data-y="' + ty + '" src="https://onemap.gov.sg/maps/tiles/Night/' + zoom + '/' + wx + '/' + ty + '.png" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
+        html += '<img alt="" draggable="false" data-onemap="1" data-x="' + wx + '" data-y="' + ty + '" src="https://www.onemap.gov.sg/maps/tiles/Night/' + zoom + '/' + wx + '/' + ty + '.png" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
       }
     }
     (state.routeLines || []).forEach(function (line) {
