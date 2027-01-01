@@ -284,15 +284,15 @@ const DEFAULT_BUS_STOPS = [
     code: '12099',
     label: 'Ngee Ann Poly',
     road: 'Clementi Rd',
-    lat: 1.33214,
-    lng: 103.77852,
+    lat: 1.33246,
+    lng: 103.77795,
   },
   {
     code: '12101',
     label: 'Opp Ngee Ann Poly',
     road: 'Clementi Rd',
-    lat: 1.33262,
-    lng: 103.77836,
+    lat: 1.33131,
+    lng: 103.77815,
   },
   {
     code: '42059',
@@ -315,17 +315,19 @@ const DEFAULT_BUS_STOPS = [
 // the originals and the sw276 values) snap to the new pair.
 const MIGRATED_STOP_COORDS = {
   '12099': {
-    lat: 1.33214,
-    lng: 103.77852,
+    lat: 1.33246,
+    lng: 103.77795,
     from: [
+      [1.33214, 103.77852],
       [1.33219, 103.77738],
       [1.3324, 103.7766],
     ],
   },
   '12101': {
-    lat: 1.33262,
-    lng: 103.77836,
+    lat: 1.33131,
+    lng: 103.77815,
     from: [
+      [1.33262, 103.77836],
       [1.33258, 103.77712],
       [1.3326, 103.7759],
     ],

@@ -1,10 +1,10 @@
-// sw277: Vercel serverless proxy for the full Singapore bus
-// stops dataset. Primary source: busrouter.sg stops.min.json
-// (returned verbatim - the same {code:[lng,lat,name,road]}
-// shape the client already parses). Fallback: LTA DataMall
-// BusStops (mytransport.sg) with LTA_API_KEY, transformed
-// into the identical shape. The dataset changes rarely, so
-// responses are cached publicly for a day.
+// sw277/sw278: Vercel serverless proxy for the full Singapore
+// bus stops dataset. Primary source: official LTA DataMall
+// BusStops (datamall2.mytransport.sg) with LTA_API_KEY,
+// transformed into {code:[lng,lat,name,road]} shape. Fallback:
+// busrouter.sg stops.min.json returned verbatim (same shape).
+// The dataset changes rarely, so responses are cached
+// publicly for a day.
 // GET /api/bus-stops
 const BUSROUTER_STOPS_URL =
   'https://data.busrouter.sg/v1/stops.min.json';
@@ -59,31 +59,28 @@ async function fetchDatamallDataset(apiKey) {
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=86400');
-  let busrouterError = null;
+  // sw278: official LTA DataMall first, busrouter fallback.
+  const errors = [];
+  const apiKey = process.env.LTA_API_KEY;
+  if (apiKey) {
+    try {
+      const data = await fetchDatamallDataset(apiKey);
+      res.status(200).json(data);
+      return;
+    } catch (e) {
+      errors.push(`LTA DataMall: ${e?.message || 'fetch failed'}`);
+    }
+  } else {
+    errors.push('LTA DataMall: LTA_API_KEY not configured');
+  }
   try {
     const data = await fetchBusrouterDataset();
     res.status(200).json(data);
     return;
   } catch (e) {
-    busrouterError = e;
+    errors.push(`busrouter: ${e?.message || 'fetch failed'}`);
   }
-  const apiKey = process.env.LTA_API_KEY;
-  if (!apiKey) {
-    res.status(502).json({
-      error:
-        `Bus stops dataset unavailable (busrouter: ${busrouterError?.message || 'fetch failed'}; ` +
-        'LTA_API_KEY not configured for DataMall fallback)',
-    });
-    return;
-  }
-  try {
-    const data = await fetchDatamallDataset(apiKey);
-    res.status(200).json(data);
-  } catch (e) {
-    res.status(502).json({
-      error:
-        `Bus stops dataset unavailable (busrouter: ${busrouterError?.message || 'fetch failed'}; ` +
-        `LTA DataMall: ${e?.message || 'fetch failed'})`,
-    });
-  }
+  res.status(502).json({
+    error: `Bus stops dataset unavailable (${errors.join('; ')})`,
+  });
 };
