@@ -965,11 +965,15 @@ export default function TodoCard({
             style={[
               styles.gearPill,
               {
+                // sw229: pill (68 wide) centered under the gear —
+                // for the 28px card gear that's exactly left:-20 /
+                // top:+34 relative to the gear button; the anchor
+                // rect keeps the empty-board 40px gear centered too.
                 left: Math.max(
                   8,
                   Math.min(
-                    gearAnchor.x + gearAnchor.width / 2 - 37,
-                    screenWidth - 74 - 8,
+                    gearAnchor.x + gearAnchor.width / 2 - 34,
+                    screenWidth - 68 - 8,
                   ),
                 ),
                 top: gearAnchor.y + gearAnchor.height + 6,
@@ -1010,7 +1014,7 @@ export default function TodoCard({
                 pressed && styles.gearPillButtonPressed,
               ]}
             >
-              <Ionicons name="trash-outline" size={17} color="#FF453A" />
+              <Ionicons name="trash-outline" size={16} color="#FF453A" />
             </Pressable>
             <Pressable
               {...guardInstantPress(popEditPress)}
@@ -1021,7 +1025,7 @@ export default function TodoCard({
                 pressed && styles.gearPillButtonPressed,
               ]}
             >
-              <Ionicons name="pencil-outline" size={17} color="#FFFFFF" />
+              <Ionicons name="pencil-outline" size={16} color="#FFFFFF" />
             </Pressable>
           </Animated.View>
         </Modal>
@@ -1813,7 +1817,8 @@ function createStyles(palette) {
   gearPill: {
     position: 'absolute',
     flexDirection: 'row',
-    width: 74,
+    alignItems: 'center',
+    width: 68,
     height: 36,
     borderRadius: 18,
     backgroundColor: 'rgba(34, 34, 38, 0.92)',
@@ -1838,9 +1843,9 @@ function createStyles(palette) {
     overflow: 'hidden',
   },
   gearPillButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },

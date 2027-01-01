@@ -393,11 +393,15 @@ export default function TodoBoard({
               style={[
                 styles.gearPill,
                 {
+                  // sw229: pill (68 wide) centered under the gear —
+                  // for a 28px gear that's exactly left:-20 / top:+34
+                  // relative to the button; the anchor rect keeps
+                  // this 40px empty-board gear centered too.
                   left: Math.max(
                     8,
                     Math.min(
-                      emptyAnchor.x + emptyAnchor.width / 2 - 37,
-                      boardScreenWidth - 74 - 8,
+                      emptyAnchor.x + emptyAnchor.width / 2 - 34,
+                      boardScreenWidth - 68 - 8,
                     ),
                   ),
                   top: emptyAnchor.y + emptyAnchor.height + 6,
@@ -438,7 +442,7 @@ export default function TodoBoard({
                   pressed && styles.gearPillButtonPressed,
                 ]}
               >
-                <Ionicons name="trash-outline" size={17} color="#FF453A" />
+                <Ionicons name="trash-outline" size={16} color="#FF453A" />
               </Pressable>
               <Pressable
                 {...guardInstantPress(popEditPress)}
@@ -449,7 +453,7 @@ export default function TodoBoard({
                   pressed && styles.gearPillButtonPressed,
                 ]}
               >
-                <Ionicons name="pencil-outline" size={17} color="#FFFFFF" />
+                <Ionicons name="pencil-outline" size={16} color="#FFFFFF" />
               </Pressable>
             </Animated.View>
           </Modal>
@@ -573,7 +577,8 @@ function createStyles(palette) {
   gearPill: {
     position: 'absolute',
     flexDirection: 'row',
-    width: 74,
+    alignItems: 'center',
+    width: 68,
     height: 36,
     borderRadius: 18,
     backgroundColor: 'rgba(34, 34, 38, 0.92)',
@@ -598,9 +603,9 @@ function createStyles(palette) {
     overflow: 'hidden',
   },
   gearPillButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
