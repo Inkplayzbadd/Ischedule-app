@@ -1048,6 +1048,30 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const mapReadyRef = useRef(false);
   const [mapReadyTick, setMapReadyTick] = useState(0);
 
+  // sw287/sw288: service-row action popup + live tracking + ring watch.
+  // sw288 TDZ audit: declared up here, before the first useEffect (the
+  // fresh-open reset at sw287 referenced these setters from above).
+  const [servicePopup, setServicePopup] = useState(null);
+  const popupAnim = useRef(new Animated.Value(0)).current;
+  const [trackingKey, setTrackingKey] = useState(null);
+  const [routeFit, setRouteFit] = useState(null);
+  const [nearbyAlarm, setNearbyAlarm] = useState(null);
+  const [alarmBanner, setAlarmBanner] = useState(null);
+
+  const trackedService = useMemo(() => {
+    if (!trackingKey) return null;
+    const direct = services[trackingKey.index];
+    if (direct && String(direct?.no) === trackingKey.no) return direct;
+    return services.find((stopService) => String(stopService?.no) === trackingKey.no) || null;
+  }, [trackingKey, services]);
+
+  const trackedBus = useMemo(() => {
+    if (!trackedService) return null;
+    const coords = busGpsCoords(trackedService.next);
+    if (!coords) return null;
+    return { ...coords, no: String(trackedService.no || '') };
+  }, [trackedService]);
+
   // Load saved stops on every open (fresh seeds on first ever run).
   useEffect(() => {
     if (!visible) return undefined;
@@ -1274,27 +1298,6 @@ export default function BusTimingsSheet({ visible, onClose }) {
     [selectedStop],
   );
 
-  // sw287: service-row action popup + live tracking + ring watch.
-  const [servicePopup, setServicePopup] = useState(null);
-  const popupAnim = useRef(new Animated.Value(0)).current;
-  const [trackingKey, setTrackingKey] = useState(null);
-  const [routeFit, setRouteFit] = useState(null);
-  const [nearbyAlarm, setNearbyAlarm] = useState(null);
-  const [alarmBanner, setAlarmBanner] = useState(null);
-
-  const trackedService = useMemo(() => {
-    if (!trackingKey) return null;
-    const direct = services[trackingKey.index];
-    if (direct && String(direct?.no) === trackingKey.no) return direct;
-    return services.find((stopService) => String(stopService?.no) === trackingKey.no) || null;
-  }, [trackingKey, services]);
-
-  const trackedBus = useMemo(() => {
-    if (!trackedService) return null;
-    const coords = busGpsCoords(trackedService.next);
-    if (!coords) return null;
-    return { ...coords, no: String(trackedService.no || '') };
-  }, [trackedService]);
 
 
   // sw276: forget the panned center whenever the anchor stop /
