@@ -184,70 +184,77 @@ function normalizeDirectory(json) {
 let directoryCache = null;
 let directoryPromise = null;
 
-// sw277: busrouter dataset first; if CORS/network blocks it,
- // fall back to our /api/bus-stops proxy (same JSON shape).
+// sw277/sw290: same-origin /api/bus-stops first on web
+ // (WKWebView-safe), then busrouter, then Overpass island-wide.
 let directoryLastSource = 'network';
 
 async function fetchStopsDirectoryJson() {
-  try {
+  // sw290: same-origin /api/bus-stops first on web (avoids iOS
+  // WKWebView cross-origin blocks on mobile), then busrouter,
+  // then the island-wide Overpass fallback (local preview).
+  const fromApi = async () => {
+    const response = await fetch('/api/bus-stops');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    directoryLastSource = 'api';
+    return response.json();
+  };
+  const fromBusrouter = async () => {
     const response = await fetch(STOPS_DIRECTORY_URL);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     directoryLastSource = 'network';
-    return await response.json();
-  } catch (e) {
+    return response.json();
+  };
+  const fromOverpassIsland = async () => {
+    const query =
+      '[out:json][timeout:25];node["highway"="bus_stop"](1.22,103.60,1.47,104.05);out;';
+    const url =
+      'https://overpass-api.de' +
+      '/api/interpreter?data=' +
+      encodeURIComponent(query);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
+    const json = await response.json();
+    const merged = {};
+    for (const stop of SG_BUS_STOPS_SEED) {
+      merged[stop.code] = [stop.lng, stop.lat, stop.label, stop.road];
+    }
+    for (const el of Array.isArray(json?.elements) ? json.elements : []) {
+      const lat = finiteNumber(el?.lat);
+      const lng = finiteNumber(el?.lon);
+      if (lat == null || lng == null) continue;
+      const tags = el.tags || {};
+      const code = String(tags.ref || '').trim() || `ov${el.id}`;
+      if (merged[code]) continue;
+      const label = String(tags.name || '')
+        .trim()
+        .replace(/\s+Stn\.?$/i, '')
+        .trim();
+      const road = String(tags['addr:street'] || '').trim();
+      if (!label && !road) continue;
+      merged[code] = [lng, lat, label || code, road];
+    }
+    directoryLastSource = 'overpass';
+    return merged;
+  };
+  const sources =
+    Platform.OS === 'web'
+      ? [fromApi, fromBusrouter, fromOverpassIsland]
+      : [fromBusrouter, fromApi, fromOverpassIsland];
+  for (const attempt of sources) {
     try {
-      const fallback = await fetch('/api/bus-stops');
-      if (!fallback.ok) throw new Error(`HTTP ${fallback.status}`);
-      directoryLastSource = 'api';
-      return await fallback.json();
-    } catch (e2) {
-      // sw289: local preview has no /api routes - one island-wide
-      // Overpass request loads every SG bus_stop node; the result
-      // feeds loadStopsDirectory's directoryCache. Seed entries are
-      // merged first so their surveyed coords win (incl. 12099/12101).
-      try {
-        const query =
-          '[out:json][timeout:25];node["highway"="bus_stop"](1.22,103.60,1.47,104.05);out;';
-        const url =
-          'https://overpass-api.de' +
-          '/api/interpreter?data=' +
-          encodeURIComponent(query);
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
-        const json = await response.json();
-        const merged = {};
-        for (const stop of SG_BUS_STOPS_SEED) {
-          merged[stop.code] = [stop.lng, stop.lat, stop.label, stop.road];
-        }
-        for (const el of Array.isArray(json?.elements) ? json.elements : []) {
-          const lat = finiteNumber(el?.lat);
-          const lng = finiteNumber(el?.lon);
-          if (lat == null || lng == null) continue;
-          const tags = el.tags || {};
-          const code = String(tags.ref || '').trim() || `ov${el.id}`;
-          if (merged[code]) continue;
-          const label = String(tags.name || '')
-            .trim()
-            .replace(/\s+Stn\.?$/i, '')
-            .trim();
-          const road = String(tags['addr:street'] || '').trim();
-          if (!label && !road) continue;
-          merged[code] = [lng, lat, label || code, road];
-        }
-        directoryLastSource = 'overpass';
-        return merged;
-      } catch (e3) {
-        // sw279: bundled seed keeps badges rendering when every
-        // directory source is unreachable.
-        directoryLastSource = 'seed';
-        const seeded = {};
-        for (const stop of SG_BUS_STOPS_SEED) {
-          seeded[stop.code] = [stop.lng, stop.lat, stop.label, stop.road];
-        }
-        return seeded;
-      }
+      return await attempt();
+    } catch (e) {
+      // fall through to the next directory source
     }
   }
+  // sw279: bundled seed keeps badges rendering when every
+  // directory source is unreachable.
+  directoryLastSource = 'seed';
+  const seeded = {};
+  for (const stop of SG_BUS_STOPS_SEED) {
+    seeded[stop.code] = [stop.lng, stop.lat, stop.label, stop.road];
+  }
+  return seeded;
 }
 
 async function loadStopsDirectory() {
@@ -272,7 +279,7 @@ function getDirectorySource() {
 
 // sw279: CORS-free Overpass viewport fallback (bus_stop nodes
 // inside the visible bounds) for when the directory sources
-// failed but the user is panned around Singapore at zoom>=13.5.
+// failed but the user is panned around Singapore at zoom>=12.5.
 async function fetchOverpassBusStops(bounds) {
   const query =
     `[out:json][timeout:25];(nwr["highway"="bus_stop"](${bounds.south},${bounds.west},${bounds.north},${bounds.east}););out center;`;
@@ -634,6 +641,10 @@ const MAP_HTML = `<!DOCTYPE html>
     var container = document.getElementById('map');
     if (container) container.innerHTML = '';
     leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: true, dragging: true, touchZoom: true, doubleClickZoom: true, attributionControl: false, minZoom: 11, maxZoom: 20, zoomSnap: 0.5 }).setView([1.3521, 103.8198], 16);
+    // sw290: dedicated top pane so stop badges always render
+    // above tiles/polylines (default marker pane sits at 600).
+    leafletMap.createPane('busStopPane');
+    leafletMap.getPane('busStopPane').style.zIndex = 1000;
     // sw280-sw282: full-color OneMap Original + tuned dark
     // filter (navy water, emerald parks, white labels).
     // detectRetina off with maxNativeZoom caps so Leaflet never
@@ -713,7 +724,7 @@ const MAP_HTML = `<!DOCTYPE html>
       // (28px/[14,14] normal, 34px/[17,17] selected, no margins).
       var badgeSelected = !!stop.selected;
       var icon = L.divIcon({ className: '', html: '<div class="stop-badge-wrap"><div class="' + pinClass(stop) + '">' + BUS_ICON_SVG + '</div></div>', iconSize: badgeSelected ? [34, 34] : [28, 28], iconAnchor: badgeSelected ? [17, 17] : [14, 14] });
-      var marker = L.marker([stop.lat, stop.lng], { icon: icon, zIndexOffset: 800 }).addTo(leafletLayers.stops);
+      var marker = L.marker([stop.lat, stop.lng], { pane: 'busStopPane', icon: icon, zIndexOffset: 1000 }).addTo(leafletLayers.stops);
       marker.bindPopup(stopPopupHtml(stop));
       marker.on('click', function () {
         window.parent.postMessage({ type: 'bus-stop-pick', code: String(stop.code) }, '*');
@@ -724,7 +735,7 @@ const MAP_HTML = `<!DOCTYPE html>
     (state.buses || []).forEach(function (bus) {
       if (!bus || bus.lat == null || bus.lng == null) return;
       var bIcon = L.divIcon({ className: '', html: '<div class="bus-pill" style="transform:translate(-50%,-50%)">' + esc(bus.label || '') + '</div>', iconSize: [0, 0], iconAnchor: [0, 0] });
-      var bMarker = L.marker([bus.lat, bus.lng], { icon: bIcon, zIndexOffset: 800 }).addTo(leafletLayers.buses);
+      var bMarker = L.marker([bus.lat, bus.lng], { pane: 'busStopPane', icon: bIcon, zIndexOffset: 1050 }).addTo(leafletLayers.buses);
       if (bus.label) bMarker.bindPopup('<b>' + esc(bus.label) + '</b>');
     });
 
@@ -734,7 +745,7 @@ const MAP_HTML = `<!DOCTYPE html>
       var trackedIcon = L.divIcon({ className: '', html: '<div class="tracked-bus' + (state.tracked.nearStop ? ' near-stop' : '') + '">' + BUS_LIVE_SVG + '</div>', iconSize: [40, 40], iconAnchor: [20, 20] });
       if (!trackedMarker) {
         trackedPos = { lat: state.tracked.lat, lng: state.tracked.lng };
-        trackedMarker = L.marker([state.tracked.lat, state.tracked.lng], { icon: trackedIcon, zIndexOffset: 900 }).addTo(leafletMap);
+        trackedMarker = L.marker([state.tracked.lat, state.tracked.lng], { pane: 'busStopPane', icon: trackedIcon, zIndexOffset: 1100 }).addTo(leafletMap);
       } else {
         try { trackedMarker.setIcon(trackedIcon); } catch (e) {}
       }
@@ -1275,13 +1286,22 @@ export default function BusTimingsSheet({ visible, onClose }) {
     };
   }, [visible, directoryStatus]);
 
-  // sw279: Overpass viewport fallback - only when the directory
-  // sources failed (error) or fell back to the bundled seed.
+  // sw279/sw290: Overpass viewport refill on every moveend
+  // (each mapBounds change) when the directory sources failed/
+  // seeded OR the loaded directory is incomplete (<500 stops,
+  // i.e. the full ~5,500-stop dataset never arrived). directory
+  // is read at moveend-render time and deliberately not a dep
+  // (merging results would otherwise retrigger this effect).
   const overpassSeqRef = useRef(0);
   useEffect(() => {
     if (!visible || !isWeb) return undefined;
-    if (!mapBounds || mapBounds.zoom < 13.5) return undefined;
-    if (directoryStatus !== 'error' && directorySource !== 'seed') {
+    if (!mapBounds || mapBounds.zoom < 12.5) return undefined;
+    const directoryCount = directory?.length || 0;
+    if (
+      directoryCount >= 500 &&
+      directoryStatus !== 'error' &&
+      directorySource !== 'seed'
+    ) {
       return undefined;
     }
     const seq = (overpassSeqRef.current += 1);
@@ -1797,13 +1817,13 @@ export default function BusTimingsSheet({ visible, onClose }) {
       addStop(stops.find((entry) => entry.code === code) || directoryByCode.get(code));
     }
     const all = [...byCode.values()];
-    // sw277/sw289: viewport-based rendering (Singabus-style).
-    // sw289: filter the ENTIRE directory by mapBounds - not the
-    // 1500m nearbyStops radius - so panning anywhere in Singapore
-    // renders its badges at once; zoom < 13.5 hides clutter but
-    // keeps the selected stop.
+    // sw277/sw289/sw290: viewport-based rendering (Singabus-style).
+    // sw289/sw290: filter the ENTIRE directory by mapBounds - not
+    // the 1500m nearbyStops radius - so panning anywhere in
+    // Singapore renders its badges at once; zoom < 12.5 hides
+    // clutter but keeps the selected stop.
     if (!mapBounds) return all;
-    if (mapBounds.zoom < 13.5) {
+    if (mapBounds.zoom < 12.5) {
       return all.filter((stop) => stop.code === selectedCode);
     }
     const viewportCenter = mapBounds.center || mapCenterCoords || center;
@@ -1846,7 +1866,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
           haversineMeters(viewportCenter, b),
       );
     }
-    const capped = candidates.slice(0, 80);
+    const capped = candidates.slice(0, 100);
     if (selectedCode && !capped.some((stop) => stop.code === selectedCode)) {
       const selected = all.find((stop) => stop.code === selectedCode);
       if (selected) capped.push(selected);
