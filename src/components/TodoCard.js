@@ -44,6 +44,7 @@ export default function TodoCard({
   onToggle,
   onRenameTodo,
   onEnterEditMode,
+  onEnterDeleteMode,
   onDelete,
   onDeleteCategory,
   onRenameCategory,
@@ -668,11 +669,15 @@ export default function TodoCard({
     if (onEnterEditMode) onEnterEditMode(group.key);
   };
 
-  // Delete in the category settings removes the whole category
-  // (App confirms first) instead of entering delete mode.
+  // sw221: Delete in the category settings ENTERS delete mode
+  // for this category (top Delete Mode bar, header trash and
+  // red-X rows) instead of deleting the category outright.
+  // The whole-category delete lives on the header trash shown
+  // inside the mode.
   const handleEnterDelete = () => {
     setActionsOpen(false);
-    if (onDeleteCategory) onDeleteCategory(group);
+    if (onEnterDeleteMode) onEnterDeleteMode(group.key);
+    else if (onDeleteCategory) onDeleteCategory(group);
   };
 
   // Icon buttons fire on press-in (no release delay).
@@ -952,7 +957,7 @@ export default function TodoCard({
           icon="trash-outline"
           danger
           divider={false}
-          accessibilityLabel={`Delete ${group.category} category`}
+          accessibilityLabel={`Enter delete mode for ${group.category}`}
         />
       </AnchoredPopover>
 

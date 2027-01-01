@@ -83,7 +83,7 @@ function chunkRows(groups, perRow = 2) {
   return rows;
 }
 
-function GroupGrid({ groups, columns = 'two', textScale = 1, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onRenameTodo, onEnterEditMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAddTodoToCategory, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
+function GroupGrid({ groups, columns = 'two', textScale = 1, deleteMode, editMode, editCategoryKey, deleteCategoryKey, onToggle, onRenameTodo, onEnterEditMode, onEnterDeleteMode, onDelete, onDeleteCategory, onRenameCategory, onDropTodoOnDate, onAddTodoToCategory, onReorderTodos, onMoveTodoToCategory, highlightedTodoId = null, highlightedCategoryKey = null, noTopMargin = false }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const perRow = TODO_COLUMNS_PER_ROW[columns] || 2;
@@ -106,6 +106,7 @@ function GroupGrid({ groups, columns = 'two', textScale = 1, deleteMode, editMod
                 onToggle={onToggle}
                 onRenameTodo={onRenameTodo}
                 onEnterEditMode={onEnterEditMode}
+                onEnterDeleteMode={onEnterDeleteMode}
                 onDelete={onDelete}
                 onDeleteCategory={onDeleteCategory}
                 onRenameCategory={onRenameCategory}
@@ -142,6 +143,7 @@ export default function TodoBoard({
   onToggle,
   onRenameTodo,
   onEnterEditMode,
+  onEnterDeleteMode,
   onGlobalEditMode,
   onGlobalDeleteMode,
   editCategoryKey = null,
@@ -403,6 +405,7 @@ export default function TodoBoard({
       onToggle={onToggle}
       onRenameTodo={onRenameTodo}
       onEnterEditMode={onEnterEditMode}
+      onEnterDeleteMode={onEnterDeleteMode}
       editCategoryKey={editCategoryKey}
       deleteCategoryKey={deleteCategoryKey}
       onDelete={onDelete}

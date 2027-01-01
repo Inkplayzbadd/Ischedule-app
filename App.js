@@ -1260,6 +1260,18 @@ function AppShell() {
     setDeleteMode(false);
   }, []);
 
+  // sw221: gear Delete no longer deletes the category outright
+  // - it ENTERS delete mode scoped to that category (bar,
+  // header trash and red-X rows, sw220), mirroring gear Edit.
+  // Deleting the whole category now happens from the header
+  // trash inside the mode (handleDeleteCategory).
+  const enterScopedDelete = useCallback((categoryKeyValue) => {
+    setScopedDeleteKey(categoryKeyValue);
+    setScopedEditKey(null);
+    setEditMode(false);
+    setDeleteMode(false);
+  }, []);
+
   // sw173: Done in edit mode pops (compress -> overshoot ->
   // settle, ~230ms total) and only then exits edit mode, so the
   // pop is actually visible before the row unmounts.
@@ -4003,6 +4015,7 @@ function AppShell() {
                 onToggle={handleToggleTodo}
                 onRenameTodo={handleRenameTodo}
                 onEnterEditMode={enterScopedEdit}
+                onEnterDeleteMode={enterScopedDelete}
                 onGlobalEditMode={enableEditMode}
                 onGlobalDeleteMode={enableDeleteMode}
                 editCategoryKey={scopedEditKey}
