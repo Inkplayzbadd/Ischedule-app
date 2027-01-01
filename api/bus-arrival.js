@@ -64,9 +64,18 @@ module.exports = async (req, res) => {
       },
     );
     if (!upstream.ok) {
-      res
-        .status(502)
-        .json({ error: `LTA DataMall error (${upstream.status})` });
+      // sw263: include upstream status + a response snippet so
+      // DataMall failures (404 no-key, 401 bad key, Akamai 403...)
+      // are diagnosable straight from the 502 body.
+      const snippet = await upstream
+        .text()
+        .then((t) => String(t || '').trim().slice(0, 200))
+        .catch(() => '');
+      res.status(502).json({
+        error:
+          `LTA DataMall error (${upstream.status})` +
+          (snippet ? `: ${snippet}` : ''),
+      });
       return;
     }
     const data = await upstream.json();

@@ -491,8 +491,9 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
-  // sw259: which backend answered last ('LTA DIRECT' via
-  // /api/bus-arrival, or 'PROXY' via the ArriveLa2 fallback).
+  // sw259/sw263: which backend answered last ('LTA DIRECT' via
+  // /api/bus-arrival, or 'PROXY' / 'PROXY (501)' etc. via the
+  // ArriveLa2 fallback, naming the direct HTTP status if known).
   const [dataSource, setDataSource] = useState(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const fetchSeqRef = useRef(0);
@@ -557,6 +558,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
     try {
       let data = null;
       let usedDirect = false;
+      let directStatus = null;
       // sw256: on web, prefer the direct LTA DataMall proxy
       // (api/bus-arrival.js; needs LTA_API_KEY server-side). Any
       // failure falls back to the BusRouter ArriveLa2 proxy.
@@ -572,6 +574,8 @@ export default function BusTimingsSheet({ visible, onClose }) {
               data = parsed;
               usedDirect = true;
             }
+          } else {
+            directStatus = proxied.status;
           }
         } catch (e) {
           data = null;
@@ -587,7 +591,15 @@ export default function BusTimingsSheet({ visible, onClose }) {
       }
       if (seq !== fetchSeqRef.current) return;
       const list = Array.isArray(data?.services) ? data.services : [];
-      setDataSource(usedDirect ? 'LTA DIRECT' : 'PROXY');
+      // sw263: name the direct failure in the pill (PROXY (501),
+      // PROXY (502)) so LTA_API_KEY / DataMall health is visible.
+      setDataSource(
+        usedDirect
+          ? 'LTA DIRECT'
+          : directStatus
+            ? `PROXY (${directStatus})`
+            : 'PROXY',
+      );
       setServices(sortServices(list));
       setLastUpdated(new Date());
       setNowTick(Date.now());
