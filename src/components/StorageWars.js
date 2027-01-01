@@ -1951,7 +1951,32 @@ export default function StorageWars({ visible, onClose }) {
             <View style={styles.titleRow}>
               <Text style={styles.title}>Storage Wars</Text>
             </View>
-            <View style={styles.headerActions}>
+          </View>
+          <Pressable
+            {...closePress}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Close Storage Wars"
+            style={({ pressed }) => [
+              styles.closeButton,
+              pressed && styles.closeButtonPressed,
+            ]}
+          >
+            <Ionicons name="close" size={19} color="#C9CED6" />
+          </Pressable>
+        </View>
+
+        <View style={styles.moneyBar}>
+          <View style={styles.moneyBarMain}>
+            <Image
+              source={COIN_ICON}
+              style={styles.coinIcon}
+              resizeMode="contain"
+            />
+            <AnimatedMoney value={money} style={styles.moneyText} />
+            {/* sw235: Import / Save / Restart ride inline with the
+                coin counter (was a separate header sub-row). */}
+            <View style={styles.moneyActions}>
               <Pressable
                 onPress={handleImportData}
                 hitSlop={8}
@@ -2009,27 +2034,6 @@ export default function StorageWars({ visible, onClose }) {
               </Pressable>
             </View>
           </View>
-          <Pressable
-            {...closePress}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Close Storage Wars"
-            style={({ pressed }) => [
-              styles.closeButton,
-              pressed && styles.closeButtonPressed,
-            ]}
-          >
-            <Ionicons name="close" size={19} color="#C9CED6" />
-          </Pressable>
-        </View>
-
-        <View style={styles.moneyBar}>
-          <Image
-            source={COIN_ICON}
-            style={styles.coinIcon}
-            resizeMode="contain"
-          />
-          <AnimatedMoney value={money} style={styles.moneyText} />
           <View style={styles.waveInfo}>
             <Text style={styles.waveText} numberOfLines={1}>
               Locker risk {risk}%
@@ -2179,7 +2183,7 @@ export default function StorageWars({ visible, onClose }) {
             <Animated.View
               style={[
                 styles.oddsCardWrap,
-                { top: insets.top + 132 },
+                { top: insets.top + 118 },
                 {
                   opacity: oddsAnim,
                   transform: [
@@ -2632,11 +2636,6 @@ const styles = StyleSheet.create({
     height: 38,
     justifyContent: 'center',
   },
-  headerActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-  },
   title: {
     fontWeight: '700',
     fontSize: 21,
@@ -2678,13 +2677,20 @@ const styles = StyleSheet.create({
     color: '#FF6359',
   },
   moneyBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    // sw232: tightened so Locker risk + info button + Opened all
-    // fit on one line without ellipsizing.
-    gap: 8,
     marginHorizontal: spacing.md,
     marginTop: spacing.xs,
+  },
+  // sw235: coin counter + Import/Save/Restart share one row;
+  // the risk/opened line drops right underneath (right aligned).
+  moneyBarMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  moneyActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   coinIcon: {
     width: 30,
@@ -2700,11 +2706,11 @@ const styles = StyleSheet.create({
     color: '#F7B500',
   },
   waveInfo: {
-    flex: 1,
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
     gap: 8,
+    marginTop: 2,
   },
   oddsInfoButton: {
     width: 22,
@@ -2739,11 +2745,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
+    alignItems: 'flex-end',
   },
   oddsCard: {
+    width: 205,
     marginHorizontal: spacing.md,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 14,
     backgroundColor: 'rgba(30,32,38,0.82)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.10)',
@@ -2757,16 +2765,13 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   oddsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: 'column',
   },
   oddItem: {
-    width: '50%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 3,
-    paddingRight: 8,
+    gap: 8,
+    paddingVertical: 4,
   },
   oddDot: {
     width: 7,
@@ -2774,7 +2779,6 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
   },
   oddLabel: {
-    flex: 1,
     fontSize: 12.5,
     fontWeight: '600',
     color: '#EDEFF2',

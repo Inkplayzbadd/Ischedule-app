@@ -213,17 +213,34 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
               pressed && styles.gameTilePressed,
             ]}
           >
-            <LinearGradient
-              colors={['#2B2416', '#16181D']}
-              style={styles.gameTileGradient}
-            >
+            {/* sw235: true iOS app-icon squircle — full-bleed
+                metallic vault door with corrugated grooves, a
+                gold vault ring and the big coin; the label sits
+                underneath the icon like a Home Screen app. */}
+            <View style={styles.gameIcon}>
+              <LinearGradient
+                colors={['#3B4048', '#23262D', '#17191E']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.gameIconGrooves} pointerEvents="none">
+                {[0, 1, 2, 3, 4, 5].map((groove) => (
+                  <View key={groove} style={styles.gameGroove}>
+                    <View style={styles.gameGrooveHighlight} />
+                    <View style={styles.gameGrooveShadow} />
+                  </View>
+                ))}
+              </View>
+              <View style={styles.gameIconRing} pointerEvents="none" />
               <Image
                 source={COIN_ICON}
                 style={styles.gameTileIcon}
                 resizeMode="contain"
               />
-              <Text style={styles.gameTileTitle}>Storage Wars</Text>
-            </LinearGradient>
+              <View style={styles.gameIconHighlight} pointerEvents="none" />
+            </View>
+            <Text style={styles.gameTileTitle}>Storage Wars</Text>
           </Pressable>
         </View>
 
@@ -262,32 +279,72 @@ function createStyles(palette) {
     gap: 12,
   },
   gameTile: {
-    width: '47%',
-    maxWidth: 168,
-    aspectRatio: 1,
-    borderRadius: 24,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 201, 60, 0.28)',
+    alignItems: 'center',
   },
   gameTilePressed: {
     transform: [{ scale: 0.95 }],
   },
-  gameTileGradient: {
-    flex: 1,
+  gameIcon: {
+    width: 112,
+    height: 112,
+    borderRadius: 26,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 201, 60, 0.38)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
-    padding: 16,
+    shadowColor: '#F5C84C',
+    shadowOpacity: 0.32,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5,
+  },
+  gameIconGrooves: {
+    position: 'absolute',
+    left: 7,
+    right: 7,
+    top: 11,
+    bottom: 11,
+    justifyContent: 'space-between',
+  },
+  gameGroove: {
+    height: 3,
+  },
+  gameGrooveHighlight: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  gameGrooveShadow: {
+    height: 2,
+    backgroundColor: 'rgba(0,0,0,0.30)',
+  },
+  gameIconRing: {
+    position: 'absolute',
+    left: 15,
+    top: 15,
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 2,
+    borderColor: 'rgba(245, 200, 76, 0.32)',
+  },
+  gameIconHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 2,
+    right: 2,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.18)',
   },
   gameTileIcon: {
-    width: 56,
-    height: 56,
+    width: 64,
+    height: 64,
   },
   gameTileTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
+    marginTop: 8,
+    fontSize: 14,
+    fontWeight: '600',
+    color: palette.text,
     textAlign: 'center',
   },
   });
