@@ -37,9 +37,8 @@ import useKeyboardHeight, {
 import { readSavedBusStops, writeSavedBusStops } from '../data/localStore';
 
 // sw253/sw255/sw256/sw257: full-screen Singabus-style bus tracker.
-// Top ~44%: full-width dark MapLibre GL vector map (web iframe
-// via srcDoc, CARTO dark style with OpenFreeMap fallback) with
-// nearby-stop pins,
+// Top ~44%: full-width dark Leaflet map (web iframe via srcDoc,
+// OneMap Night tiles with dark-OSM fallback) with nearby-stop pins,
 // live GPS bus markers and route polylines. Bottom ~56%: solid
 // dark panel (#111215) with Nearby / Favorites / Search tabs, a
 // search bar, the selected-stop header (initials badge, LIVE
@@ -339,7 +338,7 @@ function busGpsCoords(bus) {
   return { lat, lng };
 }
 
-// MapLibre GL map document (web only, rendered via iframe srcDoc).
+// Leaflet map document (web only, rendered via iframe srcDoc).
 // Parent -> iframe: { type: 'bus-map-state', center, stops, buses, routeLines, userLocation }
 // Iframe -> parent: { type: 'bus-map-ready' } / { type: 'bus-stop-pick', code }
 const MAP_HTML = `<!DOCTYPE html>
@@ -347,15 +346,12 @@ const MAP_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   html, body, #map { height: 100%; margin: 0; background: #101114; overflow: hidden; }
-  .maplibregl-canvas { outline: none; }
-  .maplibregl-ctrl-attrib { background: rgba(10,11,13,0.55); color: #8E8E93; font-size: 9px; padding: 1px 5px; }
-  .maplibregl-ctrl-attrib a { color: #8E8E93; }
   .leaflet-container { background: #101114; }
   .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
+  .osm-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%); }
   .stop-pin {
     width: 15px; height: 15px; border-radius: 50%;
     background: #2563EB; border: 2px solid #FFFFFF;
@@ -387,37 +383,21 @@ const MAP_HTML = `<!DOCTYPE html>
     background: #30D158; border: 3px solid #FFFFFF;
     box-shadow: 0 1px 6px rgba(0,0,0,0.6);
   }
-  .bus-popup .maplibregl-popup-content {
-    background: #111215; color: #FFFFFF;
-    border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
-    padding: 9px 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.55);
-    font: 500 13px/1.45 -apple-system, system-ui, sans-serif;
-  }
-  .bus-popup .maplibregl-popup-tip { border-top-color: #111215; border-bottom-color: #111215; }
-  .bus-popup b { font-weight: 700; }
 </style>
 </head>
 <body>
 <div id="map"></div>
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
+  var ONEMAP_NIGHT_URL = 'https://onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png';
+  var OSM_DARK_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
   var latestState = null;
-  var backend = 'maplibre';
-  var map = null;
+  var backend = 'leaflet';
   var leafletMap = null;
   var leafletLayers = null;
   var leafletCenterKey = '';
-  var styleReady = false;
-  var vectorLoaded = false;
-  var fallbackStyleUsed = false;
-  var styleTimer = null;
-  var lastCenterKey = '';
-  var latestRouteData = { type: 'FeatureCollection', features: [] };
-  var stopMarkers = {};
-  var busMarkers = [];
-  var userMarker = null;
-  var domClickRegistered = false;
+  var domListenersRegistered = false;
+  var DOM_ZOOM = 16;
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -445,133 +425,24 @@ const MAP_HTML = `<!DOCTYPE html>
     latestState = data;
     if (backend === 'dom') {
       renderDomState(data);
-    } else if (backend === 'leaflet') {
+    } else {
       renderLeafletState(data);
-    } else if (map) {
-      renderState(data);
     }
   });
 
-  function toFeature(line) {
-    var coords = [];
-    for (var i = 0; i < line.length; i++) {
-      var pt = line[i];
-      if (pt && pt.length >= 2 && isFinite(pt[0]) && isFinite(pt[1])) coords.push([pt[1], pt[0]]);
-    }
-    if (coords.length < 2) return null;
-    return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } };
-  }
-
-  function applyRouteData() {
-    if (!styleReady || !map) return;
-    if (!map.getStyle()) return;
-    if (!map.getSource('routes')) {
-      map.addSource('routes', { type: 'geojson', data: latestRouteData });
-      map.addLayer({
-        id: 'routes-line',
-        type: 'line',
-        source: 'routes',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#5E93FF', 'line-width': 4, 'line-opacity': 0.9 }
-      });
-    } else {
-      map.getSource('routes').setData(latestRouteData);
-    }
-  }
-
-  function renderState(state) {
-    if (!state || backend !== 'maplibre' || !map) return;
-
-    var features = [];
-    (state.routeLines || []).forEach(function (line) {
-      if (line && line.length > 1) { var f = toFeature(line); if (f) features.push(f); }
-    });
-    latestRouteData = { type: 'FeatureCollection', features: features };
-    applyRouteData();
-
-    var seenStops = {};
-    (state.stops || []).forEach(function (stop) {
-      if (!stop || stop.lat == null || stop.lng == null) return;
-      var code = String(stop.code);
-      seenStops[code] = true;
-      var entry = stopMarkers[code];
-      if (entry) {
-        entry.marker.setLngLat([stop.lng, stop.lat]);
-        entry.el.className = pinClass(stop);
-        entry.popup.setHTML(stopPopupHtml(stop));
-      } else {
-        var el = document.createElement('div');
-        el.className = pinClass(stop);
-        var popup = new maplibregl.Popup({ offset: 18, closeButton: false, className: 'bus-popup' }).setHTML(stopPopupHtml(stop));
-        var marker = new maplibregl.Marker({ element: el }).setLngLat([stop.lng, stop.lat]).setPopup(popup).addTo(map);
-        el.addEventListener('click', function () {
-          window.parent.postMessage({ type: 'bus-stop-pick', code: code }, '*');
-        });
-        stopMarkers[code] = { marker: marker, el: el, popup: popup };
-      }
-    });
-    Object.keys(stopMarkers).forEach(function (code) {
-      if (!seenStops[code]) {
-        var stale = stopMarkers[code];
-        if (stale.popup.isOpen()) stale.popup.remove();
-        stale.marker.remove();
-        delete stopMarkers[code];
-      }
-    });
-
-    busMarkers.forEach(function (m) { m.remove(); });
-    busMarkers = [];
-    (state.buses || []).forEach(function (bus) {
-      if (!bus || bus.lat == null || bus.lng == null) return;
-      var el = document.createElement('div');
-      el.className = 'bus-pill';
-      el.textContent = bus.label || '';
-      var marker = new maplibregl.Marker({ element: el }).setLngLat([bus.lng, bus.lat]).addTo(map);
-      if (bus.label) {
-        marker.setPopup(new maplibregl.Popup({ offset: 16, closeButton: false, className: 'bus-popup' }).setHTML('<b>' + esc(bus.label) + '</b>'));
-      }
-      busMarkers.push(marker);
-    });
-
-    if (state.userLocation) {
-      if (!userMarker) {
-        var uel = document.createElement('div');
-        uel.className = 'user-dot';
-        userMarker = new maplibregl.Marker({ element: uel }).setLngLat([state.userLocation.lng, state.userLocation.lat]).addTo(map);
-      } else {
-        userMarker.setLngLat([state.userLocation.lng, state.userLocation.lat]);
-      }
-    } else if (userMarker) {
-      userMarker.remove();
-      userMarker = null;
-    }
-
-    if (state.center) {
-      var key = state.center.lat.toFixed(5) + ',' + state.center.lng.toFixed(5);
-      if (key !== lastCenterKey) {
-        lastCenterKey = key;
-        map.flyTo({ center: [state.center.lng, state.center.lat], zoom: 16, duration: 1100, essential: true });
-      }
-    }
-  }
-
-  function initLeafletFallback() {
-    if (backend === 'leaflet') return;
-    backend = 'leaflet';
-    if (styleTimer) { clearTimeout(styleTimer); styleTimer = null; }
-    if (map) {
-      try { map.remove(); } catch (e) {}
-      map = null;
-    }
+  function initLeafletMap() {
+    if (backend !== 'leaflet' || leafletMap) return;
     var container = document.getElementById('map');
     if (container) container.innerHTML = '';
-    if (!window.L) { initDomFallback(); return; }
-    leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: false, attributionControl: true }).setView([1.3521, 103.8198], 16);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      subdomains: 'abcd',
-      maxZoom: 19
-    }).addTo(leafletMap);
+    leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: false, attributionControl: true, minZoom: 11, maxZoom: 19 }).setView([1.3521, 103.8198], 16);
+    var osmFallbackShown = false;
+    var primaryTiles = L.tileLayer(ONEMAP_NIGHT_URL, { attribution: 'OneMap &copy; SLA', minZoom: 11, maxZoom: 19 }).addTo(leafletMap);
+    primaryTiles.on('tileerror', function () {
+      if (osmFallbackShown) return;
+      osmFallbackShown = true;
+      try { leafletMap.removeLayer(primaryTiles); } catch (e) {}
+      L.tileLayer(OSM_DARK_URL, { attribution: '&copy; OpenStreetMap contributors', minZoom: 11, maxZoom: 19, className: 'osm-dark-tiles' }).addTo(leafletMap);
+    });
     leafletLayers = {
       routes: L.layerGroup().addTo(leafletMap),
       stops: L.layerGroup().addTo(leafletMap),
@@ -626,15 +497,6 @@ const MAP_HTML = `<!DOCTYPE html>
     }
   }
 
-  function webgl2Available() {
-    try {
-      var canvas = document.createElement('canvas');
-      return !!(window.WebGL2RenderingContext && canvas.getContext('webgl2'));
-    } catch (e) {
-      return false;
-    }
-  }
-
   function slippyWorld(lat, lng, zoom) {
     var size = 256 * Math.pow(2, zoom);
     var sin = Math.sin((lat * Math.PI) / 180);
@@ -644,9 +506,10 @@ const MAP_HTML = `<!DOCTYPE html>
     };
   }
 
-  // sw267: last-resort zero-dependency map (no external JS libs):
-  // CARTO Retina raster tiles as absolutely-positioned <img>s plus
-  // projected pin/pill/SVG overlays from the same latestState.
+  // sw268: zero-dependency fallback (used only when the Leaflet
+  // CDN script is unavailable): OneMap Night <img> tile grid with
+  // per-tile fallback to dark-filtered OSM, plus projected pins,
+  // bus pills, SVG route lines and the user dot.
   function initDomFallback() {
     if (backend === 'dom') return;
     backend = 'dom';
@@ -655,8 +518,8 @@ const MAP_HTML = `<!DOCTYPE html>
     container.style.position = 'relative';
     container.style.overflow = 'hidden';
     container.innerHTML = '';
-    if (!domClickRegistered) {
-      domClickRegistered = true;
+    if (!domListenersRegistered) {
+      domListenersRegistered = true;
       container.addEventListener('click', function (event) {
         var target = event && event.target;
         var code = target && target.getAttribute ? target.getAttribute('data-code') : null;
@@ -664,6 +527,17 @@ const MAP_HTML = `<!DOCTYPE html>
           window.parent.postMessage({ type: 'bus-stop-pick', code: String(code) }, '*');
         }
       });
+      container.addEventListener('error', function (event) {
+        var t = event && event.target;
+        if (!t || t.tagName !== 'IMG' || !t.getAttribute || !t.getAttribute('data-onemap')) return;
+        var x = t.getAttribute('data-x');
+        var y = t.getAttribute('data-y');
+        t.removeAttribute('data-onemap');
+        if (x != null && y != null) {
+          t.src = 'https://tile.openstreetmap.org/' + DOM_ZOOM + '/' + x + '/' + y + '.png';
+        }
+        if (t.classList && t.classList.add) t.classList.add('osm-dark-tiles');
+      }, true);
     }
     if (latestState) renderDomState(latestState);
   }
@@ -672,7 +546,7 @@ const MAP_HTML = `<!DOCTYPE html>
     if (!state) return;
     var container = document.getElementById('map');
     if (!container) return;
-    var zoom = 16;
+    var zoom = DOM_ZOOM;
     var center = state.center || state.userLocation || { lat: 1.3521, lng: 103.8198 };
     var W = container.clientWidth || 320;
     var H = container.clientHeight || 200;
@@ -683,14 +557,13 @@ const MAP_HTML = `<!DOCTYPE html>
     var y0 = Math.floor((cw.y - H / 2) / 256);
     var y1 = Math.floor((cw.y + H / 2) / 256);
     var html = '';
-    var subs = 'abcd';
     for (var tx = x0; tx <= x1; tx++) {
       for (var ty = y0; ty <= y1; ty++) {
         if (ty < 0 || ty >= n) continue;
         var wx = ((tx % n) + n) % n;
         var left = Math.round(tx * 256 - (cw.x - W / 2));
         var top = Math.round(ty * 256 - (cw.y - H / 2));
-        html += '<img alt="" draggable="false" src="https://' + subs.charAt(((wx + ty) % 4 + 4) % 4) + '.basemaps.cartocdn.com/dark_all/' + zoom + '/' + wx + '/' + ty + '@2x.png" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
+        html += '<img alt="" draggable="false" data-onemap="1" data-x="' + wx + '" data-y="' + ty + '" src="https://onemap.gov.sg/maps/tiles/Night/' + zoom + '/' + wx + '/' + ty + '.png" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
       }
     }
     (state.routeLines || []).forEach(function (line) {
@@ -728,52 +601,14 @@ const MAP_HTML = `<!DOCTYPE html>
     container.innerHTML = html;
   }
 
-  function initMapLibre() {
-    map = new maplibregl.Map({
-      container: 'map',
-      style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-      center: [103.8198, 1.3521],
-      zoom: 16,
-      pitch: 25,
-      scrollZoom: false,
-      dragRotate: false,
-      boxZoom: false,
-      attributionControl: { compact: true }
-    });
-    var container = document.getElementById('map');
-    if (container) {
-      container.addEventListener('webglcontextcreationerror', function () { initLeafletFallback(); }, true);
-    }
-    styleTimer = setTimeout(function () {
-      if (!vectorLoaded) initLeafletFallback();
-    }, 3500);
-    map.on('load', function () {
-      vectorLoaded = true;
-      if (styleTimer) { clearTimeout(styleTimer); styleTimer = null; }
-      styleReady = true;
-      applyRouteData();
-      // sw266: replay last state so pins/centering survive a
-      // bus-map-state that arrived before the style finished.
-      if (latestState) renderState(latestState);
-    });
-    map.on('styledata', function () { applyRouteData(); });
-    map.on('error', function () {
-      if (backend !== 'maplibre') return;
-      if (!vectorLoaded && !fallbackStyleUsed) {
-        fallbackStyleUsed = true;
-        map.setStyle('https://openfreemap.org/styles/liberty');
-      }
-    });
-  }
-
   try {
-    if (window.maplibregl && webgl2Available()) {
-      initMapLibre();
+    if (window.L) {
+      initLeafletMap();
     } else {
-      initLeafletFallback();
+      initDomFallback();
     }
   } catch (e) {
-    initLeafletFallback();
+    initDomFallback();
   }
 
   window.parent.postMessage({ type: 'bus-map-ready' }, '*');
@@ -1180,7 +1015,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
     }
   }, []);
 
-  // ---- MapLibre iframe bridge (web only) ----
+  // ---- Leaflet iframe bridge (web only) ----
   useEffect(() => {
     mapReadyRef.current = false;
   }, [visible]);
