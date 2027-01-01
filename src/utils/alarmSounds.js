@@ -38,7 +38,7 @@ export function getAlarmAudioContext() {
   if (!AC) return null;
   try {
     audioCtx = audioCtx || new AC();
-    if (audioCtx.state !== 'running') audioCtx.resume?.catch?.(() => {});
+    if (audioCtx.state !== 'running') audioCtx.resume?.()?.catch?.(() => {});
   } catch (e) {
     return null;
   }
@@ -68,7 +68,7 @@ export function unlockAlarmAudio() {
   try {
     const ctx = getAlarmAudioContext();
     if (!ctx) return false;
-    if (ctx.state !== 'running') ctx.resume?.catch?.(() => {});
+    if (ctx.state !== 'running') ctx.resume?.()?.catch?.(() => {});
     const len = Math.max(1, Math.floor(ctx.sampleRate * 0.025));
     const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
     const source = ctx.createBufferSource();

@@ -272,7 +272,9 @@ async function addScheduleAlarmForEvent(payload) {
                 eventTitle: title,
                 ...(notes ? { notes } : {}),
               },
-              schedule: { at: fireDate },
+              // sw225: isoNoMillis string (like alarmKit) so iOS
+              // waits for the exact fire time instead of firing now.
+              schedule: { at: fireDate.toISOString().replace(/\.\d{3}Z$/, 'Z') },
             },
           ],
         });

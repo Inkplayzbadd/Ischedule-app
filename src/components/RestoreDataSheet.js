@@ -695,6 +695,8 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
                   </View>
                   <View style={styles.textBoxWrap}>
                     <TextInput
+                      keyboardAppearance="dark"
+                      inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
                       style={styles.textBox}
                       value={text}
                       onChangeText={(value) => {
