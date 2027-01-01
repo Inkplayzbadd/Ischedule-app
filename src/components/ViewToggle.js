@@ -15,12 +15,24 @@ const SEGMENT_COUNT = OPTIONS.length;
  * Frosted-glass segmented slider between the Schedule, To-do and
  * Timer views. The solid dark-blue pill can be tapped, or held
  * and dragged either way; it snaps to the nearest segment on
- * release and the view follows. The whole control is centred at
+ * release and the view follows. When the parent passes a shared
+ * `pageProgress` Animated.Value plus drag callbacks (App does),
+ * drags scrub the page carousel itself live (sw219) and the
+ * parent's carousel writes drive this thumb - one progress,
+ * both directions. The whole control is centred at
  * the top by the header layout. `reversed` (Tasks is the starting
  * screen) swaps the first two segments to match the swapped
  * carousel pages - Timer stays last on the right either way.
  */
-export default function ViewToggle({ value, onChange, reversed = false }) {
+export default function ViewToggle({
+  value,
+  onChange,
+  reversed = false,
+  pageProgress,
+  onDragStart,
+  onDragProgress,
+  onDragRelease,
+}) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const [trackWidth, setTrackWidth] = useState(0);
@@ -29,10 +41,13 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
     const index = displayedOptions.findIndex((option) => option.value === view);
     return index >= 0 ? index : 0;
   };
-  // Progress is the segment index (0, 1 or 2).
-  const progress = useRef(
+  // Progress is the segment index (0, 1 or 2). When the parent
+  // shares its pager progress value, use it directly so the
+  // thumb and the pages are the same number written once.
+  const internalProgress = useRef(
     new Animated.Value(indexOfValue(value)),
   ).current;
+  const progress = pageProgress || internalProgress;
   const squash = useRef(new Animated.Value(0)).current;
   const progressValueRef = useRef(indexOfValue(value));
   const dragStartProgressRef = useRef(0);
@@ -74,13 +89,18 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
 
   useEffect(() => {
     // Smooth eased slide (no spring overshoot), plus a noticeable
-    // squash-and-stretch pulse on the pill as it travels.
-    Animated.timing(progress, {
-      toValue: indexOfValue(value),
-      duration: 300,
-      easing: Easing.inOut(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    // squash-and-stretch pulse on the pill as it travels. With a
+    // shared parent progress (sw219) the parent's carousel
+    // settle drives this value - animating it here too would
+    // fight that writer - so only the pulse runs.
+    if (!pageProgress) {
+      Animated.timing(progress, {
+        toValue: indexOfValue(value),
+        duration: 300,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    }
     pulseSquash();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [progress, squash, value, reversed]);
@@ -105,8 +125,19 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
   // Hold-and-drag the pill: it follows the finger/cursor along the track
   // and snaps to the nearest segment (changing the view) on release.
   const sliderPanResponder = useMemo(() => {
-    const settle = () => {
+    const settle = (_event, gestureState) => {
       const opts = reversed ? [OPTIONS[1], OPTIONS[0], OPTIONS[2]] : OPTIONS;
+      if (onDragRelease) {
+        // sw219: parent springs pager + thumb to the target
+        // page and commits the view (velocity-aware there);
+        // animating progress locally would fight its settle.
+        onDragRelease(
+          progressValueRef.current,
+          gestureState ? gestureState.vx || 0 : 0,
+        );
+        pulseSquash();
+        return;
+      }
       const targetIndex = Math.max(
         0,
         Math.min(SEGMENT_COUNT - 1, Math.round(progressValueRef.current)),
@@ -126,6 +157,7 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
         Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
       onPanResponderGrant: () => {
         progress.stopAnimation();
+        if (onDragStart) onDragStart();
         dragStartProgressRef.current = progressValueRef.current;
         // Grabbing the pill squashes it flat, fast.
         squash.stopAnimation();
@@ -147,6 +179,8 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
           ),
         );
         progress.setValue(next);
+        // sw219: scrub the carousel pages in lockstep.
+        if (onDragProgress) onDragProgress(next);
         // Keep the pill squashed while held; it flattens a touch more
         // the further you drag it from where you grabbed it.
         if (squashHeldRef.current) {
@@ -160,7 +194,7 @@ export default function ViewToggle({ value, onChange, reversed = false }) {
       onPanResponderTerminate: settle,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onChange, progress, segmentWidth, reversed]);
+  }, [onChange, progress, segmentWidth, reversed, onDragStart, onDragProgress, onDragRelease]);
 
   return (
     <View

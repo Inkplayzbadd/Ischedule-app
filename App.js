@@ -639,6 +639,22 @@ function AppShell() {
   // (settleCarouselTo) with input locked during the slide; at rest
   // the inactive page is hidden, so nothing peeks or overlaps.
   const dragX = useRef(new Animated.Value(0)).current;
+  // sw219: normalized display-order page progress (0..2) shared
+  // with the top pill. The dragX listener below mirrors every
+  // carousel write (body drags, tap switches, settles, snaps)
+  // into it, so the pill thumb tracks the pages in real time;
+  // pill drags write dragX directly (see handlePillDrag*), which
+  // feeds back through the same listener without a fight.
+  const pagerProgress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const id = dragX.addListener(({ value }) => {
+      const w = Math.round(pageWidthRef.current);
+      if (w > 0) {
+        pagerProgress.setValue(Math.max(0, Math.min(2, -value / w)));
+      }
+    });
+    return () => dragX.removeListener(id);
+  }, [dragX, pagerProgress]);
   // Blue + FAB press feel: scale springs down to 0.92 on press
   // (low-damping spring), overshoots to 1.05 on release, then
   // settles at 1.0; the shadow grows while pressed. These presets
@@ -1733,6 +1749,72 @@ function AppShell() {
     const sub = DeviceEventEmitter.addListener(ALARM_EDITOR_CLOSED_EVENT, resetPagerToActivePage);
     return () => sub.remove();
   }, [resetPagerToActivePage]);
+
+  // sw219: the top pill drags the carousel directly. Grant
+  // takes ownership of the row (stops any running settle and
+  // releases its lock); move writes dragX = -p * pageWidth
+  // live (p = continuous display-order progress, 0..2) so the
+  // pages glide under the finger in lockstep with the pill
+  // thumb; release commits only then - nearest page to the
+  // velocity-projected progress - springing pill + pages to
+  // that rest via the normal switch/settle path. No page
+  // switch or lock happens mid-drag.
+  const handlePillDragStart = useCallback(() => {
+    stopDragSmoothing();
+    dragX.stopAnimation();
+    const currentX = dragX.__getValue
+      ? dragX.__getValue()
+      : dragCurrentRef.current;
+    dragCurrentRef.current = currentX;
+    dragTargetRef.current = currentX;
+    carouselDragActiveRef.current = true;
+    dragSwitchedRef.current = false;
+    if (swishingTimeoutRef.current) {
+      clearTimeout(swishingTimeoutRef.current);
+      swishingTimeoutRef.current = null;
+    }
+    swishingRef.current = false;
+    setSwishing(false);
+  }, [dragX, stopDragSmoothing]);
+
+  const handlePillDragProgress = useCallback(
+    (p) => {
+      const w = Math.round(pageWidthRef.current);
+      if (!w) return;
+      const clamped = Math.max(0, Math.min(2, p));
+      const x = -clamped * w;
+      carouselDragActiveRef.current = true;
+      dragX.setValue(x);
+      dragCurrentRef.current = x;
+      dragTargetRef.current = x;
+    },
+    [dragX],
+  );
+
+  const handlePillDragRelease = useCallback(
+    (p, vx = 0) => {
+      carouselDragActiveRef.current = false;
+      const order = pageOrder();
+      const w = Math.round(pageWidthRef.current) || 1;
+      // Flick-aware settle: project the release progress by
+      // 140ms of finger velocity (same factor as body-drag
+      // finish), then take the nearest page, clamped 0..2.
+      const projected = p + (((vx || 0) * 140) / w);
+      const targetIndex = Math.max(
+        0,
+        Math.min(order.length - 1, Math.round(projected)),
+      );
+      const target = order[targetIndex];
+      if (target === activeViewRef.current) {
+        settleDragToCenter();
+        return;
+      }
+      dragSwitchedRef.current = true;
+      stopDragSmoothing();
+      switchViewRef.current(target);
+    },
+    [settleDragToCenter, stopDragSmoothing],
+  );
 
   const finishPageDrag = useCallback(
     (dx, dy, vx = 0) => {
@@ -3315,6 +3397,10 @@ function AppShell() {
             value={activeView}
             onChange={switchView}
             reversed={!scheduleFirst}
+            pageProgress={pagerProgress}
+            onDragStart={handlePillDragStart}
+            onDragProgress={handlePillDragProgress}
+            onDragRelease={handlePillDragRelease}
           />
 
           <View style={styles.headerSideRight}>
