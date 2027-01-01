@@ -6,7 +6,7 @@ import { BlurView } from 'expo-blur';
 import { EVENT_COLORS, MENU_POPOVER, colorFor, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import AnchoredPopover, { MenuRow } from './AnchoredPopover';
 import HighlightFlash from './HighlightFlash';
-import AccentGlossFill, { DangerGlossFill } from './AccentGlossFill';
+import AccentGlossFill from './AccentGlossFill';
 import { animateExpand, PANEL_EXPAND_SPRING } from '../utils/motion';
 import HsvColorPicker from './HsvColorPicker';
 import RingCheckmark from './RingCheckmark';
@@ -680,7 +680,9 @@ export default function TodoCard({
   const addPress = useInstantPress(openAddItem);
   const popEditPress = useInstantPress(handleEnterEdit);
   const popDeletePress = useInstantPress(handleEnterDelete);
-  const emptyTrashPress = useInstantPress(() => onDeleteCategory(group));
+  const categoryTrashPress = useInstantPress(() => {
+    if (onDeleteCategory) onDeleteCategory(group);
+  });
 
   const sessionNow = getTodoDragSession();
   const isDropTarget =
@@ -819,7 +821,21 @@ export default function TodoCard({
           >
             {group.category}
           </Text>
-          {editMode ? (
+          {deleteMode ? (
+            <Pressable
+              {...guardInstantPress(categoryTrashPress)}
+              delayPressIn={65}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${group.category} category`}
+              style={({ pressed }) => [
+                styles.renameButton,
+                pressed && styles.renameButtonPressed,
+              ]}
+            >
+              <Ionicons name="trash-outline" size={15} color="#EF4444" />
+            </Pressable>
+          ) : editMode ? (
             <Pressable
               ref={pencilRef}
               onPress={guardPress(openRename)}
@@ -991,21 +1007,6 @@ export default function TodoCard({
         </Pressable>
       ) : null}
 
-      {group.items.length === 0 && deleteMode && onDeleteCategory ? (
-        <Pressable
-          {...guardInstantPress(emptyTrashPress)}
-          delayPressIn={65}
-          accessibilityRole="button"
-          accessibilityLabel={`Delete ${group.category} category`}
-          style={({ pressed }) => [
-            styles.emptyDeleteButton,
-            pressed && styles.emptyDeleteButtonPressed,
-          ]}
-        >
-          <DangerGlossFill />
-          <Ionicons name="trash-outline" size={24} color="#FFFFFF" />
-        </Pressable>
-      ) : null}
       </View>
 
       <Modal
@@ -1622,8 +1623,7 @@ function TodoRow({
       >
         {deleteMode ? (
           <View style={styles.deleteCircle}>
-            <DangerGlossFill />
-            <Ionicons name="trash-outline" size={12} color="#FFFFFF" />
+            <Ionicons name="close" size={13} color="#FFFFFF" />
           </View>
         ) : editMode ? (
           <View style={styles.editCircle}>
@@ -1923,20 +1923,6 @@ function createStyles(palette) {
     // row's hamburger handle (web; native ignores it).
     cursor: 'grab',
   },
-  emptyDeleteButton: {
-    alignSelf: 'center',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    marginTop: spacing.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  emptyDeleteButtonPressed: {
-    opacity: 0.8,
-    transform: [{ scale: 0.94 }],
-  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1956,6 +1942,7 @@ function createStyles(palette) {
     width: 20,
     height: 20,
     borderRadius: 10,
+    backgroundColor: '#EF4444',
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,

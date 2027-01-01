@@ -583,6 +583,8 @@ function AppShell() {
   const searchDropAnim = useRef(new Animated.Value(0)).current;
   // Edit-mode row entrance: drops down from behind the top pill.
   const editModeDropAnim = useRef(new Animated.Value(0)).current;
+  // sw220: delete-mode row gets the same drop-in entrance.
+  const deleteModeDropAnim = useRef(new Animated.Value(0)).current;
   // sw173: Done button pop (scale) in edit mode; busy guard so a
   // second tap mid-pop can't restart/conflict the exit.
   const editDonePopAnim = useRef(new Animated.Value(1)).current;
@@ -1303,6 +1305,51 @@ function AppShell() {
     }
   }, [editDonePopAnim]);
 
+  // sw220: Done in delete mode pops exactly like edit mode's
+  // Done, then exits delete mode (the modes are mutually
+  // exclusive, so the shared pop anim/busy guard is safe).
+  const handleDeleteDonePress = useCallback(() => {
+    if (editDonePopBusyRef.current) return;
+    editDonePopBusyRef.current = true;
+    const finish = () => {
+      editDonePopBusyRef.current = false;
+      editDonePopAnim.setValue(1);
+      setDeleteMode(false);
+      setScopedDeleteKey(null);
+    };
+    try {
+      editDonePopAnim.stopAnimation();
+      Animated.sequence([
+        Animated.timing(editDonePopAnim, {
+          toValue: 0.88,
+          duration: 65,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(editDonePopAnim, {
+          toValue: 1.09,
+          duration: 85,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(editDonePopAnim, {
+          toValue: 1,
+          duration: 80,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) finish();
+        else {
+          editDonePopBusyRef.current = false;
+          editDonePopAnim.setValue(1);
+        }
+      });
+    } catch (e) {
+      finish();
+    }
+  }, [editDonePopAnim]);
+
   // Each time edit mode appears, the "Edit Mode + Done" row drops
   // down from behind the top pill (see editModeRow in render).
   const editModeVisible = editMode || Boolean(scopedEditKey);
@@ -1318,6 +1365,21 @@ function AppShell() {
       useNativeDriver: true,
     }).start();
   }, [editModeVisible, editModeDropAnim, editDonePopAnim]);
+
+  // sw220: same drop-in for the Delete Mode row.
+  const deleteModeVisible = deleteMode || Boolean(scopedDeleteKey);
+  useEffect(() => {
+    if (!deleteModeVisible) return;
+    editDonePopAnim.setValue(1);
+    editDonePopBusyRef.current = false;
+    deleteModeDropAnim.setValue(0);
+    Animated.timing(deleteModeDropAnim, {
+      toValue: 1,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [deleteModeVisible, deleteModeDropAnim, editDonePopAnim]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -2642,10 +2704,15 @@ function AppShell() {
       const items = todos.filter(
         (t) => categoryKey(t.category) === group.key,
       );
-      const confirmed = await confirmDelete({
-        title: 'Delete category?',
-        confirmLabel: 'Delete',
-      });
+      // sw220: confirmation only when the category actually
+      // contains assignments; an empty category goes at once.
+      let confirmed = true;
+      if (items.length > 0) {
+        confirmed = await confirmDelete({
+          title: 'Delete category?',
+          confirmLabel: 'Delete',
+        });
+      }
       if (!confirmed) return;
       for (const item of items) {
         try {
@@ -3026,12 +3093,9 @@ function AppShell() {
 
   const handleDeleteTodo = useCallback(
     async (todo) => {
-      const confirmed = await confirmDelete({
-        title: 'Delete assignment?',
-        message: todo?.title || 'This assignment will be removed.',
-        confirmLabel: 'Delete',
-      });
-      if (!confirmed) return;
+      // sw220: the red X in delete mode deletes immediately -
+      // no confirmation step (entering delete mode is the
+      // confirmation).
       try {
         await removeTodo(todo.id);
         showToast('Assignment deleted');
@@ -3872,29 +3936,46 @@ function AppShell() {
             ) : null}
 
             {deleteMode || scopedDeleteKey ? (
-              <View style={styles.deleteModeBar}>
-                  <BlurView intensity={50} tint="dark" style={[styles.modeBlur, styles.modeBlurDelete]} pointerEvents="none" />
-                <Ionicons
-                  name="trash-outline"
-                  size={16}
-                  color={palette.danger}
-                />
-                <Pressable
-                  onPress={guardPress(() => {
-                    setDeleteMode(false);
-                    setScopedDeleteKey(null);
-                  })}
-                  delayPressIn={65}
-                  accessibilityRole="button"
-                  accessibilityLabel="Done deleting tasks"
-                  style={({ pressed }) => [
-                    styles.doneButton,
-                    pressed && styles.chipPressed,
-                  ]}
+              <Animated.View
+                style={[
+                  styles.editModeRow,
+                  {
+                    opacity: deleteModeDropAnim.interpolate({
+                      inputRange: [0, 0.35, 1],
+                      outputRange: [0, 1, 1],
+                    }),
+                    transform: [
+                      {
+                        translateY: deleteModeDropAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [-72, 0],
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              >
+                <View style={styles.editModeLabel}>
+                  <Text style={styles.editModeText}>Delete Mode</Text>
+                  <Ionicons name="trash-outline" size={16} color="#EF4444" />
+                </View>
+                <Animated.View
+                  style={{ transform: [{ scale: editDonePopAnim }] }}
                 >
-                  <Text style={styles.doneButtonText}>Done</Text>
-                </Pressable>
-              </View>
+                  <Pressable
+                    onPress={guardPress(handleDeleteDonePress)}
+                    delayPressIn={65}
+                    accessibilityRole="button"
+                    accessibilityLabel="Done deleting tasks"
+                    style={({ pressed }) => [
+                      styles.doneButton,
+                      pressed && styles.chipPressed,
+                    ]}
+                  >
+                    <Text style={styles.doneButtonText}>Done</Text>
+                  </Pressable>
+                </Animated.View>
+              </Animated.View>
             ) : null}
 
             {todoStatus === 'loading' && todos.length === 0 ? (
@@ -4618,25 +4699,7 @@ function createStyles(palette) {
     transform: [{ scale: 0.98 }],
   },
 
-  /* todo delete mode */
-  deleteModeBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    // sw171: match the closer-to-Version top spacing.
-    marginTop: spacing.sm,
-    marginBottom: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
-  deleteModeText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    color: palette.text,
-  },
+  /* todo delete mode: bar reuses editModeRow/editModeLabel styles (sw220) */
   /* Plain edit-mode label row: no rectangle container. The
      "Edit Mode" word + tick sit immediately left of Done; the pair
      is centred as a group in the middle of the line, on the same
