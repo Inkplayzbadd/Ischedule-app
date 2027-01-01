@@ -41,12 +41,10 @@ import WheelColumn from './WheelColumn';
  * The Timer page (third top-level pill, beside Schedule/Tasks),
  * laid out after the iOS Clock app: a centred heading with an
  * Edit pill up top, big-time rows with a label underneath and a
- * toggle on the right, and a solid floating bottom pill pinned to
- * the bottom of the screen switching between Timers / Stopwatch /
- * Alarms (in that left-to-right order). The selected segment of
- * the bottom pill is dark blue for every option, like the top
- * Schedule/Tasks/Timer toggle's blue pill. The blue + FAB from
- * the other pages is hidden while this page is active (App).
+ * toggle on the right, and the top-left title dropdown switches
+ * between Alarms / Timers / Stopwatch (in that top-to-bottom
+ * order). The blue + FAB from the other pages is hidden while
+ * this page is active (App).
  *
  * The Timers option carries the iOS drum wheel picker (see
  * WheelColumn below) with Label/Sound and Recents;
@@ -59,10 +57,13 @@ import WheelColumn from './WheelColumn';
  * when Focus is off; Focus may silence banners per its settings).
  */
 
+// sw243: title-dropdown order top-to-bottom is Alarms, then
+// Timers, then Stopwatch (DEFAULT_TAB_INDEX below still resolves
+// 'alarms', now the first row, so the page still opens on Alarms).
 const SUBTABS = [
-  { id: 'stopwatch', label: 'Stopwatch', icon: 'stopwatch-outline' },
-  { id: 'timers', label: 'Timers', icon: 'timer-outline' },
   { id: 'alarms', label: 'Alarms', icon: 'alarm-outline' },
+  { id: 'timers', label: 'Timers', icon: 'timer-outline' },
+  { id: 'stopwatch', label: 'Stopwatch', icon: 'stopwatch-outline' },
 ];
 const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
 
