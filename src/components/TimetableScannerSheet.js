@@ -199,7 +199,9 @@ async function readUriBase64(uri) {
 // blanket Monday default. Step B left hour axis (strictly left
 // of the first column) maps block top/bottom y to start/end
 // minutes on the hourly bands; explicit printed HH:MM-HH:MM
-// ranges still win. Step C module-code line = title, room
+// ranges still win. sw296: colored class boxes detected via
+// <canvas> getImageData supply exact block bounds; only words
+// inside each box form its class. Step C module-code line = title, room
 // line = location, lecturer-name lines ignored.
 // Self-contained segment (also exercised by the sw275 harness).
 const OCR_DAY_INDEX = {
@@ -317,49 +319,107 @@ function ocrTitleFromRest(rest) {
     .trim();
 }
 
-// Plain-text fallback when word boxes are unavailable.
-function classesFromOcrText(text) {
-  const classes = [];
-  const endByDay = new Map();
-  let currentDay = null; // sw295: last weekday header seen
-  for (const rawLine of String(text || '').split(/\n+/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    let day = null;
-    for (const tok of line.split(/\s+/)) {
-      const d = ocrDayFromWord(tok);
-      if (d) {
-        day = d;
-        break;
+// sw296: build classes from colored-box bounds + the OCR words
+// whose centers fall inside each box. Box top/bottom y maps to
+// start/end minutes via the time-axis fit (explicit printed
+// ranges inside the box win); day comes from the box x-center.
+function classesFromColorBoxes(items, boxes, dayForX, minutesForY) {
+  const snap30 = (v) => (v == null ? null : Math.round(v / 30) * 30);
+  const out = [];
+  for (const box of boxes || []) {
+    if (!box || !(box.x1 > box.x0) || !(box.y1 > box.y0)) continue;
+    const inside = items
+      .filter(
+        (it) =>
+          it.cx >= box.x0 && it.cx <= box.x1 && it.cy >= box.y0 && it.cy <= box.y1,
+      )
+      .sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+    if (!inside.length) continue;
+    const lines = [];
+    for (const it of inside) {
+      let line = null;
+      for (const cand of lines) {
+        if (Math.abs(it.cy - cand.cy) <= Math.max(8, cand.h * 0.6)) {
+          line = cand;
+          break;
+        }
       }
+      if (!line) {
+        line = { words: [], cy: it.cy, h: it.h };
+        lines.push(line);
+      }
+      line.words.push(it);
+      line.h = Math.max(line.h, it.h);
     }
-    const range = ocrExtractTimeRange(line);
-    let rest = line;
-    if (range) {
-      rest = `${line.slice(0, range.index)} ${line.slice(
-        range.index + range.matched.length,
-      )}`;
+    lines.sort((a, b) => a.cy - b.cy);
+    let title = '';
+    let location = '';
+    let explicitRange = null;
+    for (const line of lines) {
+      line.words.sort((a, b) => a.cx - b.cx);
+      const lineText = line.words.map((w) => w.text).join(' ');
+      const range = ocrExtractTimeRange(lineText);
+      if (range && !explicitRange) explicitRange = range;
+      let rest = lineText;
+      if (range) {
+        rest = `${lineText.slice(0, range.index)} ${lineText.slice(
+          range.index + range.matched.length,
+        )}`;
+      }
+      const loc = ocrExtractLocation(rest);
+      if (loc.location && !location) location = loc.location;
+      const cand = ocrTitleFromRest(loc.rest);
+      if (!cand) continue;
+      if (!title) {
+        title = cand;
+        continue;
+      }
+      const toks = cand.split(/\s+/).filter(Boolean);
+      const lecturerLike =
+        !loc.location &&
+        toks.length >= 2 &&
+        toks.length <= 4 &&
+        toks.every((tok) => /^[A-Za-z][A-Za-z'.-]*$/.test(tok));
+      if (lecturerLike && !location) continue;
+      if (/\d/.test(cand)) title = `${title} ${cand}`.trim();
     }
-    const loc = ocrExtractLocation(rest);
-    const title = ocrTitleFromRest(loc.rest);
-    if (title.replace(/[^A-Za-z]/g, '').length < 2) {
-      // sw295: weekday header line - remember its day instead
-      // of emitting it (or dumping following lines on Monday).
-      if (day) currentDay = day;
-      continue;
+    if (!title && !location) continue;
+    const day = dayForX ? dayForX((box.x0 + box.x1) / 2) : null;
+    if (!day) continue;
+    let startMin;
+    let endMin;
+    if (explicitRange) {
+      startMin = explicitRange.startMin;
+      endMin = explicitRange.endMin;
+    } else {
+      if (!minutesForY) continue;
+      const ys = minutesForY(box.y0);
+      const ye = minutesForY(box.y1);
+      if (ys == null || ye == null) continue;
+      startMin = snap30(ys);
+      endMin = snap30(ye);
     }
-    const useDay = day || currentDay || 1;
-    if (day) currentDay = day;
-    const startMin = range ? range.startMin : (endByDay.get(useDay) ?? 540);
-    let endMin = range ? range.endMin : startMin + 60;
     if (endMin <= startMin) endMin = startMin + 60;
-    endByDay.set(useDay, endMin);
-    classes.push({ title, location: loc.location, dayOfWeek: useDay, startMin, endMin });
+    out.push({
+      title: title || location,
+      location,
+      dayOfWeek: day,
+      startMin,
+      endMin,
+    });
   }
-  return classes.slice(0, 80);
+  const seen = new Set();
+  const deduped = [];
+  for (const c of out) {
+    const key = `${c.title.toUpperCase()}|${c.dayOfWeek}|${c.startMin}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(c);
+    if (deduped.length >= 80) break;
+  }
+  return deduped;
 }
-
-function classesFromOcr(data) {
+function classesFromOcr(data, boxes) {
   const rawWords =
     Array.isArray(data?.words) && data.words.length
       ? data.words
@@ -388,7 +448,7 @@ function classesFromOcr(data) {
       h: Math.max(1, y1 - y0),
     });
   }
-  if (!items.length) return classesFromOcrText(data?.text || '');
+  if (!items.length) return []; // sw296: no fake line-based events
 
   // sw295 Step A: day columns from weekday header spans when
   // at least 3 headers were recognized; otherwise (cropped or
@@ -502,6 +562,14 @@ function classesFromOcr(data) {
       Math.min(1439, Math.round(first.mins + (y - first.y) * slope)),
     );
   };
+
+  // sw296: colored-box path first - exact block bounds; only
+  // words inside each box form its class. Falls through to the
+  // word-geometry path only when no boxes/words matched.
+  if (Array.isArray(boxes) && boxes.length) {
+    const boxed = classesFromColorBoxes(items, boxes, dayForX, minutesForY);
+    if (boxed.length) return boxed;
+  }
 
   // Group words into visual lines, then split at day boundaries.
   const sortedWords = items.slice().sort((a, b) => a.cy - b.cy || a.cx - b.cx);
@@ -668,13 +736,129 @@ function classesFromOcr(data) {
     });
     if (out.length >= 80) break;
   }
-  return out.length ? out : classesFromOcrText(data?.text || '');
+  return out;
+}
+
+// sw296: detect contiguous saturated/colored class-cell
+// rectangles (cyan/aqua, yellow/amber NPal2 blocks) on a
+// <canvas> via getImageData, ignoring white/light-grey grid
+// background. Sampled on a 4px grid with union-find components;
+// returns exact [x0,y0,x1,y1] boxes in image pixels.
+async function detectColoredClassBoxes(imageDataUrl) {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return [];
+  }
+  let img;
+  try {
+    img = await new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('image load failed'));
+      im.src = imageDataUrl;
+    });
+  } catch (e) {
+    return [];
+  }
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (!w || !h) return [];
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return [];
+  ctx.drawImage(img, 0, 0, w, h);
+  let imageData;
+  try {
+    imageData = ctx.getImageData(0, 0, w, h);
+  } catch (e) {
+    return [];
+  }
+  const px = imageData.data;
+  const STEP = 4;
+  const gw = Math.ceil(w / STEP);
+  const gh = Math.ceil(h / STEP);
+  const colored = new Uint8Array(gw * gh);
+  for (let gy = 0; gy < gh; gy += 1) {
+    for (let gx = 0; gx < gw; gx += 1) {
+      const x = Math.min(w - 1, gx * STEP + 1);
+      const y = Math.min(h - 1, gy * STEP + 1);
+      const idx = (y * w + x) * 4;
+      const r = px[idx];
+      const g = px[idx + 1];
+      const b = px[idx + 2];
+      const a = px[idx + 3];
+      if (a < 128) continue;
+      const mx = Math.max(r, g, b);
+      const mn = Math.min(r, g, b);
+      if (mx - mn >= 40 && mx >= 80) colored[gy * gw + gx] = 1;
+    }
+  }
+  const parent = new Int32Array(gw * gh);
+  for (let i2 = 0; i2 < parent.length; i2 += 1) parent[i2] = i2;
+  const findRoot = (v) => {
+    let root = v;
+    while (parent[root] !== root) root = parent[root];
+    while (parent[v] !== root) {
+      const nxt = parent[v];
+      parent[v] = root;
+      v = nxt;
+    }
+    return root;
+  };
+  const unionSets = (p, q) => {
+    const rp = findRoot(p);
+    const rq = findRoot(q);
+    if (rp !== rq) parent[rq] = rp;
+  };
+  for (let gy = 0; gy < gh; gy += 1) {
+    for (let gx = 0; gx < gw; gx += 1) {
+      const idx = gy * gw + gx;
+      if (!colored[idx]) continue;
+      if (gx > 0 && colored[idx - 1]) unionSets(idx, idx - 1);
+      if (gy > 0 && colored[idx - gw]) unionSets(idx, idx - gw);
+    }
+  }
+  const comps = new Map();
+  for (let gy = 0; gy < gh; gy += 1) {
+    for (let gx = 0; gx < gw; gx += 1) {
+      const idx = gy * gw + gx;
+      if (!colored[idx]) continue;
+      const root = findRoot(idx);
+      let c = comps.get(root);
+      if (!c) {
+        c = { minGx: gx, maxGx: gx, minGy: gy, maxGy: gy, count: 0 };
+        comps.set(root, c);
+      }
+      c.minGx = Math.min(c.minGx, gx);
+      c.maxGx = Math.max(c.maxGx, gx);
+      c.minGy = Math.min(c.minGy, gy);
+      c.maxGy = Math.max(c.maxGy, gy);
+      c.count += 1;
+    }
+  }
+  const boxes = [];
+  for (const c of comps.values()) {
+    const x0 = c.minGx * STEP;
+    const y0 = c.minGy * STEP;
+    const x1 = Math.min(w, (c.maxGx + 1) * STEP);
+    const y1 = Math.min(h, (c.maxGy + 1) * STEP);
+    if (x1 - x0 < 48 || y1 - y0 < 28) continue;
+    const fill = c.count / ((c.maxGx - c.minGx + 1) * (c.maxGy - c.minGy + 1));
+    if (fill < 0.5) continue;
+    boxes.push({ x0, y0, x1, y1 });
+  }
+  boxes.sort((a2, b2) => a2.y0 - b2.y0 || a2.x0 - b2.x0);
+  return boxes;
 }
 
 // Run tesseract.js entirely on-device (web worker). The
 // dynamic import keeps the engine out of the initial bundle
 // until a scan is actually tapped.
 async function scanTimetableImage(imageDataUrl, onProgress) {
+  // sw296: colored-box detection runs alongside OCR; boxes map
+  // words/times geometrically, OCR-only geometry is the fallback.
+  const boxesPromise = detectColoredClassBoxes(imageDataUrl).catch(() => []);
   const mod = await import('tesseract.js');
   const Tesseract = mod.default || mod;
   const { data } = await Tesseract.recognize(imageDataUrl, 'eng', {
@@ -686,7 +870,8 @@ async function scanTimetableImage(imageDataUrl, onProgress) {
       }
     },
   });
-  return classesFromOcr(data);
+  const boxes = await boxesPromise;
+  return classesFromOcr(data, boxes);
 }
 // === sw275 OCR PARSER END ===
 
@@ -1073,7 +1258,16 @@ export default function TimetableScannerSheet({
           ]}
           pointerEvents="box-none"
         >
-          <View style={styles.sheet}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                // sw296: clear of Dynamic Island/status bar.
+                paddingTop: Math.max(insets.top, Platform.OS === 'web' ? 54 : 16),
+                paddingBottom: Math.max(insets.bottom, 16),
+              },
+            ]}
+          >
             <BlurView
               intensity={55}
               tint={palette === paletteLight ? 'light' : 'dark'}

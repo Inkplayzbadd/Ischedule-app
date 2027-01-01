@@ -403,7 +403,16 @@ export default function TimetableViewSheet({ visible, onClose, onScanNew = null 
               },
             ]}
           >
-            <View style={styles.sheet}>
+            <View
+              style={[
+                styles.sheet,
+                {
+                  // sw296: clear of Dynamic Island/status bar.
+                  paddingTop: Math.max(insets.top, Platform.OS === 'web' ? 54 : 16),
+                  paddingBottom: Math.max(insets.bottom, 16),
+                },
+              ]}
+            >
               <BlurView
                 intensity={55}
                 tint={palette === paletteLight ? 'light' : 'dark'}
