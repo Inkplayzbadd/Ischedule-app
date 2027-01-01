@@ -47,9 +47,9 @@ import { WEEKDAY_SHORT } from '../utils/date';
 // class blocks into the saved weekly timetable shown by
 // TimetableViewSheet. Saving writes ONLY to @ischedule/timetable/v1
 // (writeSavedTimetable) - no Schedule calendar events are created.
-// The API key comes from the
-// EXPO_PUBLIC_OPENAI_API_KEY env var (Vercel project settings);
-// without it the sheet still offers full manual entry.
+// The API key comes from EXPO_PUBLIC_OPENAI_API_KEY or
+// EXPO_PUBLIC_GEMINI_API_KEY (Vercel project settings), whichever
+// is configured; without one the sheet offers manual entry only.
 const PRESET_COLORS = EVENT_COLORS.map((c) => c.key);
 const WEEKDAYS = [
   'Monday',
@@ -76,7 +76,13 @@ const VISION_MODEL = (() => {
   }
   return custom || 'gpt-4o-mini';
 })();
-const OPENAI_API_KEY = process.env.EXPO_PUBLIC_OPENAI_API_KEY || '';
+// sw273: accept either env var name so Vercel config works
+// without the 'AI scanning isn't set up yet' warning.
+const VISION_API_KEY = (
+  process.env.EXPO_PUBLIC_OPENAI_API_KEY ||
+  process.env.EXPO_PUBLIC_GEMINI_API_KEY ||
+  ''
+).trim();
 const VISION_TIMEOUT_MS = 30000;
 
 // sw254: endpoint resolution without path mangling. A custom
@@ -96,7 +102,7 @@ function resolveVisionEndpoint() {
 }
 
 const SETUP_MESSAGE =
-  "AI scanning isn't set up yet. Add EXPO_PUBLIC_OPENAI_API_KEY in Vercel (Project Settings > Environment Variables), optionally EXPO_PUBLIC_VISION_API_URL and EXPO_PUBLIC_VISION_MODEL, then redeploy. You can still add classes manually below.";
+  "AI scanning isn't set up yet. Add EXPO_PUBLIC_OPENAI_API_KEY or EXPO_PUBLIC_GEMINI_API_KEY in Vercel (Project Settings > Environment Variables), optionally EXPO_PUBLIC_VISION_API_URL and EXPO_PUBLIC_VISION_MODEL, then redeploy. You can still add classes manually below.";
 
 const SYSTEM_PROMPT = `You extract class blocks from a school timetable screenshot into strict JSON.
 
@@ -271,7 +277,7 @@ export default function TimetableScannerSheet({
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
-  const hasApiKey = Boolean(OPENAI_API_KEY);
+  const hasApiKey = Boolean(VISION_API_KEY);
 
   const [classes, setClasses] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -359,7 +365,7 @@ export default function TimetableScannerSheet({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${OPENAI_API_KEY}`,
+          Authorization: `Bearer ${VISION_API_KEY}`,
         },
         body: JSON.stringify({
           model: VISION_MODEL,
