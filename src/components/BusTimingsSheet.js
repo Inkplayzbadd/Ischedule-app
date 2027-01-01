@@ -31,7 +31,6 @@ import AccentGlossFill from './AccentGlossFill';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import useKeyboardHeight, {
-  useSheetMaxHeight,
   MODAL_SCROLL_WEB_STYLE,
 } from '../hooks/useKeyboardHeight';
 import { readSavedBusStops, writeSavedBusStops } from '../data/localStore';
@@ -476,7 +475,6 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
-  const sheetMaxHeight = useSheetMaxHeight();
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
   const isWeb = Platform.OS === 'web';
 
@@ -709,16 +707,6 @@ export default function BusTimingsSheet({ visible, onClose }) {
 
   const gpsMissing = Boolean(
     plottedKey && plottedService && plottedBuses.length === 0,
-  );
-
-  const hasScheduledEstimate = useMemo(
-    () =>
-      services.some((service) =>
-        [service?.next, service?.next2, service?.next3].some((bus) =>
-          isScheduledBus(bus),
-        ),
-      ),
-    [services],
   );
 
   const selectStop = useCallback((code) => {
@@ -1019,11 +1007,6 @@ export default function BusTimingsSheet({ visible, onClose }) {
 
   const renderArrivalsContent = () => (
     <>
-      {hasScheduledEstimate ? (
-        <Text style={styles.scheduledLegend}>
-          ~ Scheduled estimate (GPS not yet active)
-        </Text>
-      ) : null}
       {error ? (
         <View style={styles.errorBanner}>
           <Ionicons
@@ -1210,7 +1193,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
               },
             ]}
           >
-            <View style={[styles.sheet, { maxHeight: sheetMaxHeight }]}>
+            <View style={[styles.sheet, { height: '100%', width: '100%' }]}>
               {!stopsLoaded ? (
                 <View style={styles.loadingWrap}>
                   <ActivityIndicator size="large" color={ACCENT_BRIGHT} />
@@ -1218,7 +1201,15 @@ export default function BusTimingsSheet({ visible, onClose }) {
                 </View>
               ) : (
                 <>
-                  <View {...panHandlers} style={styles.headerBar}>
+                  <View
+                    {...panHandlers}
+                    style={[
+                      styles.headerBar,
+                      // sw258: sheet bleeds under the Dynamic Island;
+                      // header content pads by the real inset.
+                      { paddingTop: insets.top + spacing.md },
+                    ]}
+                  >
                     <Text style={styles.headerTitle}>SG BUS</Text>
                     <Pressable
                       accessibilityRole="button"
@@ -1425,7 +1416,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
                       style={[styles.listScroll, MODAL_SCROLL_WEB_STYLE]}
                       contentContainerStyle={[
                         styles.listContent,
-                        { paddingBottom: spacing.lg + insets.bottom },
+                        { paddingBottom: Math.max(insets.bottom, 12) + spacing.lg },
                       ]}
                       keyboardShouldPersistTaps="handled"
                       showsVerticalScrollIndicator={false}
@@ -1790,14 +1781,6 @@ function createStyles(palette) {
       fontSize: 13,
       fontWeight: '600',
       color: ACCENT_BRIGHT,
-    },
-    scheduledLegend: {
-      fontSize: 11,
-      fontWeight: '500',
-      color: TX_FAINT,
-      paddingHorizontal: spacing.lg,
-      paddingTop: spacing.sm,
-      paddingBottom: spacing.xs,
     },
     errorBanner: {
       flexDirection: 'row',

@@ -181,7 +181,7 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
           styles.content,
           {
             paddingTop: insets.top + spacing.lg,
-            paddingBottom: insets.bottom + spacing.xl,
+            paddingBottom: Math.max(insets.bottom, 12) + spacing.xl,
             opacity: progress.interpolate({
               inputRange: [0.4, 1],
               outputRange: [0, 1],
@@ -269,6 +269,8 @@ function createStyles(palette) {
   },
   content: {
     flex: 1,
+    width: '100%',
+    height: '100%',
     paddingHorizontal: spacing.xl,
   },
   // sw231: 2-column square app-icon grid.

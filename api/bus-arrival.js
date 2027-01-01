@@ -24,7 +24,9 @@ function normalizeBus(bus) {
     lat: numberOrNull(bus.Latitude),
     lng: numberOrNull(bus.Longitude),
     load: bus.Load || '',
-    type: bus.Type || '',
+    // sw258: preserve the exact LTA Type ('SD'/'DD'/'BD'); null
+    // when empty/unassigned - never coerce '' into a deck guess.
+    type: bus.Type ? String(bus.Type) : null,
     monitored: Number.isFinite(monitored) ? monitored : 0,
     feature: bus.Feature || '',
     visit_number: Number(bus.VisitNumber) || 1,

@@ -1380,7 +1380,7 @@ export default function StorageWars({ visible, onClose }) {
         <View
           style={[
             styles.bottomBar,
-            { paddingBottom: insets.bottom + spacing.md },
+            { paddingBottom: Math.max(insets.bottom, 12) + spacing.md },
           ]}
         >
           <Pressable
@@ -1543,7 +1543,7 @@ export default function StorageWars({ visible, onClose }) {
                 style={styles.sheetScroll}
                 showsVerticalScrollIndicator
                 contentContainerStyle={{
-                  paddingBottom: insets.bottom + spacing.md,
+                  paddingBottom: Math.max(insets.bottom, 12) + spacing.md,
                 }}
               >
                 <View style={styles.shopList}>
@@ -1620,7 +1620,7 @@ export default function StorageWars({ visible, onClose }) {
                 scrollEnabled={!artifactDrag}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={{
-                  paddingBottom: insets.bottom + spacing.md,
+                  paddingBottom: Math.max(insets.bottom, 12) + spacing.md,
                 }}
               >
                 <Text style={styles.artifactSectionLabel}>

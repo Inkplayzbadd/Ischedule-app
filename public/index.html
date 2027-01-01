@@ -6,7 +6,7 @@
     <!-- viewport-fit=cover lets env(safe-area-inset-*) report the real
          Dynamic Island / home-indicator insets inside a Capacitor
          WebView (iPhone 15 Plus and friends) instead of 0. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>Schedule</title>
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
@@ -46,9 +46,13 @@
            app's own inner scrollers still pan normally. */
         position: fixed;
         inset: 0;
-        width: 100%;
+        width: 100vw;
         height: 100%;
         height: 100dvh;
+        min-height: -webkit-fill-available;
+        margin: 0;
+        padding: 0;
+        background: #000000;
         overflow: hidden;
         overscroll-behavior: none;
         touch-action: pan-x pan-y;
@@ -60,10 +64,14 @@
            app (inner RN scrollers are unaffected). */
         position: fixed;
         inset: 0;
-        width: 100%;
+        width: 100vw;
         box-sizing: border-box;
         height: 100%;
         height: 100dvh;
+        min-height: -webkit-fill-available;
+        margin: 0;
+        padding: 0;
+        background: #000000;
         overflow: hidden;
         overscroll-behavior: none;
       }

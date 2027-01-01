@@ -29,7 +29,6 @@ import AccentGlossFill from './AccentGlossFill';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
 import useKeyboardHeight, {
-  useSheetMaxHeight,
   MODAL_SCROLL_WEB_STYLE,
 } from '../hooks/useKeyboardHeight';
 import { readSavedTimetable, writeSavedTimetable } from '../data/localStore';
@@ -136,7 +135,6 @@ export default function TimetableViewSheet({ visible, onClose, onScanNew = null 
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
-  const sheetMaxHeight = useSheetMaxHeight();
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
 
   const [classes, setClasses] = useState([]);
@@ -405,7 +403,7 @@ export default function TimetableViewSheet({ visible, onClose, onScanNew = null 
               },
             ]}
           >
-            <View style={[styles.sheet, { maxHeight: sheetMaxHeight }]}>
+            <View style={styles.sheet}>
               <BlurView
                 intensity={55}
                 tint={palette === paletteLight ? 'light' : 'dark'}
@@ -425,7 +423,7 @@ export default function TimetableViewSheet({ visible, onClose, onScanNew = null 
                 style={[styles.scroll, MODAL_SCROLL_WEB_STYLE]}
                 contentContainerStyle={[
                   styles.scrollContent,
-                  { paddingBottom: spacing.xl + insets.bottom },
+                  { paddingBottom: Math.max(insets.bottom, 12) + spacing.xl },
                 ]}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
@@ -821,12 +819,15 @@ function createStyles(palette) {
       zIndex: 2,
     },
     sheetAnimated: {
+      flex: 1,
       flexShrink: 1,
     },
     sheet: {
       width: '100%',
+      height: '100%',
       maxWidth: 640,
       alignSelf: 'center',
+      flex: 1,
       flexShrink: 1,
       backgroundColor: palette.materialStrong,
       borderTopLeftRadius: radius.xl,
