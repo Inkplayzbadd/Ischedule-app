@@ -234,15 +234,16 @@ function getDirectorySource() {
 // failed but the user is panned around Singapore at zoom>=14.
 async function fetchOverpassBusStops(bounds) {
   const query =
-    `[out:json][timeout:20];(node["highway"="bus_stop"](${bounds.south},${bounds.west},${bounds.north},${bounds.east}););out body;`;
+    `[out:json][timeout:25];(nwr["highway"="bus_stop"](${bounds.south},${bounds.west},${bounds.north},${bounds.east}););out center;`;
   const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(query)}`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
   const json = await response.json();
   const entries = [];
   for (const el of Array.isArray(json?.elements) ? json.elements : []) {
-    const lat = finiteNumber(el?.lat);
-    const lng = finiteNumber(el?.lon);
+    const elCenter = el?.center || {};
+    const lat = finiteNumber(el?.lat ?? elCenter.lat);
+    const lng = finiteNumber(el?.lon ?? elCenter.lon);
     if (lat == null || lng == null) continue;
     const tags = el.tags || {};
     const code = String(tags.ref || '').trim() || `ov${el.id}`;
@@ -424,15 +425,11 @@ const MAP_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   html, body, #map { height: 100%; margin: 0; background: #101114; overflow: hidden; }
   .leaflet-container { background: #101114; }
   .leaflet-control-attribution { display: none !important; }
-  .maplibregl-map { background: #101114; }
-  .gl-stop-badge-wrap { display: flex; align-items: center; justify-content: center; cursor: pointer; }
-  .gl-bus-pill { pointer-events: none; }
   .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
   .osm-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%); }
   .dark-sg-tiles { filter: invert(90%) hue-rotate(180deg) saturate(1.45) brightness(0.88) contrast(1.12); }
@@ -490,7 +487,6 @@ const MAP_HTML = `<!DOCTYPE html>
   <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
   <button type="button" id="zoom-out" aria-label="Zoom out">&#8722;</button>
 </div>
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   var ONEMAP_NIGHT_URL = 'https://www.onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png';
@@ -499,9 +495,6 @@ const MAP_HTML = `<!DOCTYPE html>
   var latestState = null;
   var backend = 'leaflet';
   var leafletMap = null;
-  var maplibreMap = null;
-  var maplibreMarkers = [];
-  var glCenterKey = '';
   var leafletLayers = null;
   var leafletCenterKey = '';
   var domListenersRegistered = false;
@@ -539,8 +532,6 @@ const MAP_HTML = `<!DOCTYPE html>
     latestState = data;
     if (backend === 'dom') {
       renderDomState(data);
-    } else if (backend === 'maplibre') {
-      renderMapLibreState(data);
     } else {
       renderLeafletState(data);
     }
@@ -552,150 +543,10 @@ const MAP_HTML = `<!DOCTYPE html>
     if (!latestState) return;
     if (backend === 'dom') {
       renderDomState(latestState);
-    } else if (backend === 'maplibre') {
-      renderMapLibreState(latestState);
     } else {
       renderLeafletState(latestState);
     }
   });
-
-  function hasWebGL2() {
-    try {
-      var canvas = document.createElement('canvas');
-      return !!(canvas.getContext && canvas.getContext('webgl2'));
-    } catch (e) {
-      return false;
-    }
-  }
-
-  function fallbackToLeaflet() {
-    if (backend === 'leaflet') return;
-    backend = 'leaflet';
-    try { if (maplibreMap) maplibreMap.remove(); } catch (e) {}
-    maplibreMap = null;
-    maplibreMarkers = [];
-    try {
-      initLeafletMap();
-    } catch (e) {
-      initDomFallback();
-    }
-  }
-
-  // sw285: primary renderer - MapLibre GL vector tiles via
-  // OpenFreeMap liberty style (free, zero keys), Retina
-  // pixelRatio so labels/roads stay razor-sharp at all zooms.
-  function initMapLibreMap() {
-    if (maplibreMap) return;
-    backend = 'maplibre';
-    var container = document.getElementById('map');
-    if (container) container.innerHTML = '';
-    try {
-      maplibreMap = new maplibregl.Map({
-        container: 'map',
-        style: 'https://openfreemap.org/styles/liberty',
-        center: [103.77798, 1.33223],
-        zoom: 16,
-        maxZoom: 20,
-        attributionControl: false,
-        pixelRatio: Math.min(window.devicePixelRatio || 2, 3),
-      });
-    } catch (e) {
-      fallbackToLeaflet();
-      return;
-    }
-    maplibreMap.on('load', function () {
-      try {
-        maplibreMap.addSource('bus-route', {
-          type: 'geojson',
-          data: { type: 'FeatureCollection', features: [] },
-        });
-        maplibreMap.addLayer({
-          id: 'bus-route-line',
-          type: 'line',
-          source: 'bus-route',
-          layout: { 'line-join': 'round', 'line-cap': 'round' },
-          paint: { 'line-color': '#5E93FF', 'line-width': 4 },
-        });
-      } catch (e) {}
-      if (latestState) renderMapLibreState(latestState);
-      postMapBounds();
-    });
-    maplibreMap.on('moveend', function () { postMapBounds(); });
-    maplibreMap.on('zoomend', function () { postMapBounds(); });
-    try {
-      var canvas = maplibreMap.getCanvas();
-      if (canvas) {
-        canvas.addEventListener('webglcontextcreationerror', function () {
-          fallbackToLeaflet();
-        });
-      }
-    } catch (e) {}
-    if (latestState) renderMapLibreState(latestState);
-  }
-
-  function renderMapLibreState(state) {
-    if (!state || !maplibreMap) return;
-    try {
-      var src = maplibreMap.getSource('bus-route');
-      if (src) {
-        var features = [];
-        (state.routeLines || []).forEach(function (line) {
-          if (!line || line.length < 2) return;
-          features.push({
-            type: 'Feature',
-            geometry: {
-              type: 'LineString',
-              coordinates: line.map(function (pt) { return [pt[1], pt[0]]; }),
-            },
-            properties: {},
-          });
-        });
-        src.setData({ type: 'FeatureCollection', features: features });
-      }
-    } catch (e) {}
-    for (var i = 0; i < maplibreMarkers.length; i++) {
-      try { maplibreMarkers[i].remove(); } catch (e) {}
-    }
-    maplibreMarkers = [];
-    (state.stops || []).forEach(function (stop) {
-      if (!stop || stop.lat == null || stop.lng == null) return;
-      var el = document.createElement('div');
-      el.className = 'gl-stop-badge-wrap';
-      el.innerHTML = '<div class="' + pinClass(stop) + '">' + BUS_ICON_SVG + '</div>';
-      el.addEventListener('click', function () {
-        window.parent.postMessage({ type: 'bus-stop-pick', code: String(stop.code) }, '*');
-      });
-      var marker = new maplibregl.Marker({ element: el, anchor: 'center' })
-        .setLngLat([stop.lng, stop.lat])
-        .addTo(maplibreMap);
-      maplibreMarkers.push(marker);
-    });
-    (state.buses || []).forEach(function (bus) {
-      if (!bus || bus.lat == null || bus.lng == null) return;
-      var bEl = document.createElement('div');
-      bEl.className = 'gl-bus-pill';
-      bEl.innerHTML = '<div class="bus-pill">' + esc(bus.label || '') + '</div>';
-      var bMarker = new maplibregl.Marker({ element: bEl, anchor: 'center' })
-        .setLngLat([bus.lng, bus.lat])
-        .addTo(maplibreMap);
-      maplibreMarkers.push(bMarker);
-    });
-    if (state.userLocation) {
-      var uEl = document.createElement('div');
-      uEl.innerHTML = '<div class="user-dot"></div>';
-      var uMarker = new maplibregl.Marker({ element: uEl, anchor: 'center' })
-        .setLngLat([state.userLocation.lng, state.userLocation.lat])
-        .addTo(maplibreMap);
-      maplibreMarkers.push(uMarker);
-    }
-    if (state.center) {
-      var key = state.center.lat.toFixed(5) + ',' + state.center.lng.toFixed(5);
-      if (key !== glCenterKey) {
-        glCenterKey = key;
-        maplibreMap.flyTo({ center: [state.center.lng, state.center.lat], zoom: 16 });
-      }
-    }
-  }
 
   function initLeafletMap() {
     if (backend !== 'leaflet' || leafletMap) return;
@@ -819,23 +670,6 @@ const MAP_HTML = `<!DOCTYPE html>
         },
         '*',
       );
-    } else if (backend === 'maplibre' && maplibreMap) {
-      var gb = maplibreMap.getBounds();
-      var gc = maplibreMap.getCenter();
-      window.parent.postMessage(
-        {
-          type: 'bus-map-bounds',
-          bounds: {
-            north: gb.getNorth(),
-            south: gb.getSouth(),
-            east: gb.getEast(),
-            west: gb.getWest(),
-            zoom: maplibreMap.getZoom(),
-          },
-          center: { lat: gc.lat, lng: gc.lng },
-        },
-        '*',
-      );
     } else if (leafletMap) {
       var b = leafletMap.getBounds();
       var c = leafletMap.getCenter();
@@ -864,9 +698,6 @@ const MAP_HTML = `<!DOCTYPE html>
       domZoom = nextZoom;
       if (latestState) renderDomState(latestState);
       postMapBounds();
-    } else if (backend === 'maplibre' && maplibreMap) {
-      if (delta > 0) maplibreMap.zoomIn();
-      else maplibreMap.zoomOut();
     } else if (leafletMap) {
       if (delta > 0) leafletMap.zoomIn();
       else leafletMap.zoomOut();
@@ -1023,24 +854,16 @@ const MAP_HTML = `<!DOCTYPE html>
     if (centerChanged) postMapBounds();
   }
 
-  // sw285: MapLibre GL primary; Leaflet raster fallback when
-  // WebGL2/MapLibre is unavailable; DOM canvas last resort.
+  // sw286: Leaflet primary (MapLibre removed - its async
+  // style failure left a black canvas); DOM canvas fallback.
   try {
-    if (window.maplibregl && hasWebGL2()) {
-      initMapLibreMap();
-    } else if (window.L) {
-      backend = 'leaflet';
+    if (window.L) {
       initLeafletMap();
     } else {
       initDomFallback();
     }
   } catch (e) {
-    try {
-      backend = 'leaflet';
-      initLeafletMap();
-    } catch (e2) {
-      initDomFallback();
-    }
+    initDomFallback();
   }
 
   var zoomInBtn = document.getElementById('zoom-in');
