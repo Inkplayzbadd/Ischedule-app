@@ -604,6 +604,20 @@ const MAP_HTML = `<!DOCTYPE html>
     border: 2px solid rgba(37, 99, 235, 0.85);
     animation: stopPulse 1.6s ease-out infinite;
   }
+  /* sw292: Singabus zoom-out grey-out + numbered clusters. */
+  .stop-badge.greyed {
+    background: #2C2F36;
+    border-color: rgba(255,255,255,0.28);
+    opacity: 0.52;
+  }
+  .stop-cluster {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: #1E3A8A; border: 1px solid rgba(255,255,255,0.28);
+    color: #FFFFFF; font: 800 12px/28px -apple-system, system-ui, sans-serif;
+    text-align: center; box-sizing: border-box;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.55); cursor: pointer;
+  }
+  .stop-cluster.greyed { background: #2C2F36; opacity: 0.52; }
   @keyframes stopPulse {
     0% { transform: scale(0.55); opacity: 0.9; }
     70% { transform: scale(1.25); opacity: 0; }
@@ -672,6 +686,8 @@ const MAP_HTML = `<!DOCTYPE html>
   var backend = 'leaflet';
   var leafletMap = null;
   var leafletLayers = null;
+  var frozenStops = null; // sw292: last zoom>=15.5 Leaflet stops frame
+  var domFrozenStops = null; // sw292: DOM-tier equivalent
   var leafletCenterKey = '';
   var leafletFitKey = '';
   var trackedMarker = null;
@@ -813,12 +829,85 @@ const MAP_HTML = `<!DOCTYPE html>
     });
 
     leafletLayers.stops.clearLayers();
-    (state.stops || []).forEach(function (stop) {
+    // sw292: Singabus zoom behavior - at zoom>=15.5 stops follow
+    // the viewport live; below 15.5 the last zoomed-in frame is
+    // frozen (incoming pans do not reload stops) and every
+    // non-selected badge greys out. Selected always stays current.
+    var currentZoom = leafletMap.getZoom ? leafletMap.getZoom() : 16;
+    var zoomedOut = currentZoom < 15.5;
+    var incomingStops = state.stops || [];
+    var incomingSelectedCode = null;
+    incomingStops.forEach(function (s) { if (s && s.selected) incomingSelectedCode = s.code; });
+    var stopsToRender;
+    if (!zoomedOut) {
+      frozenStops = incomingStops.slice();
+      stopsToRender = frozenStops;
+    } else if (frozenStops && frozenStops.length) {
+      stopsToRender = frozenStops.map(function (s) {
+        return Object.assign({}, s, { selected: s.code === incomingSelectedCode });
+      });
+      var selectedIncoming = null;
+      incomingStops.forEach(function (s) { if (s && s.code === incomingSelectedCode) selectedIncoming = s; });
+      if (selectedIncoming && !stopsToRender.some(function (s) { return s.code === selectedIncoming.code; })) {
+        stopsToRender.push(Object.assign({}, selectedIncoming, { selected: true }));
+      }
+    } else {
+      stopsToRender = incomingStops.slice();
+      frozenStops = stopsToRender.slice();
+    }
+    // sw292: cluster non-selected stops whose screen points are
+    // within 34px into one numbered circle; tap zooms +2 (max 18).
+    var clusters = [];
+    var singles = [];
+    stopsToRender.forEach(function (stop) {
       if (!stop || stop.lat == null || stop.lng == null) return;
+      if (stop.selected) { singles.push(stop); return; }
+      var pt = null;
+      try {
+        pt = leafletMap.latLngToContainerPoint
+          ? leafletMap.latLngToContainerPoint([stop.lat, stop.lng])
+          : null;
+      } catch (e) { pt = null; }
+      if (!pt) { singles.push(stop); return; }
+      for (var ci = 0; ci < clusters.length; ci++) {
+        var dx = pt.x - clusters[ci].px;
+        var dy = pt.y - clusters[ci].py;
+        if (dx * dx + dy * dy <= 34 * 34) {
+          clusters[ci].members.push(stop);
+          return;
+        }
+      }
+      clusters.push({ px: pt.x, py: pt.y, members: [stop] });
+    });
+    clusters.forEach(function (cluster) {
+      if (cluster.members.length === 1) {
+        singles.push(cluster.members[0]);
+        return;
+      }
+      var latSum = 0;
+      var lngSum = 0;
+      cluster.members.forEach(function (m) { latSum += m.lat; lngSum += m.lng; });
+      var clusterCenter = [
+        latSum / cluster.members.length,
+        lngSum / cluster.members.length,
+      ];
+      var cIcon = L.divIcon({
+        className: '',
+        html: '<div class="stop-cluster' + (zoomedOut ? ' greyed' : '') + '">' + cluster.members.length + '</div>',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      });
+      var cMarker = L.marker(clusterCenter, { pane: 'busStopPane', icon: cIcon, zIndexOffset: 1000 }).addTo(leafletLayers.stops);
+      cMarker.on('click', function () {
+        leafletMap.setView(clusterCenter, Math.min(leafletMap.getZoom() + 2, 18), { animate: true });
+      });
+    });
+    singles.forEach(function (stop) {
       // sw284: pixel-center the badge on the stop coord
       // (28px/[14,14] normal, 34px/[17,17] selected, no margins).
       var badgeSelected = !!stop.selected;
-      var icon = L.divIcon({ className: '', html: '<div class="stop-badge-wrap"><div class="' + pinClass(stop) + '">' + BUS_ICON_SVG + '</div></div>', iconSize: badgeSelected ? [34, 34] : [28, 28], iconAnchor: badgeSelected ? [17, 17] : [14, 14] });
+      var badgeClass = pinClass(stop) + (zoomedOut && !badgeSelected ? ' greyed' : '');
+      var icon = L.divIcon({ className: '', html: '<div class="stop-badge-wrap"><div class="' + badgeClass + '">' + BUS_ICON_SVG + '</div></div>', iconSize: badgeSelected ? [34, 34] : [28, 28], iconAnchor: badgeSelected ? [17, 17] : [14, 14] });
       var marker = L.marker([stop.lat, stop.lng], { pane: 'busStopPane', icon: icon, zIndexOffset: 1000 }).addTo(leafletLayers.stops);
       marker.bindPopup(stopPopupHtml(stop));
       marker.on('click', function () {
@@ -1085,12 +1174,35 @@ const MAP_HTML = `<!DOCTYPE html>
         html += '<svg width="100%" height="100%" style="position:absolute;left:0;top:0;"><polyline points="' + pts.join(' ') + '" fill="none" stroke="#5E93FF" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" opacity="0.9" /></svg>';
       }
     });
-    (state.stops || []).forEach(function (stop) {
+    // sw292: DOM-tier mirror of the Singabus freeze/grey-out.
+    var domZoomedOut = zoom < 15.5;
+    var domIncomingStops = state.stops || [];
+    var domSelectedCode = null;
+    domIncomingStops.forEach(function (s) { if (s && s.selected) domSelectedCode = s.code; });
+    var domStopsToRender;
+    if (!domZoomedOut) {
+      domFrozenStops = domIncomingStops.slice();
+      domStopsToRender = domFrozenStops;
+    } else if (domFrozenStops && domFrozenStops.length) {
+      domStopsToRender = domFrozenStops.map(function (s) {
+        return Object.assign({}, s, { selected: s.code === domSelectedCode });
+      });
+      domIncomingStops.forEach(function (s) {
+        if (s && s.code === domSelectedCode && !domStopsToRender.some(function (x) { return x.code === s.code; })) {
+          domStopsToRender.push(Object.assign({}, s, { selected: true }));
+        }
+      });
+    } else {
+      domStopsToRender = domIncomingStops.slice();
+      domFrozenStops = domStopsToRender.slice();
+    }
+    domStopsToRender.forEach(function (stop) {
       if (!stop || stop.lat == null || stop.lng == null) return;
       var w2 = slippyWorld(stop.lat, stop.lng, zoom);
       var px = Math.round(w2.x - cw.x + W / 2);
       var py = Math.round(w2.y - cw.y + H / 2);
-      html += '<div class="' + pinClass(stop) + '" data-code="' + esc(stop.code) + '" style="position:absolute;left:' + px + 'px;top:' + py + 'px;transform:translate(-50%,-50%);">' + BUS_ICON_SVG + '</div>';
+      var domBadgeClass = pinClass(stop) + (domZoomedOut && !stop.selected ? ' greyed' : '');
+      html += '<div class="' + domBadgeClass + '" data-code="' + esc(stop.code) + '" style="position:absolute;left:' + px + 'px;top:' + py + 'px;transform:translate(-50%,-50%);">' + BUS_ICON_SVG + '</div>';
     });
     (state.buses || []).forEach(function (bus) {
       if (!bus || bus.lat == null || bus.lng == null) return;
