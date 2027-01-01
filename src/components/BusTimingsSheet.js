@@ -51,7 +51,7 @@ const ROUTES_URL = 'https://data.busrouter.sg/v1/routes.min.json';
 const arrivalsUrlFor = (code) =>
   `https://arrivelah2.busrouter.sg/?id=${encodeURIComponent(code)}`;
 const REFRESH_INTERVAL_MS = 12000;
-const NEARBY_RADIUS_M = 600;
+const NEARBY_RADIUS_M = 800;
 
 const ACCENT = '#2563EB';
 const ACCENT_BRIGHT = '#5E93FF';
@@ -352,16 +352,18 @@ const MAP_HTML = `<!DOCTYPE html>
   .leaflet-container { background: #101114; }
   .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
   .osm-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%); }
-  .stop-pin {
-    width: 15px; height: 15px; border-radius: 50%;
-    background: #2563EB; border: 2px solid #FFFFFF;
-    box-shadow: 0 1px 5px rgba(0,0,0,0.65);
-    cursor: pointer; position: relative;
+  .stop-badge-wrap { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+  .stop-badge {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: #1E3A8A; border: 2px solid #FFFFFF;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; position: relative; flex: none;
   }
-  .stop-pin.fav { background: #FFD60A; }
-  .stop-pin.selected { width: 17px; height: 17px; border-width: 2.5px; }
-  .stop-pin.selected::after {
-    content: ''; position: absolute; inset: -9px; border-radius: 50%;
+  .stop-badge.fav { background: linear-gradient(135deg, #FFD60A 0%, #D97706 100%); }
+  .stop-badge.selected { width: 34px; height: 34px; background: #2563EB; }
+  .stop-badge.selected::after {
+    content: ''; position: absolute; inset: -8px; border-radius: 50%;
     border: 2px solid rgba(37, 99, 235, 0.85);
     animation: stopPulse 1.6s ease-out infinite;
   }
@@ -407,8 +409,10 @@ const MAP_HTML = `<!DOCTYPE html>
       .replace(/"/g, '&quot;');
   }
 
+  var BUS_ICON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M5 10h14"/><path d="M7.5 17v2.5M16.5 17v2.5"/><path d="M7 14.5h.01M17 14.5h.01"/></svg>';
+
   function pinClass(stop) {
-    var cls = 'stop-pin';
+    var cls = 'stop-badge';
     if (stop.favorite) cls += ' fav';
     if (stop.selected) cls += ' selected';
     return cls;
@@ -465,7 +469,7 @@ const MAP_HTML = `<!DOCTYPE html>
     leafletLayers.stops.clearLayers();
     (state.stops || []).forEach(function (stop) {
       if (!stop || stop.lat == null || stop.lng == null) return;
-      var icon = L.divIcon({ className: '', html: '<div class="' + pinClass(stop) + '"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+      var icon = L.divIcon({ className: '', html: '<div class="stop-badge-wrap"><div class="' + pinClass(stop) + '">' + BUS_ICON_SVG + '</div></div>', iconSize: [36, 36], iconAnchor: [18, 18] });
       var marker = L.marker([stop.lat, stop.lng], { icon: icon }).addTo(leafletLayers.stops);
       marker.bindPopup(stopPopupHtml(stop));
       marker.on('click', function () {
@@ -522,9 +526,14 @@ const MAP_HTML = `<!DOCTYPE html>
       domListenersRegistered = true;
       container.addEventListener('click', function (event) {
         var target = event && event.target;
-        var code = target && target.getAttribute ? target.getAttribute('data-code') : null;
-        if (code) {
-          window.parent.postMessage({ type: 'bus-stop-pick', code: String(code) }, '*');
+        var guard = 0;
+        while (target && guard < 6) {
+          if (target.getAttribute && target.getAttribute('data-code')) {
+            window.parent.postMessage({ type: 'bus-stop-pick', code: String(target.getAttribute('data-code')) }, '*');
+            return;
+          }
+          target = target.parentNode;
+          guard += 1;
         }
       });
       container.addEventListener('error', function (event) {
@@ -583,7 +592,7 @@ const MAP_HTML = `<!DOCTYPE html>
       var w2 = slippyWorld(stop.lat, stop.lng, zoom);
       var px = Math.round(w2.x - cw.x + W / 2);
       var py = Math.round(w2.y - cw.y + H / 2);
-      html += '<div class="' + pinClass(stop) + '" data-code="' + esc(stop.code) + '" style="position:absolute;left:' + px + 'px;top:' + py + 'px;transform:translate(-50%,-50%);"></div>';
+      html += '<div class="' + pinClass(stop) + '" data-code="' + esc(stop.code) + '" style="position:absolute;left:' + px + 'px;top:' + py + 'px;transform:translate(-50%,-50%);">' + BUS_ICON_SVG + '</div>';
     });
     (state.buses || []).forEach(function (bus) {
       if (!bus || bus.lat == null || bus.lng == null) return;
@@ -877,7 +886,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
       })
       .filter(Boolean)
       .sort((a, b) => a.distance - b.distance)
-      .slice(0, 20);
+      .slice(0, 35);
   }, [center, directory]);
 
   const searchResults = useMemo(
