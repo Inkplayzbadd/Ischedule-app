@@ -41,15 +41,15 @@ import { dismissKeyboardIfOpen } from '../utils/keyboardAccessoryStore';
 import { writeSavedTimetable } from '../data/localStore';
 import { WEEKDAY_SHORT } from '../utils/date';
 
-// sw248/sw250: Image-to-Timetable scanner. Pick/camera a timetable
-// screenshot, normalize it to a max-1600px JPEG, send it to the
-// configured vision API (OpenAI by default) and turn the extracted
-// class blocks into the saved weekly timetable shown by
-// TimetableViewSheet. Saving writes ONLY to @ischedule/timetable/v1
-// (writeSavedTimetable) - no Schedule calendar events are created.
-// The API key comes from EXPO_PUBLIC_OPENAI_API_KEY or
-// EXPO_PUBLIC_GEMINI_API_KEY (Vercel project settings), whichever
-// is configured; without one the sheet offers manual entry only.
+// sw275: Image-to-Timetable scanner - FREE, keyless, on-device
+// OCR. Pick/camera a timetable screenshot, normalize it to a
+// max-1600px JPEG, then run tesseract.js locally in the browser
+// (no Vision API, no API keys, nothing is uploaded) and turn
+// the recognized words/boxes into the saved weekly timetable
+// shown by TimetableViewSheet. Saving writes ONLY to
+// @ischedule/timetable/v1 (writeSavedTimetable) - no Schedule
+// calendar events are created. "+ Add class manually" is
+// always available below the scan buttons.
 const PRESET_COLORS = EVENT_COLORS.map((c) => c.key);
 const WEEKDAYS = [
   'Monday',
@@ -60,64 +60,6 @@ const WEEKDAYS = [
   'Saturday',
   'Sunday',
 ];
-const VISION_API_URL = (
-  process.env.EXPO_PUBLIC_VISION_API_URL || 'https://api.openai.com'
-).replace(/\/+$/, '');
-const VISION_MODEL = (() => {
-  const custom = process.env.EXPO_PUBLIC_VISION_MODEL || '';
-  // sw272: Gemini's OpenAI-compatible endpoint needs a Gemini
-  // model - an unset env var (which falls back to gpt-4o-mini)
-  // or an explicit 'gpt-4o-mini' would be rejected with HTTP 400.
-  if (
-    VISION_API_URL.includes('googleapis.com') &&
-    (!custom || custom === 'gpt-4o-mini')
-  ) {
-    return 'gemini-2.5-flash';
-  }
-  return custom || 'gpt-4o-mini';
-})();
-// sw273: accept either env var name so Vercel config works
-// without the 'AI scanning isn't set up yet' warning.
-const VISION_API_KEY = (
-  process.env.EXPO_PUBLIC_OPENAI_API_KEY ||
-  process.env.EXPO_PUBLIC_GEMINI_API_KEY ||
-  ''
-).trim();
-const VISION_TIMEOUT_MS = 30000;
-
-// sw254: endpoint resolution without path mangling. A custom
-// EXPO_PUBLIC_VISION_API_URL that already ends in
-// /chat/completions (e.g. a full Gemini OpenAI-compat endpoint)
-// is used directly; a custom API base like .../v1beta/openai or
-// .../v1 gets /chat/completions appended as-is. Only the bare
-// default host gets the legacy /v1/chat/completions suffix.
-function resolveVisionEndpoint() {
-  const url = VISION_API_URL;
-  if (url.endsWith('/chat/completions')) return url;
-  const hasCustomUrl = Boolean(process.env.EXPO_PUBLIC_VISION_API_URL);
-  if (hasCustomUrl && (/\/openai$/.test(url) || /\/v1$/.test(url))) {
-    return `${url}/chat/completions`;
-  }
-  return `${url.replace(/\/v1$/, '')}/v1/chat/completions`;
-}
-
-const SETUP_MESSAGE =
-  "AI scanning isn't set up yet. Add EXPO_PUBLIC_OPENAI_API_KEY or EXPO_PUBLIC_GEMINI_API_KEY in Vercel (Project Settings > Environment Variables), optionally EXPO_PUBLIC_VISION_API_URL and EXPO_PUBLIC_VISION_MODEL, then redeploy. You can still add classes manually below.";
-
-const SYSTEM_PROMPT = `You extract class blocks from a school timetable screenshot into strict JSON.
-
-The screenshot is a weekly timetable grid (Ngee Ann Polytechnic - NPal2 / Brightspace style weekly view): days of the week form the columns (or rows) and lesson times run down the side. Read every class block in the grid.
-
-Return ONLY a JSON object (no markdown fences, no commentary) shaped exactly like:
-{"classes":[{"title":"MAD LEC","dayOfWeek":1,"startMin":540,"endMin":660,"location":"Blk 22 #04-03","color":"blue"}]}
-
-Field rules:
-- "title": the module code/name exactly as shown, including its lesson type suffix when present (e.g. "MAD LEC", "CAG TUT", "DSA PRAC").
-- "dayOfWeek": Monday = 1, Tuesday = 2, Wednesday = 3, Thursday = 4, Friday = 5, Saturday = 6, Sunday = 7.
-- "startMin" / "endMin": lesson start/end in minutes from midnight (9:00 AM = 540, 1:00 PM = 780). Use the grid's time labels for the block's top and bottom edges.
-- "location": the block/room text shown in the block (e.g. "Blk 22 #04-03", "LT1", "Online"). Use "" when no room is shown.
-- "color": one of "blue", "red", "amber", "green", "teal", "rose". Give every distinct module its own distinct color; sessions of the same module (same title) share the same color. Cycle through the presets when there are more than six modules.
-- One entry per class block. Do not invent classes that are not visible. If a block's time or room is unreadable, give your best reading rather than dropping the class.`;
 
 function pad2(n) {
   return String(n).padStart(2, '0');
@@ -151,28 +93,6 @@ function clampMinutes(value, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(0, Math.min(24 * 60 - 1, Math.round(n)));
-}
-
-// Loose JSON extraction: tolerate markdown fences or stray prose
-// around the object (the API is asked for json_object, but a
-// truncated fence shouldn't lose the whole scan).
-function parseLooseJsonObject(text) {
-  const raw = String(text || '').trim();
-  const unfenced = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  try {
-    return JSON.parse(unfenced);
-  } catch (e) {
-    const start = unfenced.indexOf('{');
-    const end = unfenced.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      try {
-        return JSON.parse(unfenced.slice(start, end + 1));
-      } catch (e2) {
-        return null;
-      }
-    }
-    return null;
-  }
 }
 
 // Sanitize the model's output into editable rows. Distinct
@@ -267,6 +187,409 @@ async function readUriBase64(uri) {
   return fetchBase64();
 }
 
+// === sw275 OCR PARSER START ===
+// Keyless on-device OCR: tesseract.js words (with bounding
+// boxes) -> editable class rows. Day columns come from day
+// header words' x-centers; the left time axis maps y ->
+// minutes; block-internal HH:MM-HH:MM ranges win when present.
+// Self-contained segment (also exercised by the sw275 harness).
+const OCR_DAY_INDEX = {
+  mon: 1,
+  monday: 1,
+  tue: 2,
+  tues: 2,
+  tuesday: 2,
+  wed: 3,
+  wednesday: 3,
+  thu: 4,
+  thur: 4,
+  thurs: 4,
+  thursday: 4,
+  fri: 5,
+  friday: 5,
+  sat: 6,
+  saturday: 6,
+  sun: 7,
+  sunday: 7,
+};
+
+function ocrCleanWord(text) {
+  return String(text || '').replace(/[^A-Za-z]/g, '').toLowerCase();
+}
+
+function ocrDayFromWord(text) {
+  return OCR_DAY_INDEX[ocrCleanWord(text)] || null;
+}
+
+// Accepts HH:MM, HH.MM, HHMM, HMM, 9AM, 1:30PM -> minutes|null.
+function ocrTimeToMinutes(token) {
+  const t = String(token || '')
+    .trim()
+    .replace(/[,;]+$/, '')
+    .toUpperCase();
+  const m = t.match(/^(\d{1,2})(?:[:.](\d{2})|(\d{2}))?(AM|PM)?$/);
+  if (!m) return null;
+  const hasMinutes = m[2] != null || m[3] != null;
+  if (!hasMinutes && !m[4]) return null;
+  let hour = Number(m[1]);
+  const minute = Number(m[2] != null ? m[2] : m[3] != null ? m[3] : '0');
+  if (minute > 59) return null;
+  if (m[4]) {
+    if (hour < 1 || hour > 12) return null;
+    if (m[4] === 'PM' && hour !== 12) hour += 12;
+    if (m[4] === 'AM' && hour === 12) hour = 0;
+  } else if (hour > 23) {
+    return null;
+  }
+  return hour * 60 + minute;
+}
+
+function ocrExtractTimeRange(text) {
+  const re =
+    /(\d{1,2}[:.]\d{2}\s*(?:AM|PM)?|\d{3,4}\s*(?:AM|PM)?|\d{1,2}\s*(?:AM|PM))\s*[-–—]\s*(\d{1,2}[:.]\d{2}\s*(?:AM|PM)?|\d{3,4}\s*(?:AM|PM)?|\d{1,2}\s*(?:AM|PM))/i;
+  const m = String(text || '').match(re);
+  if (!m) return null;
+  const startMin = ocrTimeToMinutes(m[1]);
+  const endMin = ocrTimeToMinutes(m[2]);
+  if (startMin == null || endMin == null) return null;
+  return { startMin, endMin, matched: m[0], index: m.index };
+}
+
+function ocrExtractLocation(text) {
+  const s = String(text || '');
+  const patterns = [
+    /\b(?:Blk\.?|Block)\s*[\w-]+(?:\s*#\s?\d{1,2}-\d{1,2})?/i,
+    /\bLecture\s+Theatre\b/i,
+    /\bLT\s?\d+\b/i,
+    /\b(?:Room|Venue)\s*[\w#:-]+/i,
+    /\bOnline\b/i,
+    /\bZoom\b/i,
+    /#\s?\d{1,2}-\d{1,2}/,
+  ];
+  let best = null;
+  for (const re of patterns) {
+    const m = s.match(re);
+    if (m && (best == null || m.index < best.index)) {
+      best = {
+        index: m.index,
+        end: m.index + m[0].length,
+        text: m[0].replace(/\s+/g, ' ').trim(),
+      };
+    }
+  }
+  if (!best) return { location: '', rest: s };
+  // "#04-03" gains its block number ("22 #04-03") when present.
+  if (best.text.startsWith('#') && best.index > 0) {
+    const before = s.slice(0, best.index).match(/(\d+)\s*$/);
+    if (before) {
+      best = {
+        index: best.index - before[0].length,
+        end: best.end,
+        text: `${before[1]} ${best.text}`,
+      };
+    }
+  }
+  const rest = `${s.slice(0, best.index)} ${s.slice(best.end)}`.trim();
+  return { location: best.text, rest };
+}
+
+function ocrTitleFromRest(rest) {
+  return rest
+    .split(/\s+/)
+    .filter(
+      (tok) =>
+        tok &&
+        ocrDayFromWord(tok) == null &&
+        ocrTimeToMinutes(tok) == null &&
+        !/^[-–—]$/.test(tok),
+    )
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Plain-text fallback when word boxes are unavailable.
+function classesFromOcrText(text) {
+  const classes = [];
+  const endByDay = new Map();
+  for (const rawLine of String(text || '').split(/\n+/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    let day = null;
+    for (const tok of line.split(/\s+/)) {
+      const d = ocrDayFromWord(tok);
+      if (d) {
+        day = d;
+        break;
+      }
+    }
+    const range = ocrExtractTimeRange(line);
+    let rest = line;
+    if (range) {
+      rest = `${line.slice(0, range.index)} ${line.slice(
+        range.index + range.matched.length,
+      )}`;
+    }
+    const loc = ocrExtractLocation(rest);
+    const title = ocrTitleFromRest(loc.rest);
+    if (title.replace(/[^A-Za-z]/g, '').length < 2) continue;
+    const useDay = day || 1;
+    const startMin = range ? range.startMin : (endByDay.get(useDay) ?? 540);
+    let endMin = range ? range.endMin : startMin + 60;
+    if (endMin <= startMin) endMin = startMin + 60;
+    endByDay.set(useDay, endMin);
+    classes.push({ title, location: loc.location, dayOfWeek: useDay, startMin, endMin });
+  }
+  return classes.slice(0, 80);
+}
+
+function classesFromOcr(data) {
+  const rawWords =
+    Array.isArray(data?.words) && data.words.length
+      ? data.words
+      : Array.isArray(data?.lines)
+        ? data.lines.flatMap((l) =>
+            Array.isArray(l?.words) ? l.words : [],
+          )
+        : [];
+  const items = [];
+  for (const w of rawWords) {
+    const b = w?.bbox || {};
+    const x0 = Number(b.x0);
+    const y0 = Number(b.y0);
+    const x1 = Number(b.x1);
+    const y1 = Number(b.y1);
+    const text = String(w?.text || '').trim();
+    if (!text || ![x0, y0, x1, y1].every(Number.isFinite)) continue;
+    items.push({
+      text,
+      x0,
+      y0,
+      x1,
+      y1,
+      cx: (x0 + x1) / 2,
+      cy: (y0 + y1) / 2,
+      h: Math.max(1, y1 - y0),
+    });
+  }
+  if (!items.length) return classesFromOcrText(data?.text || '');
+
+  // Day columns from header words' x-centers.
+  const headerByDay = new Map();
+  for (const it of items) {
+    const d = ocrDayFromWord(it.text);
+    if (d && (!headerByDay.has(d) || it.cx < headerByDay.get(d).cx)) {
+      headerByDay.set(d, it);
+    }
+  }
+  const headers = [...headerByDay.entries()]
+    .map(([day, it]) => ({ day, cx: it.cx }))
+    .sort((a, b) => a.cx - b.cx);
+  const dayForX = (x) => {
+    if (!headers.length) return null;
+    for (let i = 0; i < headers.length; i += 1) {
+      const left =
+        i === 0 ? -Infinity : (headers[i - 1].cx + headers[i].cx) / 2;
+      const right =
+        i === headers.length - 1
+          ? Infinity
+          : (headers[i].cx + headers[i + 1].cx) / 2;
+      if (x > left && x <= right) return headers[i].day;
+    }
+    return headers[headers.length - 1].day;
+  };
+
+  // Left time axis: y -> minutes (linear fit through labels).
+  const labelByMin = new Map();
+  for (const it of items) {
+    if (headers.length && it.cx >= headers[0].cx) continue;
+    const mins = ocrTimeToMinutes(it.text);
+    if (mins != null && !labelByMin.has(mins)) labelByMin.set(mins, it.cy);
+  }
+  const labelPoints = [...labelByMin.entries()]
+    .map(([mins, y]) => ({ mins, y }))
+    .sort((a, b) => a.y - b.y);
+  const minutesForY = (y) => {
+    if (labelPoints.length < 2) return null;
+    const first = labelPoints[0];
+    const last = labelPoints[labelPoints.length - 1];
+    const dy = last.y - first.y;
+    if (!dy) return null;
+    const slope = (last.mins - first.mins) / dy;
+    if (!(slope > 0)) return null;
+    return Math.max(
+      0,
+      Math.min(1439, Math.round(first.mins + (y - first.y) * slope)),
+    );
+  };
+
+  // Group words into visual lines, then split at day boundaries.
+  const sortedWords = items.slice().sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+  const lines = [];
+  for (const it of sortedWords) {
+    let line = null;
+    for (const cand of lines) {
+      if (Math.abs(it.cy - cand.cy) <= Math.max(8, cand.h * 0.6)) {
+        line = cand;
+        break;
+      }
+    }
+    if (!line) {
+      line = { words: [], cy: it.cy, h: it.h, y0: it.y0, y1: it.y1 };
+      lines.push(line);
+    }
+    line.words.push(it);
+    line.y0 = Math.min(line.y0, it.y0);
+    line.y1 = Math.max(line.y1, it.y1);
+    line.h = Math.max(line.h, it.h);
+  }
+
+  const segments = [];
+  for (const line of lines) {
+    line.words.sort((a, b) => a.cx - b.cx);
+    let cur = [];
+    const flush = () => {
+      if (!cur.length) return;
+      const words = cur.slice();
+      segments.push({
+        words,
+        text: words.map((w) => w.text).join(' '),
+        cx: words.reduce((sum, w) => sum + w.cx, 0) / words.length,
+        cy: words.reduce((sum, w) => sum + w.cy, 0) / words.length,
+        y0: Math.min(...words.map((w) => w.y0)),
+        y1: Math.max(...words.map((w) => w.y1)),
+        h: Math.max(...words.map((w) => w.h)),
+      });
+      cur = [];
+    };
+    for (const w of line.words) {
+      if (cur.length && headers.length) {
+        const prevWord = cur[cur.length - 1];
+        if (dayForX(w.cx) !== dayForX(prevWord.cx)) flush();
+      }
+      cur.push(w);
+    }
+    flush();
+  }
+  segments.sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+
+  const classes = [];
+  const lastIndexByDay = new Map();
+  for (const seg of segments) {
+    if (
+      headers.length &&
+      seg.words.every((w) => ocrDayFromWord(w.text) != null)
+    ) {
+      continue;
+    }
+    const allTime = seg.words.every(
+      (w) => ocrTimeToMinutes(w.text) != null || /^[-–—]$/.test(w.text),
+    );
+    if (allTime) continue;
+
+    const range = ocrExtractTimeRange(seg.text);
+    let rest = seg.text;
+    if (range) {
+      rest = `${seg.text.slice(0, range.index)} ${seg.text.slice(
+        range.index + range.matched.length,
+      )}`;
+    }
+    const loc = ocrExtractLocation(rest);
+    const title = ocrTitleFromRest(loc.rest);
+    const day =
+      dayForX(seg.cx) ||
+      ocrDayFromWord(seg.text) ||
+      (classes.length ? classes[classes.length - 1].dayOfWeek : 1);
+    const prev = lastIndexByDay.has(day)
+      ? classes[lastIndexByDay.get(day)]
+      : null;
+    const gap = prev ? seg.y0 - prev._y1 : Infinity;
+    const yStart = minutesForY(seg.y0);
+    const yEnd = minutesForY(seg.y1);
+
+    // A time-range-only line just under a title sets its times.
+    if (range && !title && !loc.location && prev && gap <= Math.max(24, seg.h * 2)) {
+      prev.startMin = range.startMin;
+      prev.endMin = range.endMin;
+      prev._y1 = Math.max(prev._y1, seg.y1);
+      continue;
+    }
+    if (title.replace(/[^A-Za-z]/g, '').length < 2 && !loc.location) continue;
+
+    const looksLikeModule =
+      /\b[A-Z]{2,5}\s?\d{3,4}\b/.test(title) ||
+      /\b(LEC|TUT|PRAC|LAB|SEM|LECTURE|TUTORIAL)\b/i.test(title);
+    const isContinuation =
+      Boolean(prev) &&
+      !range &&
+      !looksLikeModule &&
+      gap <= Math.max(20, seg.h * 1.8);
+    if (isContinuation) {
+      if (loc.location && !prev.location) {
+        prev.location = loc.location;
+      } else if (title && title !== loc.location) {
+        prev.title = `${prev.title} ${title}`.trim();
+      }
+      if (yEnd != null) prev.endMin = Math.max(prev.endMin, yEnd);
+      prev._y1 = Math.max(prev._y1, seg.y1);
+      continue;
+    }
+
+    let startMin = range ? range.startMin : yStart;
+    let endMin = range ? range.endMin : yEnd;
+    if (startMin == null) {
+      startMin = prev ? prev.endMin : 540;
+      endMin = startMin + 60;
+    }
+    if (endMin == null || endMin <= startMin) endMin = startMin + 60;
+    classes.push({
+      title: title || loc.location || 'Class',
+      location: loc.location,
+      dayOfWeek: day,
+      startMin,
+      endMin,
+      _y1: seg.y1,
+    });
+    lastIndexByDay.set(day, classes.length - 1);
+  }
+
+  const seen = new Set();
+  const out = [];
+  for (const c of classes) {
+    const key = `${c.title.toUpperCase()}|${c.dayOfWeek}|${c.startMin}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      title: c.title,
+      location: c.location,
+      dayOfWeek: c.dayOfWeek,
+      startMin: c.startMin,
+      endMin: c.endMin,
+    });
+    if (out.length >= 80) break;
+  }
+  return out.length ? out : classesFromOcrText(data?.text || '');
+}
+
+// Run tesseract.js entirely on-device (web worker). The
+// dynamic import keeps the engine out of the initial bundle
+// until a scan is actually tapped.
+async function scanTimetableImage(imageDataUrl, onProgress) {
+  const mod = await import('tesseract.js');
+  const Tesseract = mod.default || mod;
+  const { data } = await Tesseract.recognize(imageDataUrl, 'eng', {
+    logger: (message) => {
+      if (message && message.status === 'recognizing text' && onProgress) {
+        onProgress(
+          Math.max(0, Math.min(100, Math.round((message.progress || 0) * 100))),
+        );
+      }
+    },
+  });
+  return classesFromOcr(data);
+}
+// === sw275 OCR PARSER END ===
+
 export default function TimetableScannerSheet({
   visible,
   onClose,
@@ -277,10 +600,10 @@ export default function TimetableScannerSheet({
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
-  const hasApiKey = Boolean(VISION_API_KEY);
 
   const [classes, setClasses] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [scanProgress, setScanProgress] = useState(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(null);
   const seqRef = useRef(0);
@@ -296,6 +619,7 @@ export default function TimetableScannerSheet({
     setBusy(false);
     setSaving(false);
     setStatus(null);
+    setScanProgress(null);
   }, [visible]);
 
   const updateRow = useCallback((id, patch) => {
@@ -344,102 +668,6 @@ export default function TimetableScannerSheet({
     [updateRow],
   );
 
-  const extractClasses = useCallback(
-    async (base64, mimeType = 'image/jpeg') => {
-      const endpoint = resolveVisionEndpoint();
-      // sw252: Gemini's OpenAI-compatible endpoint can 400 on
-      // strict response_format alongside image data - omit it for
-      // googleapis.com and lean on the raw-JSON prompt instead
-      // (parseLooseJsonObject already strips ```json fences).
-      const isGemini = VISION_API_URL.includes('googleapis.com');
-      const safeMime =
-        mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
-      const abortController = new AbortController();
-      const timeoutId = setTimeout(
-        () => abortController.abort(),
-        VISION_TIMEOUT_MS,
-      );
-      let response;
-      try {
-        response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${VISION_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: VISION_MODEL,
-          ...(isGemini ? {} : { response_format: { type: 'json_object' } }),
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            {
-              role: 'user',
-              content: [
-                {
-                  type: 'text',
-                  text: isGemini
-                    ? 'Extract every class block from this timetable screenshot into the JSON format described. Return raw valid JSON only — no markdown fences, no commentary.'
-                    : 'Extract every class block from this timetable screenshot into the JSON format described.',
-                },
-                {
-                  type: 'image_url',
-                  // sw272: Gemini's OpenAI-compatible endpoint
-                  // rejects the OpenAI-only `detail` field (400).
-                  image_url: {
-                    url: `data:${safeMime};base64,${base64}`,
-                    ...(isGemini ? {} : { detail: 'high' }),
-                  },
-                },
-              ],
-            },
-          ],
-        }),
-          signal: abortController.signal,
-        });
-      } catch (e) {
-        if (e?.name === 'AbortError' || /abort/i.test(e?.message || '')) {
-          throw new Error(
-            `Vision API request timed out after ${VISION_TIMEOUT_MS / 1000}s. Check your connection and try again.`,
-          );
-        }
-        throw new Error(
-          `Network error calling Vision API: ${e?.message || 'request failed'}`,
-        );
-      } finally {
-        clearTimeout(timeoutId);
-      }
-      if (!response.ok) {
-        // sw252: surface the API's exact error message + status
-        // in the sheet's banner instead of a generic failure.
-        let detail = '';
-        try {
-          const errBody = await response.json();
-          detail =
-            errBody?.error?.message ||
-            errBody?.[0]?.error?.message ||
-            '';
-        } catch (e) {
-          // Non-JSON error body; the status line below suffices.
-        }
-        throw new Error(
-          detail
-            ? `Vision API error (${response.status}): ${detail}`
-            : `Vision API error (${response.status})`,
-        );
-      }
-      const data = await response.json();
-      const content = data?.choices?.[0]?.message?.content || '';
-      const parsed = parseLooseJsonObject(content);
-      const list = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray(parsed?.classes)
-          ? parsed.classes
-          : [];
-      return normalizeExtractedClasses(list, nextId);
-    },
-    [nextId],
-  );
-
   const pickAndScan = useCallback(
     async (fromCamera) => {
       if (busy || saving) return;
@@ -462,11 +690,15 @@ export default function TimetableScannerSheet({
           : await ImagePicker.launchImageLibraryAsync(pickerOptions);
         if (result.canceled || !result.assets?.[0]) return;
         const asset = result.assets[0];
-        if (!hasApiKey) {
-          setStatus({ tone: 'error', text: SETUP_MESSAGE });
+        if (Platform.OS !== 'web') {
+          setStatus({
+            tone: 'error',
+            text: 'On-device OCR scanning runs in the web app. Tap "+ Add class manually" to type classes in here.',
+          });
           return;
         }
         setBusy(true);
+        setScanProgress(0);
         setStatus({ tone: 'info', text: 'Scanning timetable…' });
         // Normalize to a max-1600px-wide JPEG (the manipulator
         // bakes EXIF orientation on decode) so the upload stays
@@ -504,7 +736,13 @@ export default function TimetableScannerSheet({
         }
         const base64 = await readUriBase64(imageUri);
         if (!base64) throw new Error('Could not read the picked photo.');
-        const found = await extractClasses(base64, mimeType);
+        const safeMime =
+          mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
+        const ocrClasses = await scanTimetableImage(
+          `data:${safeMime};base64,${base64}`,
+          (pct) => setScanProgress(pct),
+        );
+        const found = normalizeExtractedClasses(ocrClasses, nextId);
         if (!found.length) {
           setStatus({
             tone: 'error',
@@ -528,9 +766,10 @@ export default function TimetableScannerSheet({
         });
       } finally {
         setBusy(false);
+        setScanProgress(null);
       }
     },
-    [busy, saving, hasApiKey, extractClasses],
+    [busy, saving, nextId],
   );
 
   const grouped = useMemo(() => {
@@ -762,19 +1001,10 @@ export default function TimetableScannerSheet({
               <Text style={styles.intro}>
                 Snap or pick a screenshot of your weekly timetable (NPal2 /
                 Brightspace) and we’ll turn every class block into your
-                weekly timetable.
+                weekly timetable. Scanning runs entirely on your
+                device (OCR) — no API key needed.
               </Text>
 
-              {!hasApiKey ? (
-                <View style={styles.setupCard}>
-                  <Ionicons
-                    name="key-outline"
-                    size={18}
-                    color={palette.warning}
-                    style={styles.setupIcon}
-                  />
-                  <Text style={styles.setupText}>{SETUP_MESSAGE}</Text>
-                </View>
               ) : null}
 
               {status ? (
@@ -789,8 +1019,21 @@ export default function TimetableScannerSheet({
                       status.tone === 'done' && styles.statusDone,
                     ]}
                   >
-                    {status.text}
+                    {busy && scanProgress != null
+                      ? `Scanning timetable... ${scanProgress}%`
+                      : status.text}
                   </Text>
+                </View>
+              ) : null}
+
+              {busy && scanProgress != null ? (
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      { width: `${scanProgress}%` },
+                    ]}
+                  />
                 </View>
               ) : null}
 
@@ -946,23 +1189,16 @@ function createStyles(palette) {
       lineHeight: 19,
       color: palette.textDim,
     },
-    setupCard: {
-      flexDirection: 'row',
-      gap: spacing.sm,
+    progressTrack: {
+      height: 6,
+      borderRadius: 3,
       backgroundColor: palette.surface2,
-      borderWidth: 1,
-      borderColor: palette.border,
-      borderRadius: radius.lg,
-      padding: spacing.md,
+      overflow: 'hidden',
     },
-    setupIcon: {
-      marginTop: 1,
-    },
-    setupText: {
-      flex: 1,
-      fontSize: 13,
-      lineHeight: 18,
-      color: palette.textDim,
+    progressFill: {
+      height: '100%',
+      borderRadius: 3,
+      backgroundColor: palette.accentText,
     },
     statusRow: {
       flexDirection: 'row',

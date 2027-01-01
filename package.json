@@ -1,6 +1,6 @@
 {
   "name": "ischedule",
-  "version": "1.5.128",
+  "version": "1.5.129",
   "private": true,
   "main": "index.js",
   "scripts": {
@@ -40,7 +40,8 @@
     "react-dom": "19.1.0",
     "react-native": "0.81.5",
     "react-native-safe-area-context": "~5.6.0",
-    "react-native-web": "~0.21.0"
+    "react-native-web": "~0.21.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
