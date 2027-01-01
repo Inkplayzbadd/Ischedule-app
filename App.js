@@ -31,7 +31,7 @@ import CrossPageDragGhost from './src/components/CrossPageDragGhost';
 import KeyboardDoneAccessory, {
   KEYBOARD_DONE_ACCESSORY_ID,
 } from './src/components/KeyboardDoneAccessory';
-import { DEFAULT_TODO_COLOR, MENU_POPOVER, TEXT_SCALES, ThemeContext, palette as paletteDark, paletteLight, radius, shadow, spacing, useTheme } from './src/theme';
+import { DEFAULT_TODO_COLOR, TEXT_SCALES, ThemeContext, palette as paletteDark, paletteLight, radius, shadow, spacing, useTheme } from './src/theme';
 import {
   addDays,
   addMonths,
@@ -82,7 +82,6 @@ import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
 import ConfirmDialog from './src/components/ConfirmDialog';
-import AnchoredPopover, { MenuRow } from './src/components/AnchoredPopover';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
 import StorageWars from './src/components/StorageWars';
 import MinigamesSheet from './src/components/MinigamesSheet';
@@ -567,18 +566,18 @@ function AppShell() {
   const [searchQuery, setSearchQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchMounted, setSearchMounted] = useState(false);
-  // Estimated from the fixed header geometry up front so the
-  // pre-mounted menu popover can render (invisibly) from the first
-  // frame; toggleMenu refines it with a real measure on open.
-  const [menuAnchor, setMenuAnchor] = useState(() => {
-    const columnLeft = Math.max(0, (width - Math.min(width, 640)) / 2);
-    return {
-      x: columnLeft + spacing.lg,
-      y: insets.top + spacing.md,
-      width: 44,
-      height: 44,
-    };
-  });
+  // sw222: the top-left menu is now an animated hamburger-to-arrow
+  // button plus a floating vertical icon rail below it (no more
+  // AnchoredPopover text menu). menuMorphAnim (0 = hamburger,
+  // 1 = arrow) drives both the three bar transforms and the rail's
+  // scale/fade entrance; menuRailMounted keeps the rail in the tree
+  // through its exit animation. The rail stays mounted only while
+  // open/opening, so icons are never tappable when invisible.
+  const [menuRailMounted, setMenuRailMounted] = useState(false);
+  const menuMorphAnim = useRef(new Animated.Value(0)).current;
+  const [menuRailItemAnims] = useState(() =>
+    Array.from({ length: 4 }, () => new Animated.Value(0)),
+  );
   const searchAnim = useRef(new Animated.Value(0)).current;
   const searchDropAnim = useRef(new Animated.Value(0)).current;
   // Edit-mode row entrance: drops down from behind the top pill.
@@ -626,7 +625,6 @@ function AppShell() {
   const [swishing, setSwishing] = useState(false);
   const swishingRef = useRef(false);
   const swishingTimeoutRef = useRef(null);
-  const menuButtonRef = useRef(null);
   const [deleteMode, setDeleteMode] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [scopedEditKey, setScopedEditKey] = useState(null);
@@ -1088,21 +1086,18 @@ function AppShell() {
     });
   }, []);
 
-  // The hamburger menu is a compact popover anchored to the button
-  // (same treatment as Restore Data): measure the button, then let
-  // AnchoredPopover scale/fade it in from that spot.
+  // sw222: closing the menu just flips menuOpen; the effect below
+  // morphs the arrow back into bars and unmounts the rail once its
+  // exit animation finishes.
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
   }, []);
 
-  // Presenting a Modal while the menu popover's Modal is still
-  // dismissing silently drops the presentation on iOS (Settings
-  // and Minigames looked dead). Row taps therefore queue their
-  // presentation instead of presenting directly: the popover's
-  // onClosed — fired once its exit animation has unmounted its
-  // Modal — flushes the queue. A fallback timer covers the signal
-  // ever being lost (iOS 26 teardown quirks), so a sheet always
-  // lands instead of staying dead.
+  // sw222: rail taps used to queue behind the popover Modal's
+  // dismissal (presenting a Modal mid-dismissal was silently
+  // dropped on iOS). The icon rail is not a Modal, so the queue
+  // now just waits out the rail's short exit animation before
+  // presenting the sheet — same safe ordering, no 700ms stall.
   const pendingSheetRef = useRef(null);
   const pendingSheetTimerRef = useRef(null);
   const flushPendingSheet = useCallback(() => {
@@ -1124,23 +1119,23 @@ function AppShell() {
       if (pendingSheetTimerRef.current) {
         clearTimeout(pendingSheetTimerRef.current);
       }
-      pendingSheetTimerRef.current = setTimeout(flushPendingSheet, 700);
+      pendingSheetTimerRef.current = setTimeout(flushPendingSheet, 240);
     },
     [flushPendingSheet],
   );
 
-  // Restore Data row in the hamburger popover: opens the Restore
-  // Data sheet (paste-text box) once the popover has dismissed.
+  // Restore Data icon in the menu rail: opens the Restore Data
+  // sheet (paste-text box) once the rail has closed.
   const handlePressRestoreMenuRow = useCallback(() => {
     closeMenu();
     presentAfterMenuClose(() => setRestoreOpen(true));
   }, [closeMenu, presentAfterMenuClose]);
   const restoreRowPress = useInstantPress(handlePressRestoreMenuRow);
 
-  // Minigames row (hamburger popover, right below Restore Data):
-  // morphs into the Minigames hub from this row's rect, exactly
-  // like the Settings row morphs into Main Settings. Opens from
-  // the layout-cached row rect once the popover has closed.
+  // Minigames icon in the menu rail (below Restore Data): morphs
+  // into the Minigames hub from this icon's rect, exactly like the
+  // Settings icon morphs into Main Settings. Opens from the
+  // layout-cached icon rect once the rail has closed.
   const handlePressMinigamesMenuRow = useCallback(() => {
     setMinigamesOrigin(
       minigamesOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
@@ -1159,10 +1154,10 @@ function AppShell() {
   }, []);
 
   const handlePressSettingsMenuRow = useCallback(() => {
-    // Open from the layout-cached row rect (refreshed by the row's
-    // onLayout while the popover is up). Measuring again here raced
-    // the popover's dismissal and could overwrite the origin with
-    // the exiting panel's frame.
+    // Open from the layout-cached icon rect (refreshed by the
+    // icon's onLayout while the rail is up). Measuring again here
+    // raced the rail's dismissal and could overwrite the origin
+    // with the exiting panel's frame.
     setSettingsOrigin(
       settingsOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
     );
@@ -1172,33 +1167,49 @@ function AppShell() {
   const settingsRowPress = useInstantPress(handlePressSettingsMenuRow);
 
   const toggleMenu = useCallback(() => {
-    if (menuOpen) {
-      setMenuOpen(false);
-      return;
-    }
-    // Open immediately at the hamburger's known geometry, then
-    // refine the anchor when measureInWindow answers. Waiting only
-    // on the measurement left the button dead on iOS (bridgeless),
-    // where the callback may never fire.
-    const columnLeft = Math.max(0, (width - Math.min(width, 640)) / 2);
-    setMenuAnchor({
-      x: columnLeft + spacing.lg,
-      y: insets.top + spacing.md,
-      width: 44,
-      height: 44,
-    });
-    setMenuOpen(true);
-    const node = menuButtonRef.current;
-    if (node?.measureInWindow) {
-      node.measureInWindow((x, y, w, h) => {
-        if (w > 0 && h > 0) {
-          setMenuAnchor({ x, y, width: w, height: h });
-        }
-      });
-    }
-  }, [menuOpen, insets.top, width]);
+    setMenuOpen((prev) => !prev);
+  }, []);
   // Header/menu icon buttons fire on press-in - no release delay.
   const hamburgerPress = useInstantPress(toggleMenu);
+
+  // sw222: morph + rail entrance/exit. Opening springs the shared
+  // value to 1 (native driver: bars rotate/translate, rail scales
+  // and fades in from the button) and staggers the rail icons.
+  // Closing runs it back to 0 and unmounts the rail on finish, so
+  // tapping the button, tapping outside, or picking an icon all
+  // collapse the rail and morph the arrow back into bars.
+  useEffect(() => {
+    if (menuOpen) {
+      setMenuRailMounted(true);
+      Animated.timing(menuMorphAnim, {
+        toValue: 1,
+        duration: 280,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+      menuRailItemAnims.forEach((value) => value.setValue(0));
+      Animated.stagger(
+        45,
+        menuRailItemAnims.map((value) =>
+          Animated.timing(value, {
+            toValue: 1,
+            duration: 180,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ),
+      ).start();
+    } else {
+      Animated.timing(menuMorphAnim, {
+        toValue: 0,
+        duration: 180,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) setMenuRailMounted(false);
+      });
+    }
+  }, [menuOpen, menuMorphAnim, menuRailItemAnims]);
 
   const toggleSearch = useCallback(() => {
     if (searchOpen) {
@@ -3189,6 +3200,17 @@ function AppShell() {
     await shareTextNative(title, text);
   }, [activeView, events, showToast, todos, weekStart, shareTextNative]);
 
+  // sw222: Backup / Export icon in the menu rail — closes the rail,
+  // then runs the existing share/export of the current view
+  // (week schedule on Schedule, assignments elsewhere).
+  const handlePressBackupExportRail = useCallback(() => {
+    closeMenu();
+    presentAfterMenuClose(() => {
+      void handleShare();
+    });
+  }, [closeMenu, presentAfterMenuClose, handleShare]);
+  const backupExportPress = useInstantPress(handlePressBackupExportRail);
+
   // Compiled assignments overview (share button): categories in board
   // order with only their open (unchecked) items.
   const overviewGroups = useMemo(() => {
@@ -3449,7 +3471,6 @@ function AppShell() {
         <View style={styles.headerRow}>
           <View style={styles.headerSideLeft}>
             <Pressable
-              ref={menuButtonRef}
               {...guardInstantPress(hamburgerPress)}
               delayPressIn={65}
               accessibilityRole="button"
@@ -3461,12 +3482,306 @@ function AppShell() {
                 pressed && styles.hamburgerButtonPressed,
               ]}
             >
-              <Ionicons
-                name="menu-outline"
-                size={26}
-                color={menuOpen ? palette.accentText : palette.text}
-              />
+              {/* sw222: three bars morph between hamburger (closed)
+                  and a left-pointing arrow (open). The outer views
+                  rotate/translate each bar; the inner views shrink
+                  horizontally (native driver). Top/bottom bars
+                  become the arrowhead arms at -42/+42deg whose left
+                  ends meet the tip, the middle bar becomes the
+                  shaft. */}
+              <View style={styles.hamburgerGlyph} pointerEvents="none">
+                <Animated.View
+                  style={[
+                    styles.hamburgerBarOuter,
+                    {
+                      transform: [
+                        {
+                          translateX: menuMorphAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, -3.5],
+                          }),
+                        },
+                        {
+                          translateY: menuMorphAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [-6, -3.8],
+                          }),
+                        },
+                        {
+                          rotate: menuMorphAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: ['0deg', '-42deg'],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <Animated.View
+                    style={[
+                      styles.hamburgerBar,
+                      menuOpen
+                        ? styles.hamburgerBarOpen
+                        : styles.hamburgerBarClosed,
+                      {
+                        transform: [
+                          {
+                            scaleX: menuMorphAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [1, 0.62],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                </Animated.View>
+                <Animated.View
+                  style={[
+                    styles.hamburgerBarOuter,
+                    {
+                      transform: [
+                        {
+                          translateX: menuMorphAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, 1.5],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <Animated.View
+                    style={[
+                      styles.hamburgerBar,
+                      menuOpen
+                        ? styles.hamburgerBarOpen
+                        : styles.hamburgerBarClosed,
+                      {
+                        transform: [
+                          {
+                            scaleX: menuMorphAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [1, 0.9],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                </Animated.View>
+                <Animated.View
+                  style={[
+                    styles.hamburgerBarOuter,
+                    {
+                      transform: [
+                        {
+                          translateX: menuMorphAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, -3.5],
+                          }),
+                        },
+                        {
+                          translateY: menuMorphAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [6, 3.8],
+                          }),
+                        },
+                        {
+                          rotate: menuMorphAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: ['0deg', '42deg'],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <Animated.View
+                    style={[
+                      styles.hamburgerBar,
+                      menuOpen
+                        ? styles.hamburgerBarOpen
+                        : styles.hamburgerBarClosed,
+                      {
+                        transform: [
+                          {
+                            scaleX: menuMorphAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [1, 0.62],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                </Animated.View>
+              </View>
             </Pressable>
+            {menuRailMounted ? (
+              <Animated.View
+                style={[
+                  styles.menuRail,
+                  {
+                    opacity: menuMorphAnim,
+                    transform: [
+                      {
+                        scale: menuMorphAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.85, 1],
+                        }),
+                      },
+                      {
+                        translateY: menuMorphAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [-6, 0],
+                        }),
+                      },
+                    ],
+                    transformOrigin: '50% 0%',
+                    // sw222 rail frost on web (native frosts via
+                    // the BlurView layer under the rgba fill).
+                    backdropFilter: 'blur(24px)',
+                    WebkitBackdropFilter: 'blur(24px)',
+                  },
+                ]}
+              >
+                <BlurView
+                  intensity={55}
+                  tint="dark"
+                  style={styles.menuRailBlur}
+                  pointerEvents="none"
+                />
+                <Animated.View
+                  style={[
+                    styles.menuRailItemWrap,
+                    {
+                      opacity: menuRailItemAnims[0],
+                      transform: [
+                        {
+                          translateY: menuRailItemAnims[0].interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [8, 0],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <Pressable
+                    ref={settingsRowRef}
+                    {...guardInstantPress(settingsRowPress)}
+                    onLayout={() => {
+                      settingsRowRef.current?.measureInWindow?.((x, y, width, height) => {
+                        if (width > 0 && height > 0) {
+                          settingsOriginRef.current = { x, y, width, height };
+                        }
+                      });
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Settings"
+                    style={({ pressed }) => [
+                      styles.menuRailButton,
+                      pressed && styles.menuRailButtonPressed,
+                    ]}
+                  >
+                    <Ionicons name="settings-outline" size={22} color="#FFFFFF" />
+                  </Pressable>
+                </Animated.View>
+                <Animated.View
+                  style={[
+                    styles.menuRailItemWrap,
+                    {
+                      opacity: menuRailItemAnims[1],
+                      transform: [
+                        {
+                          translateY: menuRailItemAnims[1].interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [8, 0],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <Pressable
+                    {...guardInstantPress(backupExportPress)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Backup / Export"
+                    style={({ pressed }) => [
+                      styles.menuRailButton,
+                      pressed && styles.menuRailButtonPressed,
+                    ]}
+                  >
+                    <Ionicons name="share-outline" size={22} color="#FFFFFF" />
+                  </Pressable>
+                </Animated.View>
+                <Animated.View
+                  style={[
+                    styles.menuRailItemWrap,
+                    {
+                      opacity: menuRailItemAnims[2],
+                      transform: [
+                        {
+                          translateY: menuRailItemAnims[2].interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [8, 0],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <Pressable
+                    {...guardInstantPress(restoreRowPress)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Restore Data"
+                    style={({ pressed }) => [
+                      styles.menuRailButton,
+                      pressed && styles.menuRailButtonPressed,
+                    ]}
+                  >
+                    <Ionicons name="cloud-upload-outline" size={22} color="#FFFFFF" />
+                  </Pressable>
+                </Animated.View>
+                <Animated.View
+                  style={[
+                    styles.menuRailItemWrap,
+                    {
+                      opacity: menuRailItemAnims[3],
+                      transform: [
+                        {
+                          translateY: menuRailItemAnims[3].interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [8, 0],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <Pressable
+                    ref={minigamesRowRef}
+                    {...guardInstantPress(minigamesRowPress)}
+                    onLayout={() => {
+                      minigamesRowRef.current?.measureInWindow?.((x, y, width, height) => {
+                        if (width > 0 && height > 0) {
+                          minigamesOriginRef.current = { x, y, width, height };
+                        }
+                      });
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Minigames"
+                    style={({ pressed }) => [
+                      styles.menuRailButton,
+                      pressed && styles.menuRailButtonPressed,
+                    ]}
+                  >
+                    <Ionicons name="game-controller-outline" size={22} color="#FFFFFF" />
+                  </Pressable>
+                </Animated.View>
+              </Animated.View>
+            ) : null}
           </View>
 
           <ViewToggle
@@ -4069,51 +4384,18 @@ function AppShell() {
         </Animated.View>
       </ScrollView>
 
-      <AnchoredPopover
-        open={menuOpen}
-        anchorRect={menuAnchor}
-        onClose={closeMenu}
-        onClosed={flushPendingSheet}
-        keepMounted
-        width={MENU_POPOVER.width}
-        borderRadius={MENU_POPOVER.borderRadius}
-        contentStyle={styles.menuPopContent}
-        solid
-        arrowOffset={16}
-      >
-        <MenuRow
-          ref={settingsRowRef}
-          {...settingsRowPress}
-          onLayout={() => {
-            settingsRowRef.current?.measureInWindow?.((x, y, width, height) => {
-              if (width > 0 && height > 0) {
-                settingsOriginRef.current = { x, y, width, height };
-              }
-            });
-          }}
-          label="Settings"
-          icon="settings-outline"
+      {/* sw222: tap-outside layer for the menu rail. Sits under
+          the header (zIndex 90), so the hamburger button and rail
+          stay tappable; any other tap closes the rail and morphs
+          the arrow back into bars. */}
+      {menuRailMounted ? (
+        <Pressable
+          style={styles.menuRailBackdrop}
+          onPress={closeMenu}
+          accessibilityRole="button"
+          accessibilityLabel="Close menu"
         />
-        <MenuRow
-          {...restoreRowPress}
-          label="Restore Data"
-          icon="images-outline"
-        />
-        <MenuRow
-          ref={minigamesRowRef}
-          {...minigamesRowPress}
-          onLayout={() => {
-            minigamesRowRef.current?.measureInWindow?.((x, y, width, height) => {
-              if (width > 0 && height > 0) {
-                minigamesOriginRef.current = { x, y, width, height };
-              }
-            });
-          }}
-          label="Minigames"
-          icon="game-controller-outline"
-          divider={false}
-        />
-      </AnchoredPopover>
+      ) : null}
 
       <CrossPageDragGhost />
 
@@ -4503,8 +4785,8 @@ function createStyles(palette) {
     height: 44,
     flexShrink: 1,
   },
-  /* Hamburger: bare Ionicons menu glyph (same outline set and
-     26px size as search/share), no glass bubble behind it. */
+  /* Hamburger: three morphing bars (sw222 — ≡ closed, ← open),
+     no glass bubble behind it, same 44px touch target as before. */
   hamburgerButton: {
     width: 44,
     height: 44,
@@ -4513,6 +4795,85 @@ function createStyles(palette) {
   },
   hamburgerButtonPressed: {
     opacity: 0.65,
+  },
+  hamburgerGlyph: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hamburgerBarOuter: {
+    position: 'absolute',
+    left: 2,
+    top: 10.75,
+    width: 20,
+    height: 2.5,
+  },
+  hamburgerBar: {
+    width: 20,
+    height: 2.5,
+    borderRadius: 1.25,
+  },
+  hamburgerBarClosed: {
+    backgroundColor: palette.text,
+  },
+  hamburgerBarOpen: {
+    backgroundColor: palette.accentText,
+  },
+  /* sw222: floating vertical icon rail anchored below the
+     hamburger button (-2 left centres the 48px rail on the 44px
+     button; 52 top = button height + 8 gap). Frosted dark glass;
+     the BlurView layer frosts on native, backdropFilter on web. */
+  menuRail: {
+    position: 'absolute',
+    left: -2,
+    top: 52,
+    width: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(34, 34, 38, 0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    overflow: 'hidden',
+    paddingVertical: 4,
+    alignItems: 'center',
+    gap: 2,
+    zIndex: 100,
+    shadowColor: '#000000',
+    shadowOpacity: 0.45,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
+  },
+  menuRailBlur: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
+  menuRailItemWrap: {
+    width: 40,
+    height: 40,
+  },
+  menuRailButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuRailButtonPressed: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  menuRailBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 80,
   },
   /* Search/share: bare icons, no glass bubble (same as hamburger). */
   bareIconButton: {
@@ -4523,11 +4884,6 @@ function createStyles(palette) {
   },
   bareIconButtonPressed: {
     opacity: 0.65,
-  },
-  // sw198: rows are the shared MenuRow (AnchoredPopover).
-  menuPopContent: {
-    paddingVertical: 6,
-    paddingHorizontal: 0,
   },
   searchOverlay: {
     position: 'absolute',
