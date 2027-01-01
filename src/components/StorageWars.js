@@ -711,34 +711,41 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
     <Animated.View
       style={[styles.upgradePanel, style, { transform: [{ scale: popAnim }] }]}
     >
-      <View style={styles.panelHead}>
+      <View
+        style={[
+          styles.upgradeBadge,
+          { backgroundColor: softHex(meta.tint, 0.14) },
+        ]}
+      >
         <Ionicons name={meta.icon} size={24} color={meta.tint} />
-        {/* sw236: names wrap to two lines inside the narrow
-            2-column cards instead of ellipsizing. */}
-        <Text style={styles.upgradeName} numberOfLines={2}>
-          {meta.label}
-        </Text>
-        <Text style={styles.upgradeCount} numberOfLines={1}>
-          {meta.maxLevel !== null && meta.maxLevel !== undefined
-            ? `Lv ${Math.min(level, meta.maxLevel)}/${meta.maxLevel}`
-            : `Lv ${level}`}
-        </Text>
       </View>
-      <View style={styles.statLine}>
-        <Text style={styles.statCurrent} numberOfLines={1}>
-          {effect.current}
-        </Text>
-        {!maxed ? (
-          <>
-            <Ionicons name="arrow-forward" size={13} color="#7A8089" />
-            <Text
-              style={[styles.statNext, { color: meta.tint }]}
-              numberOfLines={1}
-            >
-              {effect.next}
-            </Text>
-          </>
-        ) : null}
+      <View style={styles.upgradeTexts}>
+        <View style={styles.upgradeTitleRow}>
+          <Text style={styles.upgradeName} numberOfLines={1}>
+            {meta.label}
+          </Text>
+          <Text style={styles.upgradeCount} numberOfLines={1}>
+            {meta.maxLevel !== null && meta.maxLevel !== undefined
+              ? `Lv ${Math.min(level, meta.maxLevel)}/${meta.maxLevel}`
+              : `Lv ${level}`}
+          </Text>
+        </View>
+        <View style={styles.statLine}>
+          <Text style={styles.statCurrent} numberOfLines={1}>
+            {effect.current}
+          </Text>
+          {!maxed ? (
+            <>
+              <Ionicons name="arrow-forward" size={12} color="#7A8089" />
+              <Text
+                style={[styles.statNext, { color: meta.tint }]}
+                numberOfLines={1}
+              >
+                {effect.next}
+              </Text>
+            </>
+          ) : null}
+        </View>
       </View>
       <Pressable
         disabled={maxed || !affordable}
@@ -760,9 +767,9 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
           />
         ) : null}
         {maxed ? (
-          <Ionicons name="checkmark" size={16} color="#767C86" />
+          <Ionicons name="checkmark" size={15} color="#767C86" />
         ) : (
-          <Ionicons name="arrow-up-outline" size={15} color={buttonIconColor} />
+          <Ionicons name="arrow-up-outline" size={14} color={buttonIconColor} />
         )}
         <Text
           style={[
@@ -809,6 +816,7 @@ function ArtifactInventoryCell({
     active: false,
     timer: null,
   });
+  const nodeRef = useRef(null);
   const [pressed, setPressed] = useState(false);
   const panResponder = useMemo(
     () =>
@@ -877,7 +885,21 @@ function ArtifactInventoryCell({
               event.nativeEvent.pageY,
             );
           } else {
-            handlersRef.current.onTap(currentEntry);
+            // sw239: report the cell rect so the detail dropdown
+            // can anchor directly beneath the tapped artifact.
+            const node = nodeRef.current;
+            if (node && node.measureInWindow) {
+              node.measureInWindow((x, y, width, height) => {
+                handlersRef.current.onTap(currentEntry, {
+                  x,
+                  y,
+                  width,
+                  height,
+                });
+              });
+            } else {
+              handlersRef.current.onTap(currentEntry, null);
+            }
           }
         },
         onPanResponderTerminate: () => {
@@ -907,6 +929,7 @@ function ArtifactInventoryCell({
   if (!entry || !def || !artwork) return null;
   return (
     <View
+      ref={nodeRef}
       {...panResponder.panHandlers}
       accessibilityRole="button"
       accessibilityLabel={`${def.name}, ${isEquipped ? 'equipped' : 'unequipped'}. Tap for details`}
@@ -1016,6 +1039,7 @@ export default function StorageWars({ visible, onClose }) {
   const [artifactNotice, setArtifactNotice] = useState('');
   const artifactNoticeTimerRef = useRef(null);
   const artifactInfoAnim = useRef(new Animated.Value(0)).current;
+  const [artifactAnchor, setArtifactAnchor] = useState(null);
   const [artifactDrag, setArtifactDrag] = useState(null);
   const equipmentSlotRefs = useRef([]);
   const equipmentRectsRef = useRef({});
@@ -1072,9 +1096,6 @@ export default function StorageWars({ visible, onClose }) {
   /* compact locker sizing from the actual screen width */
   const cellWidth = Math.floor((windowWidth - 24 - 8) / 2);
   const cellHeight = Math.round(cellWidth * 1.12);
-  // sw236: compact 2-column upgrade cards on wider screens,
-  // one stacked card per row on narrow phones.
-  const shopColumns = windowWidth >= 380 ? 2 : 1;
   const artifactSlotGap = 8;
   const artifactInventorySlotSize = Math.max(
     44,
@@ -1622,8 +1643,9 @@ export default function StorageWars({ visible, onClose }) {
   );
 
   const handleTapInventoryArtifact = useCallback(
-    (entry) => {
+    (entry, rect) => {
       if (!entry) return;
+      if (rect) setArtifactAnchor(rect);
       if (pendingEquipSlot !== null) {
         if (equipArtifact(entry.uid, pendingEquipSlot)) return;
         if (equippedArtifacts.includes(entry.uid)) {
@@ -1656,6 +1678,14 @@ export default function StorageWars({ visible, onClose }) {
       }
       setPendingEquipSlot(null);
       setSelectedArtifactUid(uid);
+      const rect = equipmentRectsRef.current[slotIndex];
+      if (rect) setArtifactAnchor(rect);
+      const node = equipmentSlotRefs.current[slotIndex];
+      if (node && node.measureInWindow) {
+        node.measureInWindow((x, y, width, height) => {
+          if (width > 0 && height > 0) setArtifactAnchor({ x, y, width, height });
+        });
+      }
     },
     [equippedArtifacts],
   );
@@ -1676,6 +1706,31 @@ export default function StorageWars({ visible, onClose }) {
     const def = entry ? getArtifact(entry.artifactId) : null;
     showArtifactNotice(`${def ? def.name : 'Artifact'} unequipped.`);
   }, [selectedArtifactUid, artifactInventoryByUid, showArtifactNotice]);
+
+  // sw239: square frosted dropdown anchored beneath the tapped
+  // artifact cell, clamped horizontally inside the screen.
+  const dismissArtifactDropdown = useCallback(() => {
+    setSelectedArtifactUid(null);
+    setPendingEquipSlot(null);
+  }, []);
+  const artifactDropdownLeft = artifactAnchor
+    ? Math.max(
+        8,
+        Math.min(
+          artifactAnchor.x + artifactAnchor.width / 2 - 105,
+          windowWidth - 210 - 8,
+        ),
+      )
+    : 8;
+  const artifactDropdownTop = artifactAnchor
+    ? Math.min(artifactAnchor.y + artifactAnchor.height + 8, windowHeight - 205)
+    : 8;
+  const showArtifactDropdown = !!(
+    artifactsRendered &&
+    selectedArtifact &&
+    selectedArtifactEntry &&
+    artifactAnchor
+  );
 
   /* drag & drop: measure the equipment slots, track the ghost,
    * and drop the item into whichever slot the finger releases on */
@@ -2293,7 +2348,7 @@ export default function StorageWars({ visible, onClose }) {
                   paddingBottom: insets.bottom + spacing.md,
                 }}
               >
-                <View style={styles.shopGrid}>
+                <View style={styles.shopList}>
                   {UPGRADE_ORDER.map((key) => (
                     <UpgradeRow
                       key={key}
@@ -2301,9 +2356,6 @@ export default function StorageWars({ visible, onClose }) {
                       level={upgrades[key] || 0}
                       money={money}
                       onBuy={handleBuyUpgrade}
-                      style={
-                        shopColumns === 2 ? styles.panelHalf : styles.panelFull
-                      }
                     />
                   ))}
                 </View>
@@ -2434,9 +2486,6 @@ export default function StorageWars({ visible, onClose }) {
                   </Text>
                 ) : null}
 
-                <Text style={styles.artifactSectionLabel}>
-                  ARTIFACT INVENTORY
-                </Text>
                 <View style={styles.artifactGrid}>
                   {[0, 1].map((rowIndex) => (
                     <View key={rowIndex} style={styles.artifactGridRow}>
@@ -2511,86 +2560,78 @@ export default function StorageWars({ visible, onClose }) {
                   </View>
                 ) : null}
 
-                <Animated.View
-                  style={[
-                    styles.artifactInfoPanelWrap,
+              </ScrollView>
+            </Animated.View>
+          </View>
+        ) : null}
+
+        {/* sw239: square frosted dropdown beneath the tapped
+            artifact; tap outside (backdrop) dismisses it. */}
+        {showArtifactDropdown ? (
+          <View style={styles.artifactDropdownLayer} pointerEvents="box-none">
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={dismissArtifactDropdown}
+              accessibilityRole="button"
+              accessibilityLabel="Close artifact details"
+            />
+            <Animated.View
+              style={[
+                styles.artifactDropdown,
+                {
+                  left: artifactDropdownLeft,
+                  top: artifactDropdownTop,
+                  opacity: artifactInfoAnim,
+                  transform: [
                     {
-                      height: artifactInfoAnim.interpolate({
+                      scale: artifactInfoAnim.interpolate({
                         inputRange: [0, 1],
-                        outputRange: [0, 154],
+                        outputRange: [0.92, 1],
                       }),
-                      marginTop: artifactInfoAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0, 12],
-                      }),
-                      opacity: artifactInfoAnim,
                     },
+                  ],
+                },
+              ]}
+            >
+              <Text style={styles.artifactDropdownName} numberOfLines={2}>
+                {selectedArtifact.name}
+              </Text>
+              <Text style={styles.artifactDropdownCategory}>
+                {selectedArtifact.category}
+              </Text>
+              <Text style={styles.artifactDropdownEffect}>
+                {selectedArtifact.effectText}
+              </Text>
+              <View style={styles.artifactDropdownSpacer} />
+              <Pressable
+                onPress={
+                  selectedEquippedSlot >= 0
+                    ? handleUnequipSelected
+                    : handleEquipSelected
+                }
+                accessibilityRole="button"
+                accessibilityLabel={
+                  selectedEquippedSlot >= 0
+                    ? `Unequip ${selectedArtifact.name}`
+                    : `Equip ${selectedArtifact.name}`
+                }
+                style={({ pressed }) => [
+                  styles.artifactDropdownButton,
+                  selectedEquippedSlot >= 0 &&
+                    styles.artifactDropdownButtonUnequip,
+                  pressed && styles.artifactDropdownButtonPressed,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.artifactDropdownButtonText,
+                    selectedEquippedSlot >= 0 &&
+                      styles.artifactDropdownButtonTextUnequip,
                   ]}
                 >
-                  {selectedArtifact && selectedArtifactEntry ? (
-                    <View style={styles.artifactInfoPanel}>
-                      {ARTIFACT_ARTWORK[selectedArtifact.id] ? (
-                        <Image
-                          source={ARTIFACT_ARTWORK[selectedArtifact.id]}
-                          style={styles.artifactInfoArt}
-                          resizeMode="cover"
-                        />
-                      ) : (
-                        <View style={styles.artifactInfoArt} />
-                      )}
-                      <View style={styles.artifactInfoBody}>
-                        <Text
-                          style={styles.artifactInfoName}
-                          numberOfLines={1}
-                        >
-                          {selectedArtifact.name}
-                        </Text>
-                        <Text style={styles.artifactInfoCategory}>
-                          {selectedArtifact.category}
-                        </Text>
-                        <Text style={styles.artifactInfoEffect}>
-                          {selectedArtifact.effectText}
-                        </Text>
-                        <View style={styles.artifactInfoFooter}>
-                          <Text style={styles.artifactInfoStatus}>
-                            {selectedEquippedSlot >= 0
-                              ? `Equipped · Slot ${selectedEquippedSlot + 1}`
-                              : 'Unequipped'}
-                          </Text>
-                          <Pressable
-                            onPress={
-                              selectedEquippedSlot >= 0
-                                ? handleUnequipSelected
-                                : handleEquipSelected
-                            }
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                              selectedEquippedSlot >= 0
-                                ? `Unequip ${selectedArtifact.name}`
-                                : `Equip ${selectedArtifact.name}`
-                            }
-                            style={[
-                              styles.artifactActionButton,
-                              selectedEquippedSlot >= 0 &&
-                                styles.artifactActionButtonUnequip,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.artifactActionButtonText,
-                                selectedEquippedSlot >= 0 &&
-                                  styles.artifactActionButtonTextUnequip,
-                              ]}
-                            >
-                              {selectedEquippedSlot >= 0 ? 'Unequip' : 'Equip'}
-                            </Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                    </View>
-                  ) : null}
-                </Animated.View>
-              </ScrollView>
+                  {selectedEquippedSlot >= 0 ? 'Unequip' : 'Equip'}
+                </Text>
+              </Pressable>
             </Animated.View>
           </View>
         ) : null}
@@ -3415,77 +3456,77 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
-  artifactInfoPanelWrap: {
-    overflow: 'hidden',
+  // sw239: square frosted dropdown under the tapped artifact.
+  artifactDropdownLayer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    zIndex: 40,
   },
-  artifactInfoPanel: {
-    height: 154,
-    flexDirection: 'row',
-    gap: 12,
-    padding: spacing.sm,
-    borderRadius: 9,
+  artifactDropdown: {
+    position: 'absolute',
+    width: 210,
+    minHeight: 195,
+    borderRadius: 16,
+    backgroundColor: 'rgba(26, 29, 36, 0.96)',
     borderWidth: 1,
-    borderColor: '#2E3540',
-    backgroundColor: '#15181E',
+    borderColor: 'rgba(232, 199, 102, 0.35)',
+    padding: 14,
+    shadowColor: '#000000',
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 12,
+    zIndex: 40,
+    transformOrigin: '50% 0%',
   },
-  artifactInfoArt: {
-    width: 76,
-    height: 76,
-    borderRadius: 6,
-    backgroundColor: '#0A0C0F',
-    alignSelf: 'center',
-  },
-  artifactInfoBody: {
-    flex: 1,
-    minWidth: 0,
-  },
-  artifactInfoName: {
-    fontSize: 17,
+  artifactDropdownName: {
+    fontSize: 16,
     fontWeight: '800',
     color: '#F2F4F7',
   },
-  artifactInfoCategory: {
-    fontSize: 11,
+  artifactDropdownCategory: {
+    fontSize: 10.5,
     fontWeight: '700',
     letterSpacing: 1.2,
     color: '#E8C766',
     textTransform: 'uppercase',
-    marginTop: 2,
+    marginTop: 5,
   },
-  artifactInfoEffect: {
-    fontSize: 13,
+  artifactDropdownEffect: {
+    fontSize: 12.5,
     lineHeight: 17,
     color: '#C9CED6',
-    marginTop: 4,
+    marginTop: 8,
   },
-  artifactInfoFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 9,
+  artifactDropdownSpacer: {
+    flex: 1,
   },
-  artifactInfoStatus: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#9AA3AF',
-  },
-  artifactActionButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 7,
+  artifactDropdownButton: {
+    height: 40,
+    borderRadius: 10,
     backgroundColor: '#C9A227',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 14,
   },
-  artifactActionButtonUnequip: {
+  artifactDropdownButtonUnequip: {
     backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: '#596372',
   },
-  artifactActionButtonText: {
+  artifactDropdownButtonPressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.98 }],
+  },
+  artifactDropdownButtonText: {
     color: '#151106',
     fontWeight: '800',
-    fontSize: 13,
+    fontSize: 14,
   },
-  artifactActionButtonTextUnequip: {
+  artifactDropdownButtonTextUnequip: {
     color: '#E8ECF1',
   },
   sheetHandle: {
@@ -3522,52 +3563,52 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     color: '#F7B500',
   },
-  shopGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    // sw236: slightly tighter side padding so the 2-column
-    // cards are wide enough for full upgrade names.
-    paddingHorizontal: spacing.sm,
+  shopList: {
+    flexDirection: 'column',
+    gap: 8,
+    paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
-  },
-  panelHalf: {
-    flexBasis: '47%',
-    flexGrow: 1,
-  },
-  panelFull: {
-    flexBasis: '100%',
   },
   sheetScroll: {
     flex: 1,
   },
-  // sw236: clean compact card — tinted icon + name + Lv tag,
-  // bold current -> next stat, rounded buy button below.
+  // sw239: sleek single-column workshop row — tinted icon
+  // badge, name + Lv + stat in the middle, pill buy on the right.
   upgradePanel: {
-    backgroundColor: '#16181D',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#181A20',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 12,
-    overflow: 'hidden',
-    paddingHorizontal: 10,
-    paddingTop: 10,
-    paddingBottom: 12,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     shadowColor: '#000000',
     shadowOpacity: 0.35,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  panelHead: {
+  upgradeBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  upgradeTexts: {
+    flex: 1,
+    minWidth: 0,
+  },
+  upgradeTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 2,
+    gap: 7,
   },
   upgradeName: {
-    flex: 1,
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: 14.5,
     color: '#F2F4F7',
   },
   upgradeCount: {
@@ -3578,25 +3619,26 @@ const styles = StyleSheet.create({
   statLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 10,
+    gap: 5,
+    marginTop: 3,
   },
   statCurrent: {
-    fontSize: 18,
+    fontSize: 15,
     fontWeight: '700',
     color: '#F2F4F7',
   },
   statNext: {
-    fontSize: 18,
+    fontSize: 15,
     fontWeight: '700',
   },
   buyButton: {
+    minWidth: 84,
+    height: 36,
+    paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    height: 38,
-    marginTop: 12,
+    gap: 5,
     borderRadius: 10,
     overflow: 'hidden',
     backgroundColor: '#1E2127',
@@ -3604,12 +3646,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.07)',
   },
   buyButtonPressed: {
-    transform: [{ scale: 0.97 }],
+    transform: [{ scale: 0.96 }],
     opacity: 0.94,
   },
   buyButtonText: {
     fontWeight: '600',
-    fontSize: 14.5,
+    fontSize: 13.5,
     color: '#767C86',
   },
   buyButtonTextAffordable: {
