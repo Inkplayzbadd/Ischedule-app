@@ -711,14 +711,7 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
     <Animated.View
       style={[styles.upgradePanel, style, { transform: [{ scale: popAnim }] }]}
     >
-      <View
-        style={[
-          styles.upgradeBadge,
-          { backgroundColor: softHex(meta.tint, 0.14) },
-        ]}
-      >
-        <Ionicons name={meta.icon} size={24} color={meta.tint} />
-      </View>
+      <Ionicons name={meta.icon} size={30} color={meta.tint} />
       <View style={styles.upgradeTexts}>
         <View style={styles.upgradeTitleRow}>
           <Text style={styles.upgradeName} numberOfLines={1}>
@@ -726,8 +719,8 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
           </Text>
           <Text style={styles.upgradeCount} numberOfLines={1}>
             {meta.maxLevel !== null && meta.maxLevel !== undefined
-              ? `Lv ${Math.min(level, meta.maxLevel)}/${meta.maxLevel}`
-              : `Lv ${level}`}
+              ? `${Math.min(level, meta.maxLevel)}/${meta.maxLevel}`
+              : `${level}`}
           </Text>
         </View>
         <View style={styles.statLine}>
@@ -3590,13 +3583,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  upgradeBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   upgradeTexts: {
     flex: 1,
     minWidth: 0,
@@ -3614,7 +3600,7 @@ const styles = StyleSheet.create({
   upgradeCount: {
     fontSize: 11.5,
     fontWeight: '600',
-    color: '#8A9099',
+    color: '#FFFFFF',
   },
   statLine: {
     flexDirection: 'row',
