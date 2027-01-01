@@ -39,6 +39,7 @@ import useKeyboardHeight, {
   MODAL_SCROLL_WEB_STYLE,
 } from '../hooks/useKeyboardHeight';
 import { dismissKeyboardIfOpen } from '../utils/keyboardAccessoryStore';
+import { writeSavedTimetable } from '../data/localStore';
 import {
   MONTHS_SHORT,
   WEEKDAY_SHORT,
@@ -479,6 +480,20 @@ export default function TimetableScannerSheet({
     } finally {
       setImporting(false);
     }
+    // sw249: also persist the weekly template itself (the rows as
+    // edited, one entry per recurring class) so TimetableViewSheet
+    // can show the full week without re-deriving it from events.
+    await writeSavedTimetable(
+      valid.map((row) => ({
+        id: row.id,
+        title: row.title,
+        dayOfWeek: row.dayOfWeek,
+        startMin: row.startMin,
+        endMin: row.endMin,
+        location: row.location.trim(),
+        color: row.color,
+      })),
+    );
     const message = failed
       ? `Imported ${created} timetable event${created === 1 ? '' : 's'} (${failed} failed)`
       : `Imported ${created} timetable event${created === 1 ? '' : 's'}`;

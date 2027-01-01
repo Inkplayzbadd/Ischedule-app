@@ -7,6 +7,7 @@ import {
   SETTINGS,
   TODO_ORDER,
   RECENT_COLORS,
+  TIMETABLE,
 } from './storageKeys';
 
 // sw241: all key strings live in ./storageKeys.js (the central
@@ -31,6 +32,7 @@ const EMPTY_CATEGORY_KEY = EMPTY_CATEGORIES;
 const SETTINGS_KEY = SETTINGS;
 const TODO_ORDER_KEY = TODO_ORDER;
 const RECENT_COLORS_KEY = RECENT_COLORS;
+const TIMETABLE_KEY = TIMETABLE;
 
 /**
  * Local mirror of the schedule. Used when Supabase is not configured and as an
@@ -241,5 +243,31 @@ export async function writeRecentColors(colors) {
     );
   } catch (e) {
     // Cache writes are best-effort; recents are a convenience only.
+  }
+}
+
+/** Saved weekly timetable template (sw249): the class list last
+ * imported from TimetableScannerSheet, shown by
+ * TimetableViewSheet. Empty array until the first import; never
+ * seeded - a stored empty array (cleared timetable) stays empty. */
+export async function readSavedTimetable() {
+  try {
+    const raw = await AsyncStorage.getItem(TIMETABLE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export async function writeSavedTimetable(classes) {
+  try {
+    await AsyncStorage.setItem(
+      TIMETABLE_KEY,
+      JSON.stringify(Array.isArray(classes) ? classes : []),
+    );
+  } catch (e) {
+    // Cache writes are best-effort; never let them break a mutation.
   }
 }

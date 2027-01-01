@@ -80,6 +80,8 @@ import TodoEditor from './src/components/TodoEditor';
 import TodoQuickAdd from './src/components/TodoQuickAdd';
 import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
+import TimetableScannerSheet from './src/components/TimetableScannerSheet';
+import TimetableViewSheet from './src/components/TimetableViewSheet';
 import ConfirmDialog from './src/components/ConfirmDialog';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
 import StorageWars from './src/components/StorageWars';
@@ -264,7 +266,11 @@ function AppShell() {
   const pageInnerWidth = Math.max(0, Math.min(width, 640) - spacing.lg * 2);
   const pageWidthRef = useRef(pageInnerWidth);
   pageWidthRef.current = pageInnerWidth;
-  const searchMaxWidth = Math.max(120, pageInnerWidth - 156);
+  // sw249: -204 (was -156): the left header cluster grew by 48px
+  // (44px timetable button + spacing.xs gap) beside the hamburger,
+  // so the expanding search bar stops 48px sooner and never
+  // collides with the new button or the centre toggle.
+  const searchMaxWidth = Math.max(120, pageInnerWidth - 204);
   // sw175: cap the results panel to the space actually left on
   // screen below the header, so it can never run off the bottom.
   const searchDropdownMaxHeight = Math.max(
@@ -288,6 +294,10 @@ function AppShell() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // sw249: weekly timetable viewer + scanner (scanner also opens
+  // from the Settings entry card via onScanTimetable below).
+  const [timetableOpen, setTimetableOpen] = useState(false);
+  const [timetableScannerOpen, setTimetableScannerOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const pendingSharedImageUriRef = useRef(null);
   const clearPendingSharedImage = useCallback(async () => {
@@ -945,6 +955,7 @@ function AppShell() {
   }, []);
   // Header/menu icon buttons fire on press-in - no release delay.
   const hamburgerPress = useInstantPress(toggleMenu);
+  const timetablePress = useInstantPress(() => setTimetableOpen(true));
 
   // sw222: morph + rail entrance/exit. Opening springs the shared
   // value to 1 (native driver: bars rotate/translate, rail scales
@@ -3392,6 +3403,22 @@ function AppShell() {
                 </Animated.View>
               </View>
             </Pressable>
+            {/* sw249: timetable button directly beside the hamburger;
+                accent-tinted while its sheet is open. */}
+            <Pressable
+              {...guardInstantPress(timetablePress)}
+              delayPressIn={65}
+              accessibilityRole="button"
+              accessibilityLabel="Weekly timetable"
+              accessibilityState={{ expanded: timetableOpen }}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.bareIconButton,
+                pressed && styles.bareIconButtonPressed,
+              ]}
+            >
+              <Ionicons name="grid-outline" size={24} color={timetableOpen ? palette.accentText : palette.text} />
+            </Pressable>
             {menuRailMounted ? (
               <Animated.View
                 style={[
@@ -4231,8 +4258,27 @@ function AppShell() {
         onToggleSetting={handleToggleSetting}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
+        onScanTimetable={() => setTimetableScannerOpen(true)}
+      />
+
+      <TimetableViewSheet
+        visible={timetableOpen}
+        onClose={() => setTimetableOpen(false)}
+        onScanNew={() => {
+          setTimetableOpen(false);
+          setTimetableScannerOpen(true);
+        }}
+      />
+
+      <TimetableScannerSheet
+        visible={timetableScannerOpen}
+        onClose={() => setTimetableScannerOpen(false)}
         addEvent={addEvent}
         showToast={showToast}
+        onImported={() => {
+          setTimetableScannerOpen(false);
+          setSettingsOpen(false);
+        }}
       />
 
       <ConfirmDialog
@@ -4519,7 +4565,9 @@ function createStyles(palette) {
   },
   headerSideLeft: {
     flex: 1,
-    alignItems: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   headerSideRight: {
     flex: 1,

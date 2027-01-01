@@ -27,7 +27,7 @@
  *      clear on registered keys.
  *
  * Consumers: localStore.js (events/todos/categories/settings/
- * order/recent colours), TimerPage.js (alarms/timers),
+ * order/recent colours/timetable), TimerPage.js (alarms/timers),
  * StorageWars.js (game save), and scripts/write-build-info.js
  * (buildTag) all import/reference the constants below.
  */
@@ -42,6 +42,10 @@ export const TIMER_ALARMS = '@ischedule/timerAlarms/v1';
 export const TIMERS = '@ischedule/timers/v1';
 export const STORAGE_WARS = '@ischedule/storagewars/v1';
 export const BUILD_TAG = '@ischedule/buildTag/v1';
+// sw249: saved weekly timetable template (class list scanned or
+// typed in TimetableScannerSheet, shown by TimetableViewSheet).
+// NEW key - no existing data lives under it.
+export const TIMETABLE = '@ischedule/timetable/v1';
 
 export const STORAGE_KEYS = Object.freeze({
   EVENTS,
@@ -54,6 +58,7 @@ export const STORAGE_KEYS = Object.freeze({
   TIMERS,
   STORAGE_WARS,
   BUILD_TAG,
+  TIMETABLE,
 });
 
 export default STORAGE_KEYS;

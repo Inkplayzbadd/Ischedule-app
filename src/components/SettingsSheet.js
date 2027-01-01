@@ -19,7 +19,6 @@ import { MENU_POPOVER, palette, radius, spacing, paletteLight, useTheme } from '
 import AnchoredPopover, { MenuRow } from './AnchoredPopover';
 import SheetHeader from './SheetHeader';
 import AccentGlossFill, { GlossSheenFill } from './AccentGlossFill';
-import TimetableScannerSheet from './TimetableScannerSheet';
 import { EXPAND_LAYOUT_SPRING, SHEET_SLIDE_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import * as ImagePicker from 'expo-image-picker';
@@ -593,7 +592,7 @@ async function preparePdfPayload(item) {
   throw lastErr || new Error('Could not process image');
 }
 
-export default function SettingsSheet({ visible, origin, startView, settings = {}, onToggleSetting = () => {}, onSelect, onClose, addEvent = null, showToast = null }) {
+export default function SettingsSheet({ visible, origin, startView, settings = {}, onToggleSetting = () => {}, onSelect, onClose, onScanTimetable = () => {} }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
   const insets = useSafeAreaInsets();
@@ -620,9 +619,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
   // waiting to be converted, plus convert progress/status.
   const [pdfItems, setPdfItems] = useState([]);
   const [pdfBusy, setPdfBusy] = useState(false);
-  // sw248: Image-to-Timetable scanner sheet (opened from the
-  // card below Images to PDF; addEvent/showToast come from App).
-  const [timetableScannerOpen, setTimetableScannerOpen] = useState(false);
   const [pdfStatus, setPdfStatus] = useState(null);
   // Last converted PDF, kept for the Download button (sw154).
   const [pdfResult, setPdfResult] = useState(null);
@@ -1326,7 +1322,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Scan Timetable"
-              onPress={() => setTimetableScannerOpen(true)}
+              onPress={onScanTimetable}
               style={({ pressed }) => [
                 styles.pdfConvertBtn,
                 pressed && styles.settingRowPressed,
@@ -1342,16 +1338,6 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       </Animated.View>
       </Animated.View>
     </Animated.View>
-    <TimetableScannerSheet
-      visible={timetableScannerOpen}
-      onClose={() => setTimetableScannerOpen(false)}
-      addEvent={addEvent}
-      showToast={showToast}
-      onImported={() => {
-        setTimetableScannerOpen(false);
-        onClose();
-      }}
-    />
     </Modal>
   );
 }
