@@ -907,6 +907,34 @@ export default function StorageWars({ visible, onClose }) {
   // the window lapse, or closing the screen, disarms it.
   const [restartArmed, setRestartArmed] = useState(false);
   const [showOdds, setShowOdds] = useState(false);
+  const [oddsMounted, setOddsMounted] = useState(false);
+  const oddsAnim = useRef(new Animated.Value(0)).current;
+  // sw233: the odds overlay stays mounted through its close -
+  // springs in on open, eases out over 160ms, then unmounts.
+  useEffect(() => {
+    if (showOdds) {
+      setOddsMounted(true);
+      const raf = requestAnimationFrame(() => {
+        Animated.spring(oddsAnim, {
+          toValue: 1,
+          stiffness: 340,
+          damping: 26,
+          mass: 0.85,
+          useNativeDriver: true,
+        }).start();
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    Animated.timing(oddsAnim, {
+      toValue: 0,
+      duration: 160,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setOddsMounted(false);
+    });
+    return undefined;
+  }, [showOdds, oddsAnim]);
   const restartTimerRef = useRef(null);
   const clearRestartTimer = useCallback(() => {
     if (restartTimerRef.current) {
@@ -1974,30 +2002,6 @@ export default function StorageWars({ visible, onClose }) {
           </View>
         </View>
 
-        {showOdds ? (
-          <View style={styles.oddsCard}>
-            <BlurView
-              intensity={55}
-              tint="dark"
-              style={StyleSheet.absoluteFill}
-            />
-            <Text style={styles.oddsTitle}>Drop odds</Text>
-            <View style={styles.oddsGrid}>
-              {dropOdds.map((odd) => (
-                <View key={odd.key} style={styles.oddItem}>
-                  <View
-                    style={[styles.oddDot, { backgroundColor: odd.color }]}
-                  />
-                  <Text style={styles.oddLabel} numberOfLines={1}>
-                    {odd.label}
-                  </Text>
-                  <Text style={styles.oddPct}>{odd.pct}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        ) : null}
-
         <ScrollView
           style={styles.gridScroll}
           contentContainerStyle={styles.gridContent}
@@ -2105,6 +2109,69 @@ export default function StorageWars({ visible, onClose }) {
             ) : null}
           </Pressable>
         </View>
+
+        {/* sw233: drop-odds overlay — backdrop fades in behind a
+            card that springs (scale .92->1, rise -8->0); tap the
+            backdrop or the info button again to glide it out. */}
+        {oddsMounted ? (
+          <View style={styles.oddsOverlay} pointerEvents="box-none">
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setShowOdds(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss drop odds"
+            >
+              <Animated.View
+                style={[styles.oddsBackdrop, { opacity: oddsAnim }]}
+              />
+            </Pressable>
+            <Animated.View
+              style={[
+                styles.oddsCardWrap,
+                { top: insets.top + 132 },
+                {
+                  opacity: oddsAnim,
+                  transform: [
+                    {
+                      scale: oddsAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.92, 1],
+                      }),
+                    },
+                    {
+                      translateY: oddsAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [-8, 0],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <View style={styles.oddsCard}>
+                <BlurView
+                  intensity={55}
+                  tint="dark"
+                  style={StyleSheet.absoluteFill}
+                />
+                <Text style={styles.oddsTitle}>Drop odds</Text>
+                <View style={styles.oddsGrid}>
+                  {dropOdds.map((odd) => (
+                    <View key={odd.key} style={styles.oddItem}>
+                      <View
+                        style={[styles.oddDot, { backgroundColor: odd.color }]}
+                      />
+                      <Text style={styles.oddLabel} numberOfLines={1}>
+                        {odd.label}
+                      </Text>
+                      <Text style={styles.oddPct}>{odd.pct}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </Animated.View>
+          </View>
+        ) : null}
 
         {sheetRendered ? (
           <View style={styles.sheetLayer} pointerEvents="box-none">
@@ -2602,10 +2669,28 @@ const styles = StyleSheet.create({
     opacity: 0.7,
     transform: [{ scale: 0.92 }],
   },
+  oddsOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+  },
+  oddsBackdrop: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  oddsCardWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+  },
   oddsCard: {
     marginHorizontal: spacing.md,
-    marginTop: spacing.xs,
-    marginBottom: 2,
     padding: 12,
     borderRadius: 12,
     backgroundColor: 'rgba(30,32,38,0.82)',
