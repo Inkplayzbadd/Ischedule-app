@@ -63,7 +63,19 @@ const WEEKDAYS = [
 const VISION_API_URL = (
   process.env.EXPO_PUBLIC_VISION_API_URL || 'https://api.openai.com'
 ).replace(/\/+$/, '');
-const VISION_MODEL = process.env.EXPO_PUBLIC_VISION_MODEL || 'gpt-4o-mini';
+const VISION_MODEL = (() => {
+  const custom = process.env.EXPO_PUBLIC_VISION_MODEL || '';
+  // sw272: Gemini's OpenAI-compatible endpoint needs a Gemini
+  // model - an unset env var (which falls back to gpt-4o-mini)
+  // or an explicit 'gpt-4o-mini' would be rejected with HTTP 400.
+  if (
+    VISION_API_URL.includes('googleapis.com') &&
+    (!custom || custom === 'gpt-4o-mini')
+  ) {
+    return 'gemini-2.5-flash';
+  }
+  return custom || 'gpt-4o-mini';
+})();
 const OPENAI_API_KEY = process.env.EXPO_PUBLIC_OPENAI_API_KEY || '';
 const VISION_TIMEOUT_MS = 30000;
 
@@ -365,9 +377,11 @@ export default function TimetableScannerSheet({
                 },
                 {
                   type: 'image_url',
+                  // sw272: Gemini's OpenAI-compatible endpoint
+                  // rejects the OpenAI-only `detail` field (400).
                   image_url: {
                     url: `data:${safeMime};base64,${base64}`,
-                    detail: 'high',
+                    ...(isGemini ? {} : { detail: 'high' }),
                   },
                 },
               ],
