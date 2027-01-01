@@ -22,7 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
-import { cancelRemainingBurst, onLocalNotificationReceived, onLocalNotificationTap, scheduleSnoozeNotification, startAlarmChime } from './src/utils/alarmKit';
+import { cancelRemainingBurst, cancelTimerBridge, onLocalNotificationReceived, onLocalNotificationTap, scheduleSnoozeNotification, startAlarmChime } from './src/utils/alarmKit';
 import { placeCursorAtEnd } from './src/utils/textInputCursor';
 
 import { BlurView } from 'expo-blur';
@@ -312,6 +312,48 @@ async function addScheduleAlarmForEvent(payload) {
     return alarm;
   } catch (e) {
     return null;
+  }
+}
+
+// sw242: when an event is deleted, remove any schedule alarm
+// bound to it (same eventDate + eventTitle) and cancel its
+// pending notifications, so deleted events never leave orphaned
+// alarms ringing. Best-effort: never blocks the delete flow, and
+// only ever rewrites ALARMS_STORAGE_KEY with the survivors.
+async function removeScheduleAlarmsForEvent(event) {
+  try {
+    if (!event?.date || !event?.title) return;
+    const raw = await AsyncStorage.getItem(ALARMS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!Array.isArray(parsed)) return;
+    const isOrphan = (a) =>
+      a && a.eventDate === event.date && a.eventTitle === event.title;
+    const orphaned = parsed.filter(isOrphan);
+    if (orphaned.length === 0) return;
+    for (const alarm of orphaned) {
+      const ids = [
+        alarm.notifId,
+        ...(Array.isArray(alarm.notifIds) ? alarm.notifIds : []),
+      ].filter(Boolean);
+      try {
+        await cancelTimerBridge({ key: `alarm-${alarm.id}`, ids });
+      } catch (e) {
+        // Bridge cancel is best-effort; expo ids below still run.
+      }
+      for (const id of [...new Set(ids)]) {
+        try {
+          await Notifications.cancelScheduledNotificationAsync(id);
+        } catch (e) {
+          // Already fired or gone; nothing to cancel.
+        }
+      }
+    }
+    await AsyncStorage.setItem(
+      ALARMS_STORAGE_KEY,
+      JSON.stringify(parsed.filter((a) => !isOrphan(a))),
+    );
+  } catch (e) {
+    // Cleanup is best-effort; the event delete already succeeded.
   }
 }
 
@@ -2527,6 +2569,7 @@ function AppShell() {
       if (!confirmed) return;
       try {
         await removeEventGroup(event);
+        await removeScheduleAlarmsForEvent(event);
         closeEventEditor();
         showToast('Event deleted');
       } catch (error) {

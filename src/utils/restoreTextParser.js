@@ -53,9 +53,6 @@ export function parseRestoreText(text) {
   const categories = [];
   let current = null;
   let seenContent = false;
-  // After a bare "List" line, the next non-empty line is the
-  // list name (the first item) even before any "- " lines.
-  let awaitingListName = false;
 
   const ensureCurrent = () => {
     if (!current) {
@@ -89,7 +86,6 @@ export function parseRestoreText(text) {
           .trim() || FALLBACK_CATEGORY;
       current = { name, items: [] };
       categories.push(current);
-      awaitingListName = false;
       continue;
     }
 
@@ -101,7 +97,6 @@ export function parseRestoreText(text) {
           .trim() || FALLBACK_CATEGORY;
       current = { name, items: [] };
       categories.push(current);
-      awaitingListName = false;
       continue;
     }
 
@@ -109,15 +104,11 @@ export function parseRestoreText(text) {
     if (listMatch) {
       if (listMatch[1] && listMatch[1].trim()) {
         pushItem(listMatch[1]);
-        awaitingListName = false;
-      } else {
-        awaitingListName = true;
       }
       continue;
     }
 
     pushItem(line);
-    awaitingListName = false;
   }
 
   return categories;

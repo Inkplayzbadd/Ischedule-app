@@ -1032,8 +1032,19 @@ export default function TimerPage({ events = [] } = {}) {
   useEffect(() => {
     const iv = setInterval(() => {
       const now = new Date();
+      const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       for (const alarm of alarmsLiveRef.current || []) {
         if (!alarm.on) continue;
+        // sw242: exact-date schedule alarms (eventDate set, no
+        // repeating day enabled) only chime on their own date —
+        // never on other days while the app sits open.
+        if (
+          alarm.eventDate &&
+          !(Array.isArray(alarm.repeatDays) && alarm.repeatDays.some(Boolean)) &&
+          todayISO !== alarm.eventDate
+        ) {
+          continue;
+        }
         const days =
           Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
             ? alarm.repeatDays

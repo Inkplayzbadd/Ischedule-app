@@ -165,7 +165,7 @@ export default function TodoCard({
     }
   };
 
-  const closeRename = () => setRenameOpen(false);
+  const closeRename = useCallback(() => setRenameOpen(false), []);
 
   const trimmedRename = renameDraft.replace(/\s+/g, ' ').trim();
   const renameColorChanged = renameColorDraft !== group.colorKey;
@@ -223,7 +223,7 @@ export default function TodoCard({
     setItemRenameOpen(true);
   };
 
-  const closeItemRename = () => setItemRenameOpen(false);
+  const closeItemRename = useCallback(() => setItemRenameOpen(false), []);
 
   const trimmedItemTitle = itemRenameDraft.replace(/\s+/g, ' ').trim();
   const canSaveItemRename =
@@ -300,7 +300,7 @@ export default function TodoCard({
     }
   };
 
-  const closeAddItem = () => setAddOpen(false);
+  const closeAddItem = useCallback(() => setAddOpen(false), []);
 
   const trimmedAddTitle = addDraft.replace(/\s+/g, ' ').trim();
   const canSaveAddItem = trimmedAddTitle.length > 0;
@@ -797,15 +797,15 @@ export default function TodoCard({
     });
   const renameDragHandlers = useMemo(
     () => makePanelDragHandlers(renameDragY, closeRename),
-    [renameDragY],
+    [renameDragY, closeRename],
   );
   const itemDragHandlers = useMemo(
     () => makePanelDragHandlers(itemDragY, closeItemRename),
-    [itemDragY],
+    [itemDragY, closeItemRename],
   );
   const addDragHandlers = useMemo(
     () => makePanelDragHandlers(addDragY, closeAddItem),
-    [addDragY],
+    [addDragY, closeAddItem],
   );
 
   return (

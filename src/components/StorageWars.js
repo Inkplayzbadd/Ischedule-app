@@ -1535,7 +1535,7 @@ export default function StorageWars({ visible, onClose }) {
           }).start();
         },
       }),
-    [artifactsDragY, closeArtifacts, windowHeight],
+    [artifactsDragY, closeArtifacts, windowHeight, artifactsSheetHeight],
   );
 
   /* artifacts: notices, acquisition, equip/unequip */
