@@ -284,15 +284,15 @@ const DEFAULT_BUS_STOPS = [
     code: '12099',
     label: 'Ngee Ann Poly',
     road: 'Clementi Rd',
-    lat: 1.33219,
-    lng: 103.77738,
+    lat: 1.33214,
+    lng: 103.77852,
   },
   {
     code: '12101',
     label: 'Opp Ngee Ann Poly',
     road: 'Clementi Rd',
-    lat: 1.33258,
-    lng: 103.77712,
+    lat: 1.33262,
+    lng: 103.77836,
   },
   {
     code: '42059',
@@ -310,6 +310,28 @@ const DEFAULT_BUS_STOPS = [
   },
 ];
 
+// sw277: Clementi Rd stops migrated to their exact road
+// coordinates; previously seeded/saved approximations (both
+// the originals and the sw276 values) snap to the new pair.
+const MIGRATED_STOP_COORDS = {
+  '12099': {
+    lat: 1.33214,
+    lng: 103.77852,
+    from: [
+      [1.33219, 103.77738],
+      [1.3324, 103.7766],
+    ],
+  },
+  '12101': {
+    lat: 1.33262,
+    lng: 103.77836,
+    from: [
+      [1.33258, 103.77712],
+      [1.3326, 103.7759],
+    ],
+  },
+};
+
 function sanitizeBusStops(list) {
   if (!Array.isArray(list)) return [];
   const seen = new Set();
@@ -321,12 +343,27 @@ function sanitizeBusStops(list) {
     seen.add(code);
     const lat = Number(item.lat);
     const lng = Number(item.lng);
+    let outLat = Number.isFinite(lat) ? lat : null;
+    let outLng = Number.isFinite(lng) ? lng : null;
+    const migrated = MIGRATED_STOP_COORDS[code];
+    if (migrated && outLat != null && outLng != null) {
+      for (const [fromLat, fromLng] of migrated.from) {
+        if (
+          Math.abs(outLat - fromLat) <= 5e-4 &&
+          Math.abs(outLng - fromLng) <= 5e-4
+        ) {
+          outLat = migrated.lat;
+          outLng = migrated.lng;
+          break;
+        }
+      }
+    }
     stops.push({
       code,
       label: String(item.label || '').trim() || code,
       road: String(item.road || '').trim(),
-      lat: Number.isFinite(lat) ? lat : null,
-      lng: Number.isFinite(lng) ? lng : null,
+      lat: outLat,
+      lng: outLng,
     });
   }
   return stops;
