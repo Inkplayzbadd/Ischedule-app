@@ -771,41 +771,46 @@ export default function TodoCard({
   // Swipe down from a panel's title closes it, like the bottom
   // sheets' handle drag: the panel follows the finger and springs
   // back unless released past the threshold (or with a flick).
-  const makePanelDragHandlers = (dragY, close) =>
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_event, gesture) =>
-        Math.abs(gesture.dy) > 3,
-      onPanResponderMove: (_event, gesture) => {
-        dragY.setValue(Math.max(0, gesture.dy));
-      },
-      onPanResponderRelease: (_event, gesture) => {
-        if (gesture.dy > 80 || gesture.vy > 0.5) {
-          Animated.timing(dragY, {
-            toValue: 280,
-            duration: 150,
-            easing: Easing.in(Easing.cubic),
-            useNativeDriver: true,
-          }).start(() => close());
-        } else {
+  // sw261: memoized (closes over imports + params only) so the
+  // three drag-handler memos below depend on a stable helper.
+  const makePanelDragHandlers = useCallback(
+    (dragY, close) =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dy) > 3,
+        onPanResponderMove: (_event, gesture) => {
+          dragY.setValue(Math.max(0, gesture.dy));
+        },
+        onPanResponderRelease: (_event, gesture) => {
+          if (gesture.dy > 80 || gesture.vy > 0.5) {
+            Animated.timing(dragY, {
+              toValue: 280,
+              duration: 150,
+              easing: Easing.in(Easing.cubic),
+              useNativeDriver: true,
+            }).start(() => close());
+          } else {
+            animateExpand(dragY, 0, { spring: PANEL_EXPAND_SPRING }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
           animateExpand(dragY, 0, { spring: PANEL_EXPAND_SPRING }).start();
-        }
-      },
-      onPanResponderTerminate: () => {
-        animateExpand(dragY, 0, { spring: PANEL_EXPAND_SPRING }).start();
-      },
-    });
+        },
+      }),
+    [],
+  );
   const renameDragHandlers = useMemo(
     () => makePanelDragHandlers(renameDragY, closeRename),
-    [renameDragY, closeRename],
+    [renameDragY, closeRename, makePanelDragHandlers],
   );
   const itemDragHandlers = useMemo(
     () => makePanelDragHandlers(itemDragY, closeItemRename),
-    [itemDragY, closeItemRename],
+    [itemDragY, closeItemRename, makePanelDragHandlers],
   );
   const addDragHandlers = useMemo(
     () => makePanelDragHandlers(addDragY, closeAddItem),
-    [addDragY, closeAddItem],
+    [addDragY, closeAddItem, makePanelDragHandlers],
   );
 
   return (

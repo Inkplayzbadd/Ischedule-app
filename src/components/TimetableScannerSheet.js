@@ -61,7 +61,7 @@ const WEEKDAYS = [
   'Sunday',
 ];
 const VISION_API_URL = (
-  process.env.EXPO_PUBLIC_VISION_API_URL || 'https://openai.com'
+  process.env.EXPO_PUBLIC_VISION_API_URL || 'https://api.openai.com'
 ).replace(/\/+$/, '');
 const VISION_MODEL = process.env.EXPO_PUBLIC_VISION_MODEL || 'gpt-4o-mini';
 const OPENAI_API_KEY = process.env.EXPO_PUBLIC_OPENAI_API_KEY || '';
