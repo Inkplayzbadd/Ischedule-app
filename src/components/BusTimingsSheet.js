@@ -276,11 +276,12 @@ function sortServices(services) {
   });
 }
 
-// sw256: countdown strictly from the ISO arrival timestamp
-// (never the proxy's static duration_ms). "Arr" while arrival is
-// within [-45000ms, 60000ms]; older/missing reads "-".
+// sw256/sw259: countdown strictly from the ISO arrival timestamp
+// (never the proxy's static duration_ms), rounded like Singabus
+// via Math.round(diff / 60000) so 4m50s away reads "5". "Arr"
+// while arrival is within [-45000ms, 45000ms]; older/missing "-".
 const ARR_DUE_EARLY_MS = -45000;
-const ARR_DUE_LATE_MS = 60000;
+const ARR_DUE_LATE_MS = 45000;
 
 function arrivalInfo(bus, nowMs) {
   const dash = { label: '—', mins: null, arrivalMs: null };
@@ -291,7 +292,7 @@ function arrivalInfo(bus, nowMs) {
   const diff = arrivalMs - nowMs;
   if (diff < ARR_DUE_EARLY_MS) return dash;
   if (diff <= ARR_DUE_LATE_MS) return { label: 'Arr', mins: 0, arrivalMs };
-  const mins = Math.floor(diff / 60000);
+  const mins = Math.round(diff / 60000);
   return { label: `${mins} min`, mins, arrivalMs };
 }
 
@@ -489,8 +490,13 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
+  // sw259: which backend answered last ('LTA DIRECT' via
+  // /api/bus-arrival, or 'PROXY' via the ArriveLa2 fallback).
+  const [dataSource, setDataSource] = useState(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const fetchSeqRef = useRef(0);
+  const selectedCodeRef = useRef(null);
+  selectedCodeRef.current = selectedCode;
 
   const [query, setQuery] = useState('');
   const [directory, setDirectory] = useState(null);
@@ -549,6 +555,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
     setLoading(true);
     try {
       let data = null;
+      let usedDirect = false;
       // sw256: on web, prefer the direct LTA DataMall proxy
       // (api/bus-arrival.js; needs LTA_API_KEY server-side). Any
       // failure falls back to the BusRouter ArriveLa2 proxy.
@@ -560,7 +567,10 @@ export default function BusTimingsSheet({ visible, onClose }) {
           );
           if (proxied.ok) {
             const parsed = await proxied.json();
-            if (Array.isArray(parsed?.services)) data = parsed;
+            if (Array.isArray(parsed?.services)) {
+              data = parsed;
+              usedDirect = true;
+            }
           }
         } catch (e) {
           data = null;
@@ -576,6 +586,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
       }
       if (seq !== fetchSeqRef.current) return;
       const list = Array.isArray(data?.services) ? data.services : [];
+      setDataSource(usedDirect ? 'LTA DIRECT' : 'PROXY');
       setServices(sortServices(list));
       setLastUpdated(new Date());
       setNowTick(Date.now());
@@ -588,7 +599,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
     }
   }, []);
 
-  // Fetch on selection/open, then auto-refresh every 15s while open.
+  // Fetch on selection/open, then auto-refresh every 12s while open.
   useEffect(() => {
     if (!visible || !selectedCode) return undefined;
     fetchArrivals(selectedCode);
@@ -600,12 +611,41 @@ export default function BusTimingsSheet({ visible, onClose }) {
   }, [visible, selectedCode, fetchArrivals]);
 
   // sw256: 1s ticker while open, so ISO-based countdowns tick
-  // down smoothly between polls instead of jumping every 15s.
+  // down smoothly between polls instead of jumping every 12s.
   useEffect(() => {
     if (!visible) return undefined;
     const ticker = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(ticker);
   }, [visible]);
+
+  // sw259: refresh immediately when the app returns to the
+  // foreground (AppState on native, visibilitychange on web).
+  useEffect(() => {
+    if (!visible) return undefined;
+    const refreshNow = () => {
+      if (selectedCodeRef.current) fetchArrivals(selectedCodeRef.current);
+    };
+    const appSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshNow();
+    });
+    const onVisibilityChange = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible'
+      ) {
+        refreshNow();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    return () => {
+      appSubscription?.remove?.();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
+  }, [fetchArrivals, visible]);
 
   // Directory loads lazily on first open and is then cached for
   // the session (module-level), powering search + map pins.
@@ -1032,7 +1072,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
       ) : null}
       {lastUpdated ? (
         <Text style={styles.updatedText}>
-          Updated {formatClock(lastUpdated)} · refreshes every 15s · LTA
+          Updated {formatClock(lastUpdated)} · refreshes every 12s · LTA
           DataMall
         </Text>
       ) : null}
@@ -1398,6 +1438,20 @@ export default function BusTimingsSheet({ visible, onClose }) {
                           <View style={styles.liveDot} />
                           <Text style={styles.liveText}>LIVE</Text>
                         </View>
+                        {dataSource ? (
+                          <View style={styles.sourcePill}>
+                            <Text
+                              style={[
+                                styles.sourceText,
+                                dataSource === 'LTA DIRECT' &&
+                                  styles.sourceTextDirect,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {dataSource}
+                            </Text>
+                          </View>
+                        ) : null}
                         {renderHeartButton(selectedStop, 23)}
                       </View>
                     ) : selectedCode ? (
@@ -1707,6 +1761,21 @@ function createStyles(palette) {
       fontSize: 10,
       fontWeight: '700',
       letterSpacing: 0.5,
+      color: '#30D158',
+    },
+    sourcePill: {
+      backgroundColor: PANEL_SURFACE,
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 4,
+    },
+    sourceText: {
+      fontSize: 9,
+      fontWeight: '700',
+      letterSpacing: 0.5,
+      color: TX_FAINT,
+    },
+    sourceTextDirect: {
       color: '#30D158',
     },
     heartBtn: {

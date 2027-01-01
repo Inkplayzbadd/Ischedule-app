@@ -2,6 +2,12 @@
   "buildCommand": "npm run export:web",
   "outputDirectory": "dist",
   "installCommand": "npm install --prefer-offline --no-audit --no-fund",
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
   "headers": [
     {
       "source": "/",

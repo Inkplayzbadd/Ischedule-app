@@ -36,6 +36,11 @@ function normalizeBus(bus) {
 }
 
 module.exports = async (req, res) => {
+  // sw259: the CDN must never cache arrival responses.
+  res.setHeader(
+    'Cache-Control',
+    'no-store, no-cache, must-revalidate, max-age=0',
+  );
   const code = String(req.query?.code || '').trim();
   if (!/^\d{5}$/.test(code)) {
     res.status(400).json({ error: 'A 5-digit bus stop code is required' });
@@ -74,7 +79,6 @@ module.exports = async (req, res) => {
         next3: normalizeBus(service.NextBus3),
       }),
     );
-    res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({ services });
   } catch (e) {
     res
