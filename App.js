@@ -576,7 +576,7 @@ function AppShell() {
   const [menuRailMounted, setMenuRailMounted] = useState(false);
   const menuMorphAnim = useRef(new Animated.Value(0)).current;
   const [menuRailItemAnims] = useState(() =>
-    Array.from({ length: 4 }, () => new Animated.Value(0)),
+    Array.from({ length: 3 }, () => new Animated.Value(0)),
   );
   const searchAnim = useRef(new Animated.Value(0)).current;
   const searchDropAnim = useRef(new Animated.Value(0)).current;
@@ -3200,16 +3200,8 @@ function AppShell() {
     await shareTextNative(title, text);
   }, [activeView, events, showToast, todos, weekStart, shareTextNative]);
 
-  // sw222: Backup / Export icon in the menu rail — closes the rail,
-  // then runs the existing share/export of the current view
-  // (week schedule on Schedule, assignments elsewhere).
-  const handlePressBackupExportRail = useCallback(() => {
-    closeMenu();
-    presentAfterMenuClose(() => {
-      void handleShare();
-    });
-  }, [closeMenu, presentAfterMenuClose, handleShare]);
-  const backupExportPress = useInstantPress(handlePressBackupExportRail);
+  // sw223: the Backup / Export (share) icon was removed from the
+  // menu rail; sharing stays on the top-right share button.
 
   // Compiled assignments overview (share button): categories in board
   // order with only their open (unchecked) items.
@@ -3705,34 +3697,6 @@ function AppShell() {
                   ]}
                 >
                   <Pressable
-                    {...guardInstantPress(backupExportPress)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Backup / Export"
-                    style={({ pressed }) => [
-                      styles.menuRailButton,
-                      pressed && styles.menuRailButtonPressed,
-                    ]}
-                  >
-                    <Ionicons name="share-outline" size={22} color="#FFFFFF" />
-                  </Pressable>
-                </Animated.View>
-                <Animated.View
-                  style={[
-                    styles.menuRailItemWrap,
-                    {
-                      opacity: menuRailItemAnims[2],
-                      transform: [
-                        {
-                          translateY: menuRailItemAnims[2].interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [8, 0],
-                          }),
-                        },
-                      ],
-                    },
-                  ]}
-                >
-                  <Pressable
                     {...guardInstantPress(restoreRowPress)}
                     accessibilityRole="button"
                     accessibilityLabel="Restore Data"
@@ -3748,10 +3712,10 @@ function AppShell() {
                   style={[
                     styles.menuRailItemWrap,
                     {
-                      opacity: menuRailItemAnims[3],
+                      opacity: menuRailItemAnims[2],
                       transform: [
                         {
-                          translateY: menuRailItemAnims[3].interpolate({
+                          translateY: menuRailItemAnims[2].interpolate({
                             inputRange: [0, 1],
                             outputRange: [8, 0],
                           }),
