@@ -8,6 +8,7 @@ import {
   TODO_ORDER,
   RECENT_COLORS,
   TIMETABLE,
+  BUS_STOPS,
 } from './storageKeys';
 
 // sw241: all key strings live in ./storageKeys.js (the central
@@ -33,6 +34,7 @@ const SETTINGS_KEY = SETTINGS;
 const TODO_ORDER_KEY = TODO_ORDER;
 const RECENT_COLORS_KEY = RECENT_COLORS;
 const TIMETABLE_KEY = TIMETABLE;
+const BUS_STOPS_KEY = BUS_STOPS;
 
 /**
  * Local mirror of the schedule. Used when Supabase is not configured and as an
@@ -266,6 +268,59 @@ export async function writeSavedTimetable(classes) {
     await AsyncStorage.setItem(
       TIMETABLE_KEY,
       JSON.stringify(Array.isArray(classes) ? classes : []),
+    );
+  } catch (e) {
+    // Cache writes are best-effort; never let them break a mutation.
+  }
+}
+
+/** Saved bus stops for the Live SG Bus Timings sheet (sw253).
+ * Defaults seed ONLY when the key was never written (stored
+ * null); a stored list - including an empty one after the user
+ * removed every stop - is always restored verbatim, so removed
+ * defaults never resurrect. */
+const DEFAULT_BUS_STOPS = [
+  { code: '12099', label: 'Ngee Ann Poly (Clementi Rd)' },
+  { code: '12101', label: 'Opp Ngee Ann Poly' },
+  { code: '42059', label: 'King Albert Park Stn' },
+  { code: '67009', label: 'Sengkang Int' },
+];
+
+function sanitizeBusStops(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const stops = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const code = String(item.code || '').trim();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    stops.push({
+      code,
+      label: String(item.label || '').trim() || code,
+    });
+  }
+  return stops;
+}
+
+export async function readSavedBusStops() {
+  try {
+    const raw = await AsyncStorage.getItem(BUS_STOPS_KEY);
+    if (raw === null) {
+      return DEFAULT_BUS_STOPS.map((stop) => ({ ...stop }));
+    }
+    if (!raw) return [];
+    return sanitizeBusStops(JSON.parse(raw));
+  } catch (e) {
+    return [];
+  }
+}
+
+export async function writeSavedBusStops(stops) {
+  try {
+    await AsyncStorage.setItem(
+      BUS_STOPS_KEY,
+      JSON.stringify(sanitizeBusStops(stops)),
     );
   } catch (e) {
     // Cache writes are best-effort; never let them break a mutation.

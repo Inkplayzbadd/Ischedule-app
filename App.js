@@ -82,6 +82,7 @@ import TodoCategoryCreator from './src/components/TodoCategoryCreator';
 import SettingsSheet from './src/components/SettingsSheet';
 import TimetableScannerSheet from './src/components/TimetableScannerSheet';
 import TimetableViewSheet from './src/components/TimetableViewSheet';
+import BusTimingsSheet from './src/components/BusTimingsSheet';
 import ConfirmDialog from './src/components/ConfirmDialog';
 import RestoreDataSheet from './src/components/RestoreDataSheet';
 import StorageWars from './src/components/StorageWars';
@@ -298,6 +299,8 @@ function AppShell() {
   // from the Settings entry card via onScanTimetable below).
   const [timetableOpen, setTimetableOpen] = useState(false);
   const [timetableScannerOpen, setTimetableScannerOpen] = useState(false);
+  // sw253: Live SG Bus Timings sheet (rail bus icon below Minigames).
+  const [busTimingsOpen, setBusTimingsOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const pendingSharedImageUriRef = useRef(null);
   const clearPendingSharedImage = useCallback(async () => {
@@ -380,7 +383,7 @@ function AppShell() {
   const [menuRailMounted, setMenuRailMounted] = useState(false);
   const menuMorphAnim = useRef(new Animated.Value(0)).current;
   const [menuRailItemAnims] = useState(() =>
-    Array.from({ length: 3 }, () => new Animated.Value(0)),
+    Array.from({ length: 4 }, () => new Animated.Value(0)),
   );
   const searchAnim = useRef(new Animated.Value(0)).current;
   const searchDropAnim = useRef(new Animated.Value(0)).current;
@@ -928,6 +931,14 @@ function AppShell() {
     presentAfterMenuClose(() => setMinigamesOpen(true));
   }, [closeMenu, presentAfterMenuClose]);
   const minigamesRowPress = useInstantPress(handlePressMinigamesMenuRow);
+
+  // sw253: bus icon sits directly below Minigames in the rail;
+  // tapping it closes the rail and opens the bus timings sheet.
+  const handlePressBusMenuRow = useCallback(() => {
+    closeMenu();
+    presentAfterMenuClose(() => setBusTimingsOpen(true));
+  }, [closeMenu, presentAfterMenuClose]);
+  const busRowPress = useInstantPress(handlePressBusMenuRow);
 
   // Storage Wars opens from inside the Minigames hub; present its
   // modal only after the hub's own modal has fully collapsed and
@@ -3564,6 +3575,34 @@ function AppShell() {
                     <Ionicons name="game-controller-outline" size={28} color="#FFFFFF" />
                   </Pressable>
                 </Animated.View>
+                <Animated.View
+                  style={[
+                    styles.menuRailItemWrap,
+                    {
+                      opacity: menuRailItemAnims[3],
+                      transform: [
+                        {
+                          translateY: menuRailItemAnims[3].interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [8, 0],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                >
+                  <Pressable
+                    {...guardInstantPress(busRowPress)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Bus Timings"
+                    style={({ pressed }) => [
+                      styles.menuRailButton,
+                      pressed && styles.menuRailButtonPressed,
+                    ]}
+                  >
+                    <Ionicons name="bus-outline" size={28} color="#FFFFFF" />
+                  </Pressable>
+                </Animated.View>
               </Animated.View>
             ) : null}
           </View>
@@ -4279,6 +4318,11 @@ function AppShell() {
           setTimetableOpen(false);
           handleOpenTimetableScanner();
         }}
+      />
+
+      <BusTimingsSheet
+        visible={busTimingsOpen}
+        onClose={() => setBusTimingsOpen(false)}
       />
 
       <TimetableScannerSheet

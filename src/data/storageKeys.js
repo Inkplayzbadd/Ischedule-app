@@ -27,7 +27,7 @@
  *      clear on registered keys.
  *
  * Consumers: localStore.js (events/todos/categories/settings/
- * order/recent colours/timetable), TimerPage.js (alarms/timers),
+ * order/recent colours/timetable/bus stops), TimerPage.js (alarms/timers),
  * StorageWars.js (game save), and scripts/write-build-info.js
  * (buildTag) all import/reference the constants below.
  */
@@ -46,6 +46,9 @@ export const BUILD_TAG = '@ischedule/buildTag/v1';
 // typed in TimetableScannerSheet, shown by TimetableViewSheet).
 // NEW key - no existing data lives under it.
 export const TIMETABLE = '@ischedule/timetable/v1';
+// sw253: saved bus stops for the Live SG Bus Timings sheet.
+// NEW key - no existing data lives under it.
+export const BUS_STOPS = '@ischedule/busStops/v1';
 
 export const STORAGE_KEYS = Object.freeze({
   EVENTS,
@@ -59,6 +62,7 @@ export const STORAGE_KEYS = Object.freeze({
   STORAGE_WARS,
   BUILD_TAG,
   TIMETABLE,
+  BUS_STOPS,
 });
 
 export default STORAGE_KEYS;
