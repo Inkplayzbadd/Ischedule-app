@@ -704,48 +704,40 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
     }).start();
   }, [level, popAnim]);
 
-  // sw232: segmented pips — filled bars = purchased levels.
-  const pipTotal =
-    meta.maxLevel !== null && meta.maxLevel !== undefined
-      ? meta.maxLevel
-      : Math.max(level, 1);
-  const pipFilled = Math.min(Math.max(level, 0), pipTotal);
+  const buttonIconColor = affordable && !maxed ? '#1A1206' : '#9BA1A9';
 
   return (
     <Animated.View
       style={[styles.upgradePanel, style, { transform: [{ scale: popAnim }] }]}
     >
-      <View
-        style={[
-          styles.upgradeBadge,
-          { backgroundColor: softHex(meta.tint, 0.16) },
-        ]}
-      >
+      <View style={styles.panelHead}>
         <Ionicons name={meta.icon} size={24} color={meta.tint} />
-      </View>
-      <View style={styles.upgradeTexts}>
-        <Text style={styles.upgradeName} numberOfLines={1}>
+        {/* sw236: names wrap to two lines inside the narrow
+            2-column cards instead of ellipsizing. */}
+        <Text style={styles.upgradeName} numberOfLines={2}>
           {meta.label}
         </Text>
-        <Text style={styles.upgradeSubtitle} numberOfLines={2}>
-          {meta.blurb}
-          {'  '}
-          <Text style={[styles.upgradeStat, { color: meta.tint }]}>
-            {effect.current}
-            {!maxed ? ` \u2192 ${effect.next}` : ''}
-          </Text>
+        <Text style={styles.upgradeCount} numberOfLines={1}>
+          {meta.maxLevel !== null && meta.maxLevel !== undefined
+            ? `Lv ${Math.min(level, meta.maxLevel)}/${meta.maxLevel}`
+            : `Lv ${level}`}
         </Text>
-        <View style={styles.pipRow}>
-          {Array.from({ length: pipTotal }).map((_, i) => (
-            <View
-              key={i}
-              style={[
-                styles.pip,
-                i < pipFilled ? { backgroundColor: meta.tint } : null,
-              ]}
-            />
-          ))}
-        </View>
+      </View>
+      <View style={styles.statLine}>
+        <Text style={styles.statCurrent} numberOfLines={1}>
+          {effect.current}
+        </Text>
+        {!maxed ? (
+          <>
+            <Ionicons name="arrow-forward" size={13} color="#7A8089" />
+            <Text
+              style={[styles.statNext, { color: meta.tint }]}
+              numberOfLines={1}
+            >
+              {effect.next}
+            </Text>
+          </>
+        ) : null}
       </View>
       <Pressable
         disabled={maxed || !affordable}
@@ -766,14 +758,18 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
             style={StyleSheet.absoluteFill}
           />
         ) : null}
+        {maxed ? (
+          <Ionicons name="checkmark" size={16} color="#767C86" />
+        ) : (
+          <Ionicons name="arrow-up-outline" size={15} color={buttonIconColor} />
+        )}
         <Text
           style={[
             styles.buyButtonText,
             affordable && !maxed && styles.buyButtonTextAffordable,
-            maxed && styles.buyButtonTextMaxed,
           ]}
         >
-          {maxed ? 'MAXED' : formatMoney(cost)}
+          {maxed ? 'MAX' : formatMoney(cost)}
         </Text>
       </Pressable>
     </Animated.View>
@@ -1075,6 +1071,9 @@ export default function StorageWars({ visible, onClose }) {
   /* compact locker sizing from the actual screen width */
   const cellWidth = Math.floor((windowWidth - 24 - 8) / 2);
   const cellHeight = Math.round(cellWidth * 1.12);
+  // sw236: compact 2-column upgrade cards on wider screens,
+  // one stacked card per row on narrow phones.
+  const shopColumns = windowWidth >= 380 ? 2 : 1;
   const artifactSlotGap = 8;
   const artifactInventorySlotSize = Math.max(
     44,
@@ -2285,7 +2284,7 @@ export default function StorageWars({ visible, onClose }) {
                   paddingBottom: insets.bottom + spacing.md,
                 }}
               >
-                <View style={styles.shopList}>
+                <View style={styles.shopGrid}>
                   {UPGRADE_ORDER.map((key) => (
                     <UpgradeRow
                       key={key}
@@ -2293,6 +2292,9 @@ export default function StorageWars({ visible, onClose }) {
                       level={upgrades[key] || 0}
                       money={money}
                       onBuy={handleBuyUpgrade}
+                      style={
+                        shopColumns === 2 ? styles.panelHalf : styles.panelFull
+                      }
                     />
                   ))}
                 </View>
@@ -3511,97 +3513,99 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     color: '#F7B500',
   },
-  shopList: {
-    flexDirection: 'column',
+  shopGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
-    paddingHorizontal: spacing.md,
+    // sw236: slightly tighter side padding so the 2-column
+    // cards are wide enough for full upgrade names.
+    paddingHorizontal: spacing.sm,
     paddingTop: spacing.sm,
+  },
+  panelHalf: {
+    flexBasis: '47%',
+    flexGrow: 1,
+  },
+  panelFull: {
+    flexBasis: '100%',
   },
   sheetScroll: {
     flex: 1,
   },
-  // sw232: tactile workshop row — slate metal, tinted icon badge,
-  // segmented level pips, gold pill buy button on the right.
+  // sw236: clean compact card — tinted icon + name + Lv tag,
+  // bold current -> next stat, rounded buy button below.
   upgradePanel: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#181A20',
+    backgroundColor: '#16181D',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: 12,
+    overflow: 'hidden',
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 12,
     shadowColor: '#000000',
     shadowOpacity: 0.35,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  upgradeBadge: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
+  panelHead: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  upgradeTexts: {
-    flex: 1,
+    gap: 6,
+    marginTop: 2,
   },
   upgradeName: {
+    flex: 1,
     fontWeight: '700',
-    fontSize: 15,
+    fontSize: 13,
     color: '#F2F4F7',
   },
-  upgradeSubtitle: {
-    fontSize: 12,
-    color: '#9BA1A9',
-    marginTop: 2,
-    lineHeight: 16,
+  upgradeCount: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#8A9099',
   },
-  upgradeStat: {
+  statLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+  },
+  statCurrent: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#F2F4F7',
+  },
+  statNext: {
+    fontSize: 18,
     fontWeight: '700',
   },
-  pipRow: {
-    flexDirection: 'row',
-    gap: 3,
-    marginTop: 8,
-  },
-  pip: {
-    flex: 1,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-  },
   buyButton: {
-    minWidth: 84,
-    height: 40,
-    paddingHorizontal: 12,
-    borderRadius: 20,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+    height: 38,
+    marginTop: 12,
+    borderRadius: 10,
     overflow: 'hidden',
-    backgroundColor: '#262A31',
+    backgroundColor: '#1E2127',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255,255,255,0.07)',
   },
   buyButtonPressed: {
-    transform: [{ scale: 0.96 }],
+    transform: [{ scale: 0.97 }],
     opacity: 0.94,
   },
   buyButtonText: {
     fontWeight: '600',
-    fontSize: 14,
-    color: '#9BA1A9',
+    fontSize: 14.5,
+    color: '#767C86',
   },
   buyButtonTextAffordable: {
     fontWeight: '700',
     color: '#1A1206',
-  },
-  buyButtonTextMaxed: {
-    fontWeight: '700',
-    fontSize: 12.5,
-    letterSpacing: 0.8,
-    color: '#767C86',
   },
   sheetCoinIcon: {
     width: 17,
