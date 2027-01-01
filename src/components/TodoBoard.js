@@ -393,15 +393,17 @@ export default function TodoBoard({
               style={[
                 styles.gearPill,
                 {
-                  // sw229: pill (68 wide) centered under the gear —
-                  // for a 28px gear that's exactly left:-20 / top:+34
-                  // relative to the button; the anchor rect keeps
-                  // this 40px empty-board gear centered too.
+                  // sw229/sw247: pill (116 wide) centered under the
+                  // gear - the -58 offset is half the pill width, so
+                  // it stays centered directly beneath the gear icon
+                  // (the anchor rect keeps this 40px empty-board
+                  // gear centered too); the 116 clamp keeps it on
+                  // screen.
                   left: Math.max(
                     8,
                     Math.min(
-                      emptyAnchor.x + emptyAnchor.width / 2 - 44,
-                      boardScreenWidth - 88 - 8,
+                      emptyAnchor.x + emptyAnchor.width / 2 - 58,
+                      boardScreenWidth - 116 - 8,
                     ),
                   ),
                   top: emptyAnchor.y + emptyAnchor.height + 6,
@@ -442,7 +444,7 @@ export default function TodoBoard({
                   pressed && styles.gearPillButtonPressed,
                 ]}
               >
-                <Ionicons name="trash-outline" size={20} color="#FF453A" />
+                <Ionicons name="trash-outline" size={25} color="#FF453A" />
               </Pressable>
               <Pressable
                 {...guardInstantPress(popEditPress)}
@@ -453,7 +455,7 @@ export default function TodoBoard({
                   pressed && styles.gearPillButtonPressed,
                 ]}
               >
-                <Ionicons name="pencil-outline" size={20} color="#FFFFFF" />
+                <Ionicons name="pencil-outline" size={25} color="#FFFFFF" />
               </Pressable>
             </Animated.View>
           </Modal>
@@ -578,14 +580,14 @@ function createStyles(palette) {
     position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
-    width: 88,
-    height: 44,
-    borderRadius: 22,
+    width: 116,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: 'rgba(34, 34, 38, 0.92)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: 6,
-    gap: 6,
+    paddingHorizontal: 8,
+    gap: 8,
     overflow: 'hidden',
     shadowColor: '#000000',
     shadowOpacity: 0.45,
@@ -599,13 +601,13 @@ function createStyles(palette) {
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 22,
+    borderRadius: 28,
     overflow: 'hidden',
   },
   gearPillButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
   },

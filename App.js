@@ -3459,7 +3459,7 @@ function AppShell() {
                       pressed && styles.menuRailButtonPressed,
                     ]}
                   >
-                    <Ionicons name="settings-outline" size={22} color="#FFFFFF" />
+                    <Ionicons name="settings-outline" size={28} color="#FFFFFF" />
                   </Pressable>
                 </Animated.View>
                 <Animated.View
@@ -3487,7 +3487,7 @@ function AppShell() {
                       pressed && styles.menuRailButtonPressed,
                     ]}
                   >
-                    <Ionicons name="cloud-upload-outline" size={22} color="#FFFFFF" />
+                    <Ionicons name="cloud-upload-outline" size={28} color="#FFFFFF" />
                   </Pressable>
                 </Animated.View>
                 <Animated.View
@@ -3523,7 +3523,7 @@ function AppShell() {
                       pressed && styles.menuRailButtonPressed,
                     ]}
                   >
-                    <Ionicons name="game-controller-outline" size={22} color="#FFFFFF" />
+                    <Ionicons name="game-controller-outline" size={28} color="#FFFFFF" />
                   </Pressable>
                 </Animated.View>
               </Animated.View>
@@ -4566,23 +4566,23 @@ function createStyles(palette) {
   hamburgerBarOpen: {
     backgroundColor: palette.accentText,
   },
-  /* sw222: floating vertical icon rail anchored below the
-     hamburger button (-2 left centres the 48px rail on the 44px
-     button; 52 top = button height + 8 gap). Frosted dark glass;
+  /* sw222/sw247: floating vertical icon rail anchored below the
+     hamburger button (-10 left centres the 64px rail on the 44px
+     button; 54 top = button height + 10 gap). Frosted dark glass;
      the BlurView layer frosts on native, backdropFilter on web. */
   menuRail: {
     position: 'absolute',
-    left: -2,
-    top: 52,
-    width: 48,
-    borderRadius: 24,
+    left: -10,
+    top: 54,
+    width: 64,
+    borderRadius: 32,
     backgroundColor: 'rgba(34, 34, 38, 0.9)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
     overflow: 'hidden',
-    paddingVertical: 4,
+    paddingVertical: 8,
     alignItems: 'center',
-    gap: 2,
+    gap: 8,
     zIndex: 100,
     shadowColor: '#000000',
     shadowOpacity: 0.45,
@@ -4596,17 +4596,17 @@ function createStyles(palette) {
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 24,
+    borderRadius: 32,
     overflow: 'hidden',
   },
   menuRailItemWrap: {
-    width: 40,
-    height: 40,
+    width: 50,
+    height: 50,
   },
   menuRailButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     alignItems: 'center',
     justifyContent: 'center',
   },
