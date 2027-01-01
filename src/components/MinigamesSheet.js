@@ -203,7 +203,6 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
           <SheetHeader title="Minigames" doneLabel="Done" onDone={handleClose} />
         </View>
 
-        <Text style={styles.label}>Games</Text>
         <View style={styles.gamesGrid}>
           <Pressable
             {...storageWarsPress}
@@ -255,13 +254,6 @@ function createStyles(palette) {
   content: {
     flex: 1,
     paddingHorizontal: spacing.xl,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: palette.textFaint,
-    marginTop: spacing.md,
-    marginBottom: spacing.xs,
   },
   // sw231: 2-column square app-icon grid.
   gamesGrid: {

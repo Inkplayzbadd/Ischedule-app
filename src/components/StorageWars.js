@@ -25,6 +25,7 @@ import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, softHex, spacing } from '../theme';
 import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
@@ -285,6 +286,7 @@ const MYTHICAL_DOOR_GRADIENT = ['#413B54', '#342F47', '#2B263B', '#251F31'];
 function LockerCell({ locker, serial, width, height, onOpen }) {
   const doorAnim = useRef(new Animated.Value(locker.opened ? 1 : 0)).current;
   const shakeAnim = useRef(new Animated.Value(0)).current;
+  const flashAnim = useRef(new Animated.Value(0)).current;
   const [burstKey, setBurstKey] = useState(0);
   const wasOpenedRef = useRef(locker.opened);
 
@@ -312,14 +314,51 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
       }).start();
     }, delay);
     const burstTimer = setTimeout(() => setBurstKey((k) => k + 1), delay + 150);
+    // sw232: Epic+ reveals celebrate with a gold/violet frame flash.
+    let flashTimer = null;
+    if (
+      locker.tier === 'epic' ||
+      locker.tier === 'legendary' ||
+      locker.tier === 'mythical'
+    ) {
+      flashTimer = setTimeout(() => {
+        flashAnim.setValue(0);
+        Animated.sequence([
+          Animated.timing(flashAnim, {
+            toValue: 1,
+            duration: 140,
+            useNativeDriver: true,
+          }),
+          Animated.timing(flashAnim, {
+            toValue: 0,
+            duration: 550,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }, delay + 120);
+    }
     return () => {
       clearTimeout(swingTimer);
       clearTimeout(burstTimer);
+      if (flashTimer) clearTimeout(flashTimer);
     };
-  }, [locker.opened, locker.openDelay, doorAnim, shakeAnim]);
+  }, [locker.opened, locker.openDelay, doorAnim, shakeAnim, flashAnim]);
 
   const tier = TIERS[locker.tier] || TIERS.common;
   const opened = locker.opened;
+  // sw232: Rare+ doors carry a subtle tier-colored inner edge glow
+  // and serial-plate accent; Epic+ doors flash on reveal.
+  const glowTier =
+    locker.tier === 'rare' ||
+    locker.tier === 'epic' ||
+    locker.tier === 'legendary' ||
+    locker.tier === 'mythical'
+      ? tier
+      : null;
+  const isEpicPlus =
+    locker.tier === 'epic' ||
+    locker.tier === 'legendary' ||
+    locker.tier === 'mythical';
   // Profit framing: how the payout compares with the tier's typical
   // drop. Good profits float up big and green; poor ones small and
   // red. Crits always count as the biggest green.
@@ -431,6 +470,14 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
                 width,
                 height,
                 left: width / 2,
+                ...(glowTier
+                  ? {
+                      borderColor: softHex(tier.color, 0.55),
+                      shadowColor: tier.color,
+                      shadowOpacity: 0.45,
+                      shadowRadius: 12,
+                    }
+                  : {}),
               },
             ]}
           >
@@ -440,6 +487,25 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
               end={{ x: 0, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
+            {/* sw232: corrugated steel shutter ribs — 6 ridges,
+                pale top highlight over a dark bottom shadow. */}
+            <View style={styles.doorRibs} pointerEvents="none">
+              {[0, 1, 2, 3, 4, 5].map((rib) => (
+                <View key={rib} style={styles.doorRib}>
+                  <View style={styles.doorRibHighlight} />
+                  <View style={styles.doorRibShadow} />
+                </View>
+              ))}
+            </View>
+            {glowTier ? (
+              <View
+                style={[
+                  styles.doorInnerGlow,
+                  { borderColor: softHex(tier.color, 0.38) },
+                ]}
+                pointerEvents="none"
+              />
+            ) : null}
             <Animated.View
               style={[
                 styles.doorTurnShade,
@@ -455,12 +521,27 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
             <View style={styles.doorShadeRight} />
             <View style={styles.topHighlight} />
             <View style={styles.idPlateWrap}>
-              <View style={styles.idPlate}>
+              <View
+                style={[
+                  styles.idPlate,
+                  glowTier
+                    ? { borderColor: softHex(tier.color, 0.75) }
+                    : null,
+                ]}
+              >
                 <View style={styles.idPlateTexts}>
                 <Text style={styles.idPlateSerial} numberOfLines={1}>
                   {serial}
                 </Text>
                 </View>
+                {glowTier ? (
+                  <View
+                    style={[
+                      styles.idPlateAccent,
+                      { backgroundColor: tier.color },
+                    ]}
+                  />
+                ) : null}
               </View>
             </View>
             <View style={styles.handleCup}>
@@ -476,6 +557,12 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
                 end={{ x: 1, y: 0 }}
                 style={styles.handleGrip}
               />
+              <Ionicons
+                name="lock-closed"
+                size={15}
+                color="#AEB6C2"
+                style={styles.handleLock}
+              />
             </View>
           </View>
         </Animated.View>
@@ -488,6 +575,17 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
           <View style={[styles.hinge, styles.hingeTop]} />
           <View style={[styles.hinge, styles.hingeBottom]} />
         </View>
+
+        {/* sw232: celebratory gold/violet pulse on Epic+ open. */}
+        {isEpicPlus ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.frameFlash,
+              { borderColor: tier.color, opacity: flashAnim },
+            ]}
+          />
+        ) : null}
 
         <CoinBurst burstKey={burstKey} />
         {opened && burstKey > 0 ? (
@@ -541,12 +639,10 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
   // and the buy button briefly swaps its arrow for a check.
   const popAnim = useRef(new Animated.Value(1)).current;
   const prevLevelRef = useRef(level);
-  const [justBought, setJustBought] = useState(false);
   useEffect(() => {
     const prev = prevLevelRef.current;
     prevLevelRef.current = level;
     if (level <= prev) return undefined;
-    setJustBought(true);
     popAnim.setValue(0.95);
     Animated.spring(popAnim, {
       toValue: 1,
@@ -555,42 +651,50 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
       mass: 0.7,
       useNativeDriver: true,
     }).start();
-    const timer = setTimeout(() => setJustBought(false), 750);
-    return () => clearTimeout(timer);
   }, [level, popAnim]);
 
-  const buttonIconColor = affordable && !maxed ? '#1A1206' : '#9BA1A9';
+  // sw232: segmented pips — filled bars = purchased levels.
+  const pipTotal =
+    meta.maxLevel !== null && meta.maxLevel !== undefined
+      ? meta.maxLevel
+      : Math.max(level, 1);
+  const pipFilled = Math.min(Math.max(level, 0), pipTotal);
 
   return (
     <Animated.View
       style={[styles.upgradePanel, style, { transform: [{ scale: popAnim }] }]}
     >
-      <View style={styles.panelHead}>
-        <Ionicons name={meta.icon} size={28} color={meta.tint} />
-        <View style={styles.panelHeadTexts}>
-          <Text style={styles.upgradeName} numberOfLines={1}>
-            {meta.label}
-          </Text>
-        </View>
-        <Text style={styles.upgradeCount} numberOfLines={1}>
-          {meta.maxLevel !== null ? `(${Math.min(level, meta.maxLevel)}/${meta.maxLevel})` : `(${level})`}
-        </Text>
+      <View
+        style={[
+          styles.upgradeBadge,
+          { backgroundColor: softHex(meta.tint, 0.16) },
+        ]}
+      >
+        <Ionicons name={meta.icon} size={24} color={meta.tint} />
       </View>
-      <View style={styles.statLine}>
-        <Text style={styles.statCurrent} numberOfLines={1}>
-          {effect.current}
+      <View style={styles.upgradeTexts}>
+        <Text style={styles.upgradeName} numberOfLines={1}>
+          {meta.label}
         </Text>
-        {!maxed ? (
-          <>
-            <Ionicons name="arrow-forward" size={13} color="#7A8089" />
-            <Text
-              style={[styles.statNext, { color: meta.tint }]}
-              numberOfLines={1}
-            >
-              {effect.next}
-            </Text>
-          </>
-        ) : null}
+        <Text style={styles.upgradeSubtitle} numberOfLines={2}>
+          {meta.blurb}
+          {'  '}
+          <Text style={[styles.upgradeStat, { color: meta.tint }]}>
+            {effect.current}
+            {!maxed ? ` \u2192 ${effect.next}` : ''}
+          </Text>
+        </Text>
+        <View style={styles.pipRow}>
+          {Array.from({ length: pipTotal }).map((_, i) => (
+            <View
+              key={i}
+              style={[
+                styles.pip,
+                i < pipFilled ? { backgroundColor: meta.tint } : null,
+              ]}
+            />
+          ))}
+        </View>
       </View>
       <Pressable
         disabled={maxed || !affordable}
@@ -611,22 +715,14 @@ function UpgradeRow({ meta, level, money, onBuy, style }) {
             style={StyleSheet.absoluteFill}
           />
         ) : null}
-        {maxed || justBought ? (
-          <Ionicons
-            name="checkmark"
-            size={16}
-            color={maxed ? '#767C86' : buttonIconColor}
-          />
-        ) : (
-          <Ionicons name="arrow-up-outline" size={15} color={buttonIconColor} />
-        )}
         <Text
           style={[
             styles.buyButtonText,
             affordable && !maxed && styles.buyButtonTextAffordable,
+            maxed && styles.buyButtonTextMaxed,
           ]}
         >
-          {maxed ? 'MAX' : formatMoney(cost)}
+          {maxed ? 'MAXED' : formatMoney(cost)}
         </Text>
       </Pressable>
     </Animated.View>
@@ -810,6 +906,7 @@ export default function StorageWars({ visible, onClose }) {
   // a second tap within the window resets the whole game. Letting
   // the window lapse, or closing the screen, disarms it.
   const [restartArmed, setRestartArmed] = useState(false);
+  const [showOdds, setShowOdds] = useState(false);
   const restartTimerRef = useRef(null);
   const clearRestartTimer = useCallback(() => {
     if (restartTimerRef.current) {
@@ -899,9 +996,6 @@ export default function StorageWars({ visible, onClose }) {
   /* compact locker sizing from the actual screen width */
   const cellWidth = Math.floor((windowWidth - 24 - 8) / 2);
   const cellHeight = Math.round(cellWidth * 1.12);
-  // Upgrade shop: two compact panels per row on wider screens,
-  // one stacked panel per row on narrow phones.
-  const shopColumns = windowWidth >= 380 ? 2 : 1;
   const artifactSlotGap = 8;
   const artifactInventorySlotSize = Math.max(
     44,
@@ -1698,16 +1792,21 @@ export default function StorageWars({ visible, onClose }) {
     () => lockers.filter((l) => l.opened).length,
     [lockers],
   );
-  // Hidden-rarity odds: doors only show their code until opened,
-  // so the chances are listed up front (updates with Rarity Shift).
-  const chanceLine = useMemo(() => {
+  // sw232: drop odds now live behind the info button next to
+  // Locker risk (frosted card) instead of a permanent text line.
+  const dropOdds = useMemo(() => {
     const weights = tierWeights(upgrades.rarity || 0);
     const fmt = (v) => {
       if (v >= 10) return `${Math.round(v)}%`;
       if (v >= 1) return `${(Math.round(v * 10) / 10).toString().replace(/\.0$/, '')}%`;
       return `${(Math.round(v * 100) / 100).toString()}%`;
     };
-    return TIER_ORDER.map((key) => `${fmt(weights[key] || 0)} ${TIERS[key].label}`).join(' · ');
+    return TIER_ORDER.map((key) => ({
+      key,
+      label: TIERS[key].label,
+      color: TIERS[key].color,
+      pct: fmt(weights[key] || 0),
+    }));
   }, [upgrades.rarity]);
   // A wave clears once half its lockers are open - the rest are
   // simply left behind when you move on to the next set.
@@ -1856,15 +1955,48 @@ export default function StorageWars({ visible, onClose }) {
             <Text style={styles.waveText} numberOfLines={1}>
               Locker risk {risk}%
             </Text>
+            <Pressable
+              onPress={() => setShowOdds((v) => !v)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={showOdds ? 'Hide drop odds' : 'Show drop odds'}
+              accessibilityState={{ expanded: showOdds }}
+              style={({ pressed }) => [
+                styles.oddsInfoButton,
+                pressed && styles.oddsInfoButtonPressed,
+              ]}
+            >
+              <Ionicons name="information" size={13} color="#FFC93C" />
+            </Pressable>
             <Text style={styles.waveText} numberOfLines={1}>
               Opened {openedCount}/{lockers.length}
             </Text>
           </View>
         </View>
 
-        <Text style={styles.chanceLine} numberOfLines={2}>
-          {chanceLine}
-        </Text>
+        {showOdds ? (
+          <View style={styles.oddsCard}>
+            <BlurView
+              intensity={55}
+              tint="dark"
+              style={StyleSheet.absoluteFill}
+            />
+            <Text style={styles.oddsTitle}>Drop odds</Text>
+            <View style={styles.oddsGrid}>
+              {dropOdds.map((odd) => (
+                <View key={odd.key} style={styles.oddItem}>
+                  <View
+                    style={[styles.oddDot, { backgroundColor: odd.color }]}
+                  />
+                  <Text style={styles.oddLabel} numberOfLines={1}>
+                    {odd.label}
+                  </Text>
+                  <Text style={styles.oddPct}>{odd.pct}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
 
         <ScrollView
           style={styles.gridScroll}
@@ -2031,7 +2163,7 @@ export default function StorageWars({ visible, onClose }) {
                   paddingBottom: insets.bottom + spacing.md,
                 }}
               >
-                <View style={styles.shopGrid}>
+                <View style={styles.shopList}>
                   {UPGRADE_ORDER.map((key) => (
                     <UpgradeRow
                       key={key}
@@ -2039,9 +2171,6 @@ export default function StorageWars({ visible, onClose }) {
                       level={upgrades[key] || 0}
                       money={money}
                       onBuy={handleBuyUpgrade}
-                      style={
-                        shopColumns === 2 ? styles.panelHalf : styles.panelFull
-                      }
                     />
                   ))}
                 </View>
@@ -2433,14 +2562,16 @@ const styles = StyleSheet.create({
   moneyBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    // sw232: tightened so Locker risk + info button + Opened all
+    // fit on one line without ellipsizing.
+    gap: 8,
     marginHorizontal: spacing.md,
     marginTop: spacing.xs,
   },
   coinIcon: {
     width: 30,
     height: 30,
-    marginLeft: 20,
+    marginLeft: 10,
     marginRight: -8,
   },
   moneyText: {
@@ -2455,21 +2586,73 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
   },
-  chanceLine: {
-    textAlign: 'center',
-    fontSize: 11.5,
-    letterSpacing: 0.2,
-    color: '#FFC93C',
+  oddsInfoButton: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  oddsInfoButtonPressed: {
+    opacity: 0.7,
+    transform: [{ scale: 0.92 }],
+  },
+  oddsCard: {
     marginHorizontal: spacing.md,
     marginTop: spacing.xs,
-    marginBottom: spacing.xs,
+    marginBottom: 2,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(30,32,38,0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    overflow: 'hidden',
+  },
+  oddsTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+    color: '#9BA1A9',
+    marginBottom: 8,
+  },
+  oddsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  oddItem: {
+    width: '50%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 3,
+    paddingRight: 8,
+  },
+  oddDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  oddLabel: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#EDEFF2',
+  },
+  oddPct: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#FFC93C',
   },
   waveText: {
     fontWeight: '600',
-    fontSize: 12,
+    fontSize: 11.5,
     color: '#FFFFFF',
+    flexShrink: 1,
   },
   gridScroll: {
     flex: 1,
@@ -2623,6 +2806,54 @@ const styles = StyleSheet.create({
     right: 1,
     height: 1,
     backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  // sw232: corrugated shutter ribs + tier inner glow + flash frame.
+  doorRibs: {
+    position: 'absolute',
+    left: 6,
+    right: 6,
+    top: '20%',
+    bottom: '16%',
+    justifyContent: 'space-between',
+  },
+  doorRib: {
+    height: 3,
+  },
+  doorRibHighlight: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  doorRibShadow: {
+    height: 2,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  doorInnerGlow: {
+    position: 'absolute',
+    left: 2,
+    right: 2,
+    top: 2,
+    bottom: 2,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  idPlateAccent: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2,
+  },
+  handleLock: {
+    marginTop: 5,
+  },
+  frameFlash: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: 10,
+    borderWidth: 2,
   },
   idPlateWrap: {
     position: 'absolute',
@@ -3086,97 +3317,97 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     color: '#F7B500',
   },
-  shopGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  shopList: {
+    flexDirection: 'column',
     gap: 10,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
   },
-  panelHalf: {
-    flexBasis: '47%',
-    flexGrow: 1,
-  },
-  panelFull: {
-    flexBasis: '100%',
-  },
   sheetScroll: {
     flex: 1,
   },
+  // sw232: tactile workshop row — slate metal, tinted icon badge,
+  // segmented level pips, gold pill buy button on the right.
   upgradePanel: {
-    backgroundColor: '#16181D',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#181A20',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 12,
-    overflow: 'hidden',
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 12,
+    borderRadius: 16,
+    padding: 14,
     shadowColor: '#000000',
     shadowOpacity: 0.35,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  panelHead: {
-    flexDirection: 'row',
+  upgradeBadge: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
     alignItems: 'center',
-    gap: 9,
-    marginTop: 2,
+    justifyContent: 'center',
   },
-  panelHeadTexts: {
+  upgradeTexts: {
     flex: 1,
   },
   upgradeName: {
     fontWeight: '700',
-    fontSize: 14.5,
+    fontSize: 15,
     color: '#F2F4F7',
   },
-  upgradeCount: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#8A9099',
+  upgradeSubtitle: {
+    fontSize: 12,
+    color: '#9BA1A9',
+    marginTop: 2,
+    lineHeight: 16,
   },
-  statLine: {
+  upgradeStat: {
+    fontWeight: '700',
+  },
+  pipRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 10,
+    gap: 3,
+    marginTop: 8,
   },
-  statCurrent: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#F2F4F7',
-  },
-  statNext: {
-    fontSize: 16,
-    fontWeight: '700',
+  pip: {
+    flex: 1,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
   buyButton: {
-    flexDirection: 'row',
+    minWidth: 84,
+    height: 40,
+    paddingHorizontal: 12,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    height: 40,
-    marginTop: 12,
-    borderRadius: 9,
     overflow: 'hidden',
-    backgroundColor: '#1E2127',
+    backgroundColor: '#262A31',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   buyButtonPressed: {
-    transform: [{ scale: 0.97 }],
+    transform: [{ scale: 0.96 }],
     opacity: 0.94,
   },
   buyButtonText: {
     fontWeight: '600',
-    fontSize: 14.5,
-    color: '#767C86',
+    fontSize: 14,
+    color: '#9BA1A9',
   },
   buyButtonTextAffordable: {
     fontWeight: '700',
     color: '#1A1206',
+  },
+  buyButtonTextMaxed: {
+    fontWeight: '700',
+    fontSize: 12.5,
+    letterSpacing: 0.8,
+    color: '#767C86',
   },
   sheetCoinIcon: {
     width: 17,
