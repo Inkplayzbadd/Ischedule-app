@@ -120,7 +120,10 @@ function normalizeExtractedClasses(list, nextId) {
   const colorByTitle = new Map();
   const titleByColor = new Map();
   for (const row of rows) {
-    const key = row.title.toUpperCase();
+    // sw295 Step C: one preset color per module prefix (first
+    // code token), so sessions of the same module share a color.
+    const prefix = row.title.toUpperCase().match(/[A-Z0-9]+/)?.[0] || '';
+    const key = prefix.length >= 2 ? prefix : row.title.toUpperCase();
     if (colorByTitle.has(key)) {
       row.color = colorByTitle.get(key);
       continue;
@@ -189,9 +192,15 @@ async function readUriBase64(uri) {
 
 // === sw275 OCR PARSER START ===
 // Keyless on-device OCR: tesseract.js words (with bounding
-// boxes) -> editable class rows. Day columns come from day
-// header words' x-centers; the left time axis maps y ->
-// minutes; block-internal HH:MM-HH:MM ranges win when present.
+// boxes) -> editable class rows. sw295 NPal2 grid geometry:
+// Step A day columns from weekday header spans (xMin/xMax), or
+// 5 equal columns right of the Time axis when headers are
+// cropped - every block's day comes from its xCenter, never a
+// blanket Monday default. Step B left hour axis (strictly left
+// of the first column) maps block top/bottom y to start/end
+// minutes on the hourly bands; explicit printed HH:MM-HH:MM
+// ranges still win. Step C module-code line = title, room
+// line = location, lecturer-name lines ignored.
 // Self-contained segment (also exercised by the sw275 harness).
 const OCR_DAY_INDEX = {
   mon: 1,
@@ -312,6 +321,7 @@ function ocrTitleFromRest(rest) {
 function classesFromOcrText(text) {
   const classes = [];
   const endByDay = new Map();
+  let currentDay = null; // sw295: last weekday header seen
   for (const rawLine of String(text || '').split(/\n+/)) {
     const line = rawLine.trim();
     if (!line) continue;
@@ -332,8 +342,14 @@ function classesFromOcrText(text) {
     }
     const loc = ocrExtractLocation(rest);
     const title = ocrTitleFromRest(loc.rest);
-    if (title.replace(/[^A-Za-z]/g, '').length < 2) continue;
-    const useDay = day || 1;
+    if (title.replace(/[^A-Za-z]/g, '').length < 2) {
+      // sw295: weekday header line - remember its day instead
+      // of emitting it (or dumping following lines on Monday).
+      if (day) currentDay = day;
+      continue;
+    }
+    const useDay = day || currentDay || 1;
+    if (day) currentDay = day;
     const startMin = range ? range.startMin : (endByDay.get(useDay) ?? 540);
     let endMin = range ? range.endMin : startMin + 60;
     if (endMin <= startMin) endMin = startMin + 60;
@@ -374,41 +390,105 @@ function classesFromOcr(data) {
   }
   if (!items.length) return classesFromOcrText(data?.text || '');
 
-  // Day columns from header words' x-centers.
+  // sw295 Step A: day columns from weekday header spans when
+  // at least 3 headers were recognized; otherwise (cropped or
+  // mis-OCR'd headers) five equal columns over the grid area
+  // right of the Time axis, Mon=1..Fri=5. A block's day always
+  // comes from its horizontal center - never a blanket day 1.
   const headerByDay = new Map();
   for (const it of items) {
     const d = ocrDayFromWord(it.text);
-    if (d && (!headerByDay.has(d) || it.cx < headerByDay.get(d).cx)) {
+    if (d && (!headerByDay.has(d) || it.cy < headerByDay.get(d).cy)) {
       headerByDay.set(d, it);
     }
   }
   const headers = [...headerByDay.entries()]
     .map(([day, it]) => ({ day, cx: it.cx }))
     .sort((a, b) => a.cx - b.cx);
-  const dayForX = (x) => {
-    if (!headers.length) return null;
-    for (let i = 0; i < headers.length; i += 1) {
-      const left =
-        i === 0 ? -Infinity : (headers[i - 1].cx + headers[i].cx) / 2;
-      const right =
-        i === headers.length - 1
-          ? Infinity
-          : (headers[i].cx + headers[i + 1].cx) / 2;
-      if (x > left && x <= right) return headers[i].day;
+  let dayForX = null;
+  let firstColLeft = null;
+  if (headers.length >= 3) {
+    const spans = headers.map((h, idx) => {
+      const prev = headers[idx - 1];
+      const next = headers[idx + 1];
+      const left = prev
+        ? (prev.cx + h.cx) / 2
+        : h.cx - (next ? (next.cx - h.cx) / 2 : 50);
+      const right = next
+        ? (h.cx + next.cx) / 2
+        : h.cx + (prev ? (h.cx - prev.cx) / 2 : 50);
+      return { day: h.day, left, right };
+    });
+    firstColLeft = spans[0].left;
+    dayForX = (x) => {
+      for (const span of spans) {
+        if (x > span.left && x <= span.right) return span.day;
+      }
+      return x <= spans[0].left ? spans[0].day : spans[spans.length - 1].day;
+    };
+  } else {
+    const gridRight = Math.max(...items.map((it) => it.x1));
+    const gridMinX = Math.min(...items.map((it) => it.x0));
+    const leftBandMax = gridMinX + (gridRight - gridMinX) * 0.3;
+    let gridLeft = gridMinX;
+    for (const it of items) {
+      if (ocrTimeToMinutes(it.text) != null && it.x1 <= leftBandMax) {
+        gridLeft = Math.max(gridLeft, it.x1);
+      }
     }
-    return headers[headers.length - 1].day;
-  };
-
-  // Left time axis: y -> minutes (linear fit through labels).
-  const labelByMin = new Map();
-  for (const it of items) {
-    if (headers.length && it.cx >= headers[0].cx) continue;
-    const mins = ocrTimeToMinutes(it.text);
-    if (mins != null && !labelByMin.has(mins)) labelByMin.set(mins, it.cy);
+    const colW = (gridRight - gridLeft) / 5;
+    if (colW > 0) {
+      firstColLeft = gridLeft;
+      dayForX = (x) => {
+        const idx = Math.floor((x - gridLeft) / colW);
+        return Math.max(1, Math.min(5, idx + 1));
+      };
+    }
   }
-  const labelPoints = [...labelByMin.entries()]
+
+  // sw295 Step B: left time axis only - labels sit left of the
+  // first day column (class-internal times inside the Monday
+  // column must not corrupt the fit). Merge split "1:00"+"PM"
+  // token pairs, then keep the monotonic increasing-downwards
+  // label run for the linear y -> minutes fit.
+  const labelByMin = new Map();
+  {
+    const byPos = items.slice().sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+    const mergedTokens = [];
+    for (let i = 0; i < byPos.length; i += 1) {
+      const it = byPos[i];
+      const next = byPos[i + 1];
+      if (
+        next &&
+        Math.abs(next.cy - it.cy) <= Math.max(8, it.h) &&
+        /^\d{1,2}[:.]\d{2}$/.test(it.text.trim()) &&
+        /^(AM|PM)$/i.test(next.text.trim())
+      ) {
+        mergedTokens.push({
+          ...it,
+          text: `${it.text.trim()}${next.text.trim().toUpperCase()}`,
+          x1: next.x1,
+          cx: (it.x0 + next.x1) / 2,
+        });
+        i += 1;
+        continue;
+      }
+      mergedTokens.push(it);
+    }
+    for (const it of mergedTokens) {
+      if (firstColLeft != null && it.x1 > firstColLeft + 4) continue;
+      const mins = ocrTimeToMinutes(it.text);
+      if (mins != null && !labelByMin.has(mins)) labelByMin.set(mins, it.cy);
+    }
+  }
+  const labelPoints = [];
+  for (const pt of [...labelByMin.entries()]
     .map(([mins, y]) => ({ mins, y }))
-    .sort((a, b) => a.y - b.y);
+    .sort((a, b) => a.y - b.y)) {
+    if (!labelPoints.length || pt.mins > labelPoints[labelPoints.length - 1].mins) {
+      labelPoints.push(pt);
+    }
+  }
   const minutesForY = (y) => {
     if (labelPoints.length < 2) return null;
     const first = labelPoints[0];
@@ -463,7 +543,7 @@ function classesFromOcr(data) {
       cur = [];
     };
     for (const w of line.words) {
-      if (cur.length && headers.length) {
+      if (cur.length && dayForX) {
         const prevWord = cur[cur.length - 1];
         if (dayForX(w.cx) !== dayForX(prevWord.cx)) flush();
       }
@@ -477,13 +557,18 @@ function classesFromOcr(data) {
   const lastIndexByDay = new Map();
   for (const seg of segments) {
     if (
-      headers.length &&
+      headers.length >= 3 &&
       seg.words.every((w) => ocrDayFromWord(w.text) != null)
     ) {
       continue;
     }
+    // sw295: pure axis-label segments (incl. split "1:00"+"PM"
+    // token pairs) are never classes.
     const allTime = seg.words.every(
-      (w) => ocrTimeToMinutes(w.text) != null || /^[-–—]$/.test(w.text),
+      (w) =>
+        ocrTimeToMinutes(w.text) != null ||
+        /^(AM|PM)$/i.test(w.text) ||
+        /^[-–—]$/.test(w.text),
     );
     if (allTime) continue;
 
@@ -506,6 +591,7 @@ function classesFromOcr(data) {
     const gap = prev ? seg.y0 - prev._y1 : Infinity;
     const yStart = minutesForY(seg.y0);
     const yEnd = minutesForY(seg.y1);
+    const snap30 = (v) => (v == null ? null : Math.round(v / 30) * 30);
 
     // A time-range-only line just under a title sets its times.
     if (range && !title && !loc.location && prev && gap <= Math.max(24, seg.h * 2)) {
@@ -525,18 +611,32 @@ function classesFromOcr(data) {
       !looksLikeModule &&
       gap <= Math.max(20, seg.h * 1.8);
     if (isContinuation) {
+      // sw295 Step C: a bare person-name line between the module
+      // line and the room line is the lecturer - keep it out of
+      // the title (the room still lands in location).
+      const titleTokens = title.split(/\s+/).filter(Boolean);
+      const looksLikeLecturer =
+        !loc.location &&
+        !prev.location &&
+        titleTokens.length >= 2 &&
+        titleTokens.length <= 4 &&
+        titleTokens.every((tok) => /^[A-Za-z][A-Za-z'.-]*$/.test(tok));
       if (loc.location && !prev.location) {
         prev.location = loc.location;
+      } else if (looksLikeLecturer) {
+        // lecturer name: ignore for title/location
       } else if (title && title !== loc.location) {
         prev.title = `${prev.title} ${title}`.trim();
       }
-      if (yEnd != null) prev.endMin = Math.max(prev.endMin, yEnd);
+      if (yEnd != null) prev.endMin = Math.max(prev.endMin, snap30(yEnd));
       prev._y1 = Math.max(prev._y1, seg.y1);
       continue;
     }
 
-    let startMin = range ? range.startMin : yStart;
-    let endMin = range ? range.endMin : yEnd;
+    // sw295 Step B: geometry-derived times snap to the 30-minute
+    // grid rows; explicit printed ranges win untouched above.
+    let startMin = range ? range.startMin : snap30(yStart);
+    let endMin = range ? range.endMin : snap30(yEnd);
     if (startMin == null) {
       startMin = prev ? prev.endMin : 540;
       endMin = startMin + 60;
