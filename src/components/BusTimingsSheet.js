@@ -8,6 +8,7 @@ import React, {
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -49,7 +50,7 @@ const STOPS_DIRECTORY_URL = 'https://data.busrouter.sg/v1/stops.min.json';
 const ROUTES_URL = 'https://data.busrouter.sg/v1/routes.min.json';
 const arrivalsUrlFor = (code) =>
   `https://arrivelah2.busrouter.sg/?id=${encodeURIComponent(code)}`;
-const REFRESH_INTERVAL_MS = 15000;
+const REFRESH_INTERVAL_MS = 12000;
 const NEARBY_RADIUS_M = 600;
 
 const ACCENT = '#2563EB';

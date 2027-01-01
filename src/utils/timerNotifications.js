@@ -144,6 +144,12 @@ export async function scheduleAlarm(alarm, { eventsList } = {}) {
   // title even if a legacy stored label holds the description;
   // ordinary alarms keep their own label.
   const displayLabel = alarm.eventTitle || alarm.label || 'Alarm';
+  // sw225/sw260: body is the fire-date + that day's events (was the
+  // raw clock time), matching the timer-end bodies. Computed here,
+  // before the plugin branch, so the expo-notifications fallback
+  // below can use it too (it was block-scoped to the Capacitor
+  // branch, silently failing every Expo-path alarm schedule).
+  const body = formatEndNotificationBody(Date.now() + secondsUntilAlarm(alarm) * 1000, eventsList, displayLabel);
   try {
     // Capacitor shell: standard local notifications own alarms.
     // Convert the target time to total seconds from now and
@@ -153,9 +159,6 @@ export async function scheduleAlarm(alarm, { eventsList } = {}) {
         Array.isArray(alarm.repeatDays) && alarm.repeatDays.length === 7
           ? alarm.repeatDays
           : derivedRepeatFromLabel(alarm.label);
-      // sw225: body is the fire-date + that day's events (was the
-      // raw clock time), matching the timer-end bodies.
-      const body = formatEndNotificationBody(Date.now() + secondsUntilAlarm(alarm) * 1000, eventsList, displayLabel);
       // Tap payload: tapping this notification in the app when
       // it fires opens straight to the alarm (see App.js tap
       // routing), mirroring the expo path's data.
