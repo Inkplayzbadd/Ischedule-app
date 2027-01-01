@@ -10,8 +10,8 @@
 // directory entries passed around BusTimingsSheet.
 export const SG_BUS_STOPS_SEED = [
   // Clementi Rd — NP Admin Field bays (exact)
-  { code: '12099', label: 'Ngee Ann Poly', road: 'Clementi Rd', lat: 1.33262, lng: 103.77772 },
-  { code: '12101', label: 'Opp Ngee Ann Poly', road: 'Clementi Rd', lat: 1.33165, lng: 103.77828 },
+  { code: '12099', label: 'Ngee Ann Poly', road: 'Clementi Rd', lat: 1.33246, lng: 103.77795 },
+  { code: '12101', label: 'Opp Ngee Ann Poly', road: 'Clementi Rd', lat: 1.33131, lng: 103.77815 },
   { code: '17009', label: 'Clementi Int', road: 'Clementi Ave 3', lat: 1.31509, lng: 103.76531 },
   { code: '17169', label: 'Clementi Rd', road: 'Clementi Rd', lat: 1.32084, lng: 103.76872 },
   { code: '12119', label: 'Blk 21', road: 'Clementi Rd', lat: 1.33018, lng: 103.77855 },

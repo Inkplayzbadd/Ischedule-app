@@ -284,15 +284,15 @@ const DEFAULT_BUS_STOPS = [
     code: '12099',
     label: 'Ngee Ann Poly',
     road: 'Clementi Rd',
-    lat: 1.33262,
-    lng: 103.77772,
+    lat: 1.33246,
+    lng: 103.77795,
   },
   {
     code: '12101',
     label: 'Opp Ngee Ann Poly',
     road: 'Clementi Rd',
-    lat: 1.33165,
-    lng: 103.77828,
+    lat: 1.33131,
+    lng: 103.77815,
   },
   {
     code: '42059',
@@ -315,9 +315,10 @@ const DEFAULT_BUS_STOPS = [
 // the originals and the sw276 values) snap to the new pair.
 const MIGRATED_STOP_COORDS = {
   '12099': {
-    lat: 1.33262,
-    lng: 103.77772,
+    lat: 1.33246,
+    lng: 103.77795,
     from: [
+      [1.33262, 103.77772],
       [1.33223, 103.77798],
       [1.33246, 103.77795],
       [1.33214, 103.77852],
@@ -326,9 +327,10 @@ const MIGRATED_STOP_COORDS = {
     ],
   },
   '12101': {
-    lat: 1.33165,
-    lng: 103.77828,
+    lat: 1.33131,
+    lng: 103.77815,
     from: [
+      [1.33165, 103.77828],
       [1.33155, 103.77822],
       [1.33131, 103.77815],
       [1.33262, 103.77836],
@@ -363,6 +365,12 @@ function sanitizeBusStops(list) {
           break;
         }
       }
+    }
+    // sw294: 12099/12101 pin to exact surveyed coords - any
+    // saved entry (incl. legacy swapped values) snaps to them.
+    if (migrated) {
+      outLat = migrated.lat;
+      outLng = migrated.lng;
     }
     stops.push({
       code,

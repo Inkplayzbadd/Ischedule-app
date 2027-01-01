@@ -89,8 +89,18 @@ function finiteNumber(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+// sw294: surveyed-exact NP bays. stops.min.json swaps these two,
+// so pinned coords win over directory/saved/live values anywhere
+// stopCoords() is consulted.
+const PINNED_STOP_COORDS = {
+  '12099': { lat: 1.33246, lng: 103.77795 },
+  '12101': { lat: 1.33131, lng: 103.77815 },
+};
+
 function stopCoords(stop) {
   if (!stop) return null;
+  const pinned = PINNED_STOP_COORDS[String(stop.code || '')];
+  if (pinned) return { lat: pinned.lat, lng: pinned.lng };
   const lat = finiteNumber(stop.lat);
   const lng = finiteNumber(stop.lng);
   return lat != null && lng != null ? { lat, lng } : null;
@@ -170,12 +180,16 @@ function normalizeDirectory(json) {
     const road = String(entry[3] || '').trim();
     if (!label && !road) continue;
     const coords = normalizeSingaporeCoords(entry[0], entry[1]);
+    // sw294: pinned NP coords win - never let stops.min.json
+    // overwrite 12099/12101 back to swapped coordinates.
+    const pinnedCoords = PINNED_STOP_COORDS[String(code)];
+    const finalCoords = pinnedCoords || coords;
     list.push({
       code: String(code),
       label: label || String(code),
       road,
-      lat: coords.lat,
-      lng: coords.lng,
+      lat: finalCoords.lat,
+      lng: finalCoords.lng,
     });
   }
   return list;
@@ -279,7 +293,7 @@ function getDirectorySource() {
 
 // sw279: CORS-free Overpass viewport fallback (bus_stop nodes
 // inside the visible bounds) for when the directory sources
-// failed but the user is panned around Singapore at zoom>=12.5.
+// failed but the user is panned around Singapore at zoom>=13.
 async function fetchOverpassBusStops(bounds) {
   const query =
     `[out:json][timeout:25];(nwr["highway"="bus_stop"](${bounds.south},${bounds.west},${bounds.north},${bounds.east}););out center;`;
@@ -608,7 +622,7 @@ const MAP_HTML = `<!DOCTYPE html>
   .stop-badge.greyed {
     background: #2C2F36;
     border-color: rgba(255,255,255,0.28);
-    opacity: 0.52;
+    opacity: 0.55;
   }
   .stop-cluster {
     width: 28px; height: 28px; border-radius: 50%;
@@ -617,7 +631,7 @@ const MAP_HTML = `<!DOCTYPE html>
     text-align: center; box-sizing: border-box;
     box-shadow: 0 2px 6px rgba(0,0,0,0.55); cursor: pointer;
   }
-  .stop-cluster.greyed { background: #2C2F36; opacity: 0.52; }
+  .stop-cluster.greyed { background: #2C2F36; opacity: 0.55; }
   @keyframes stopPulse {
     0% { transform: scale(0.55); opacity: 0.9; }
     70% { transform: scale(1.25); opacity: 0; }
@@ -686,8 +700,6 @@ const MAP_HTML = `<!DOCTYPE html>
   var backend = 'leaflet';
   var leafletMap = null;
   var leafletLayers = null;
-  var frozenStops = null; // sw292: last zoom>=15.5 Leaflet stops frame
-  var domFrozenStops = null; // sw292: DOM-tier equivalent
   var leafletCenterKey = '';
   var leafletFitKey = '';
   var trackedMarker = null;
@@ -829,32 +841,12 @@ const MAP_HTML = `<!DOCTYPE html>
     });
 
     leafletLayers.stops.clearLayers();
-    // sw292: Singabus zoom behavior - at zoom>=15.5 stops follow
-    // the viewport live; below 15.5 the last zoomed-in frame is
-    // frozen (incoming pans do not reload stops) and every
-    // non-selected badge greys out. Selected always stays current.
+    // sw294: no frozen frame - stops always reflect the current
+    // viewport state as the user pans; the 34px clustering and
+    // zoom<15 grey-out below handle the zoomed-out presentation.
     var currentZoom = leafletMap.getZoom ? leafletMap.getZoom() : 16;
-    var zoomedOut = currentZoom < 15.5;
-    var incomingStops = state.stops || [];
-    var incomingSelectedCode = null;
-    incomingStops.forEach(function (s) { if (s && s.selected) incomingSelectedCode = s.code; });
-    var stopsToRender;
-    if (!zoomedOut) {
-      frozenStops = incomingStops.slice();
-      stopsToRender = frozenStops;
-    } else if (frozenStops && frozenStops.length) {
-      stopsToRender = frozenStops.map(function (s) {
-        return Object.assign({}, s, { selected: s.code === incomingSelectedCode });
-      });
-      var selectedIncoming = null;
-      incomingStops.forEach(function (s) { if (s && s.code === incomingSelectedCode) selectedIncoming = s; });
-      if (selectedIncoming && !stopsToRender.some(function (s) { return s.code === selectedIncoming.code; })) {
-        stopsToRender.push(Object.assign({}, selectedIncoming, { selected: true }));
-      }
-    } else {
-      stopsToRender = incomingStops.slice();
-      frozenStops = stopsToRender.slice();
-    }
+    var zoomedOut = currentZoom < 15;
+    var stopsToRender = state.stops || [];
     // sw292: cluster non-selected stops whose screen points are
     // within 34px into one numbered circle; tap zooms +2 (max 18).
     var clusters = [];
@@ -1174,28 +1166,9 @@ const MAP_HTML = `<!DOCTYPE html>
         html += '<svg width="100%" height="100%" style="position:absolute;left:0;top:0;"><polyline points="' + pts.join(' ') + '" fill="none" stroke="#5E93FF" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" opacity="0.9" /></svg>';
       }
     });
-    // sw292: DOM-tier mirror of the Singabus freeze/grey-out.
-    var domZoomedOut = zoom < 15.5;
-    var domIncomingStops = state.stops || [];
-    var domSelectedCode = null;
-    domIncomingStops.forEach(function (s) { if (s && s.selected) domSelectedCode = s.code; });
-    var domStopsToRender;
-    if (!domZoomedOut) {
-      domFrozenStops = domIncomingStops.slice();
-      domStopsToRender = domFrozenStops;
-    } else if (domFrozenStops && domFrozenStops.length) {
-      domStopsToRender = domFrozenStops.map(function (s) {
-        return Object.assign({}, s, { selected: s.code === domSelectedCode });
-      });
-      domIncomingStops.forEach(function (s) {
-        if (s && s.code === domSelectedCode && !domStopsToRender.some(function (x) { return x.code === s.code; })) {
-          domStopsToRender.push(Object.assign({}, s, { selected: true }));
-        }
-      });
-    } else {
-      domStopsToRender = domIncomingStops.slice();
-      domFrozenStops = domStopsToRender.slice();
-    }
+    // sw294: DOM-tier mirror - always live stops, grey <15.
+    var domZoomedOut = zoom < 15;
+    var domStopsToRender = state.stops || [];
     domStopsToRender.forEach(function (stop) {
       if (!stop || stop.lat == null || stop.lng == null) return;
       var w2 = slippyWorld(stop.lat, stop.lng, zoom);
@@ -1504,7 +1477,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const overpassSeqRef = useRef(0);
   useEffect(() => {
     if (!visible || !isWeb) return undefined;
-    if (!mapBounds || mapBounds.zoom < 12.5) return undefined;
+    if (!mapBounds || mapBounds.zoom < 13) return undefined;
     const directoryCount = directory?.length || 0;
     if (
       directoryCount >= 500 &&
@@ -2122,13 +2095,13 @@ export default function BusTimingsSheet({ visible, onClose }) {
       addStop(stops.find((entry) => entry.code === code) || directoryByCode.get(code));
     }
     const all = [...byCode.values()];
-    // sw277/sw289/sw290: viewport-based rendering (Singabus-style).
-    // sw289/sw290: filter the ENTIRE directory by mapBounds - not
-    // the 1500m nearbyStops radius - so panning anywhere in
-    // Singapore renders its badges at once; zoom < 12.5 hides
-    // clutter but keeps the selected stop.
+    // sw277/sw289/sw290/sw294: viewport-based rendering. Always
+    // filter directory + seed + saved stops against the current
+    // mapBounds (zoom >= 13, cap 80 nearest) so panning anywhere
+    // in Singapore loads its stops live; zoom < 13 hides clutter
+    // but keeps the selected stop.
     if (!mapBounds) return all;
-    if (mapBounds.zoom < 12.5) {
+    if (mapBounds.zoom < 13) {
       return all.filter((stop) => stop.code === selectedCode);
     }
     const viewportCenter = mapBounds.center || mapCenterCoords || center;
@@ -2160,6 +2133,21 @@ export default function BusTimingsSheet({ visible, onClose }) {
         });
       }
     }
+    // sw294: seed stops are always eligible too (pinned NP
+    // bays etc.), even if the loaded directory is incomplete.
+    for (const entry of SG_BUS_STOPS_SEED) {
+      const coords = stopCoords(entry);
+      if (!coords || !inBoundsOf(coords)) continue;
+      consider({
+        code: entry.code,
+        label: entry.label || entry.code,
+        road: entry.road || '',
+        lat: coords.lat,
+        lng: coords.lng,
+        selected: entry.code === selectedCode,
+        favorite: savedCodes.has(entry.code),
+      });
+    }
     // Saved stops not in the directory still show when on screen.
     for (const stop of all) {
       if (inBoundsOf(stop)) consider(stop);
@@ -2171,7 +2159,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
           haversineMeters(viewportCenter, b),
       );
     }
-    const capped = candidates.slice(0, 100);
+    const capped = candidates.slice(0, 80);
     if (selectedCode && !capped.some((stop) => stop.code === selectedCode)) {
       const selected = all.find((stop) => stop.code === selectedCode);
       if (selected) capped.push(selected);
