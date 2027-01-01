@@ -229,6 +229,17 @@ export default function WeekCalendar({
     const isSelected = showSelection && iso === selectedISO;
     const isDragHover = getTodoDragSession().hoverDateISO === iso;
     const eventCount = eventCountByDate.get(iso) || 0;
+    // sw217: muted gray is ONLY for spill days belonging to
+    // the previous month while the displayed month is the
+    // current real-world month. In every other month (past or
+    // future) leading/trailing adjacent-month days keep the
+    // normal in-month number style, and next-month spill days
+    // stay normal even in the current month.
+    const dayMonthOffset =
+      (day.getFullYear() - displayDate.getFullYear()) * 12 +
+      (day.getMonth() - displayDate.getMonth());
+    const mutedOutside =
+      outside && todayInMonth !== -1 && dayMonthOffset < 0;
 
     return (
       <Pressable
@@ -257,12 +268,10 @@ export default function WeekCalendar({
           <Text
             style={[
               styles.number,
-              // sw216: neighbouring-month days are muted
-              // (opacity 0.45) in BOTH the expanded grid and
-              // the collapsed 7-day strip, so the active
-              // month's days stand out (e.g. Jan 1-3 dimmed
-              // beside Dec 28-31). Still fully tappable.
-              outside && styles.numberOutside,
+              // sw217: see mutedOutside above - same rule in
+              // the collapsed strip and expanded grid (both
+              // render through here). Still fully tappable.
+              mutedOutside && styles.numberOutside,
               isToday && !isSelected && styles.numberToday,
               isSelected && styles.numberSelected,
             ]}
@@ -515,8 +524,8 @@ function createStyles(palette) {
   numberToday: {
     color: palette.accentText,
   },
-  // Neighbouring-month days completing the first/last week
-  // rows: muted gray at 45% opacity (sw216) in strip and grid.
+  // Previous-month spill days completing the first week row,
+  // current month only (sw217): muted gray at 45% opacity.
   numberOutside: {
     color: palette.textFaint,
     opacity: 0.45,
