@@ -37,8 +37,9 @@ import useKeyboardHeight, {
 import { readSavedBusStops, writeSavedBusStops } from '../data/localStore';
 
 // sw253/sw255/sw256/sw257: full-screen Singabus-style bus tracker.
-// Top ~44%: full-width dark Leaflet map (web iframe via srcDoc,
-// OneMap Night tiles with CARTO fallback) with nearby-stop pins,
+// Top ~44%: full-width dark MapLibre GL vector map (web iframe
+// via srcDoc, CARTO dark style with OpenFreeMap fallback) with
+// nearby-stop pins,
 // live GPS bus markers and route polylines. Bottom ~56%: solid
 // dark panel (#111215) with Nearby / Favorites / Search tabs, a
 // search bar, the selected-stop header (initials badge, LIVE
@@ -338,7 +339,7 @@ function busGpsCoords(bus) {
   return { lat, lng };
 }
 
-// Leaflet map document (web only, rendered via iframe srcDoc).
+// MapLibre GL map document (web only, rendered via iframe srcDoc).
 // Parent -> iframe: { type: 'bus-map-state', center, stops, buses, routeLines, userLocation }
 // Iframe -> parent: { type: 'bus-map-ready' } / { type: 'bus-stop-pick', code }
 const MAP_HTML = `<!DOCTYPE html>
@@ -346,126 +347,223 @@ const MAP_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <style>
-  html, body, #map { height: 100%; margin: 0; background: #101114; }
+  html, body, #map { height: 100%; margin: 0; background: #101114; overflow: hidden; }
+  .maplibregl-canvas { outline: none; }
+  .maplibregl-ctrl-attrib { background: rgba(10,11,13,0.55); color: #8E8E93; font-size: 9px; padding: 1px 5px; }
+  .maplibregl-ctrl-attrib a { color: #8E8E93; }
   .stop-pin {
-    width: 14px; height: 14px; border-radius: 50%;
-    background: #FFFFFF; border: 2px solid #2563EB;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.6);
+    width: 15px; height: 15px; border-radius: 50%;
+    background: #2563EB; border: 2px solid #FFFFFF;
+    box-shadow: 0 1px 5px rgba(0,0,0,0.65);
+    cursor: pointer; position: relative;
   }
-  .stop-pin.selected { background: #2563EB; border-color: #FFFFFF; width: 17px; height: 17px; }
-  .stop-pin.fav { background: #FFD60A; border-color: #8a6d00; }
-  .bus-pin {
-    width: 30px; height: 30px; border-radius: 50%;
-    background: rgba(37, 99, 235, 0.92); border: 2px solid #FFFFFF;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 16px; line-height: 1;
-    box-shadow: 0 0 0 0 rgba(94, 147, 255, 0.7);
-    animation: pulse 1.6s infinite;
+  .stop-pin.fav { background: #FFD60A; }
+  .stop-pin.selected { width: 17px; height: 17px; border-width: 2.5px; }
+  .stop-pin.selected::after {
+    content: ''; position: absolute; inset: -9px; border-radius: 50%;
+    border: 2px solid rgba(37, 99, 235, 0.85);
+    animation: stopPulse 1.6s ease-out infinite;
   }
-  @keyframes pulse {
-    0% { box-shadow: 0 0 0 0 rgba(94, 147, 255, 0.55); }
-    70% { box-shadow: 0 0 0 12px rgba(94, 147, 255, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(94, 147, 255, 0); }
+  @keyframes stopPulse {
+    0% { transform: scale(0.55); opacity: 0.9; }
+    70% { transform: scale(1.25); opacity: 0; }
+    100% { transform: scale(1.25); opacity: 0; }
   }
-  .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
+  .bus-pill {
+    background: #2563EB; color: #FFFFFF;
+    border: 1.5px solid #FFFFFF; border-radius: 999px;
+    padding: 3px 9px; font: 700 11px/1.2 -apple-system, system-ui, sans-serif;
+    white-space: nowrap; text-align: center;
+    box-shadow: 0 0 12px rgba(37,99,235,0.85), 0 2px 6px rgba(0,0,0,0.5);
+    cursor: pointer;
+  }
+  .user-dot {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #30D158; border: 3px solid #FFFFFF;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.6);
+  }
+  .bus-popup .maplibregl-popup-content {
+    background: #111215; color: #FFFFFF;
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
+    padding: 9px 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.55);
+    font: 500 13px/1.45 -apple-system, system-ui, sans-serif;
+  }
+  .bus-popup .maplibregl-popup-tip { border-top-color: #111215; border-bottom-color: #111215; }
+  .bus-popup b { font-weight: 700; }
 </style>
 </head>
 <body>
 <div id="map"></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
-  var map = L.map('map', {
-    zoomControl: false,
-    scrollWheelZoom: false,
-    attributionControl: true
-  }).setView([1.3521, 103.8198], 12);
+  if (window.maplibregl) {
+    var CARTO_DARK_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+    var FALLBACK_STYLE = 'https://openfreemap.org/styles/liberty';
 
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    subdomains: 'abcd',
-    maxZoom: 19
-  }).addTo(map);
+    var map = new maplibregl.Map({
+      container: 'map',
+      style: CARTO_DARK_STYLE,
+      center: [103.8198, 1.3521],
+      zoom: 16,
+      pitch: 25,
+      scrollZoom: false,
+      dragRotate: false,
+      boxZoom: false,
+      attributionControl: { compact: true }
+    });
 
-  var primaryTiles = L.tileLayer('https://onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png', {
-    attribution: 'OneMap &copy; SLA',
-    maxZoom: 19
-  }).addTo(map);
-  var fallbackShown = false;
-  primaryTiles.on('tileerror', function () {
-    if (!fallbackShown) { fallbackShown = true; primaryTiles.remove(); }
-  });
-
-  var stopsLayer = L.layerGroup().addTo(map);
-  var routesLayer = L.layerGroup().addTo(map);
-  var busesLayer = L.layerGroup().addTo(map);
-  var userLayer = L.layerGroup().addTo(map);
-  var lastCenterKey = '';
-
-  function esc(value) {
-    return String(value == null ? '' : value)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function renderState(state) {
-    if (!state) return;
-
-    routesLayer.clearLayers();
-    (state.routeLines || []).forEach(function (line) {
-      if (line && line.length > 1) {
-        L.polyline(line, { color: '#5E93FF', weight: 4, opacity: 0.85 }).addTo(routesLayer);
+    var styleReady = false;
+    var fallbackUsed = false;
+    map.on('load', function () { styleReady = true; applyRouteData(); });
+    map.on('styledata', function () { applyRouteData(); });
+    map.on('error', function () {
+      if (!styleReady && !fallbackUsed) {
+        fallbackUsed = true;
+        map.setStyle(FALLBACK_STYLE);
       }
     });
 
-    stopsLayer.clearLayers();
-    (state.stops || []).forEach(function (stop) {
-      var cls = 'stop-pin' + (stop.selected ? ' selected' : '') + (!stop.selected && stop.favorite ? ' fav' : '');
-      var icon = L.divIcon({ className: '', html: '<div class="' + cls + '"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
-      var marker = L.marker([stop.lat, stop.lng], { icon: icon }).addTo(stopsLayer);
-      marker.bindPopup('<b>' + esc(stop.label) + '</b><br>' + esc(stop.road) + ' &middot; Stop ' + esc(stop.code));
-      marker.on('click', function () {
-        window.parent.postMessage({ type: 'bus-stop-pick', code: String(stop.code) }, '*');
+    var lastCenterKey = '';
+    var latestRouteData = { type: 'FeatureCollection', features: [] };
+    var stopMarkers = {};
+    var busMarkers = [];
+    var userMarker = null;
+
+    function esc(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function pinClass(stop) {
+      var cls = 'stop-pin';
+      if (stop.favorite) cls += ' fav';
+      if (stop.selected) cls += ' selected';
+      return cls;
+    }
+
+    function stopPopupHtml(stop) {
+      return '<b>' + esc(stop.label) + '</b><br>' + esc(stop.road) + ' &middot; Stop ' + esc(stop.code);
+    }
+
+    function toFeature(line) {
+      var coords = [];
+      for (var i = 0; i < line.length; i++) {
+        var pt = line[i];
+        if (pt && pt.length >= 2 && isFinite(pt[0]) && isFinite(pt[1])) coords.push([pt[1], pt[0]]);
+      }
+      if (coords.length < 2) return null;
+      return { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } };
+    }
+
+    function applyRouteData() {
+      if (!styleReady) return;
+      if (!map.getStyle()) return;
+      if (!map.getSource('routes')) {
+        map.addSource('routes', { type: 'geojson', data: latestRouteData });
+        map.addLayer({
+          id: 'routes-line',
+          type: 'line',
+          source: 'routes',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#5E93FF', 'line-width': 4, 'line-opacity': 0.9 }
+        });
+      } else {
+        map.getSource('routes').setData(latestRouteData);
+      }
+    }
+
+    function renderState(state) {
+      if (!state) return;
+
+      var features = [];
+      (state.routeLines || []).forEach(function (line) {
+        if (line && line.length > 1) { var f = toFeature(line); if (f) features.push(f); }
       });
-    });
+      latestRouteData = { type: 'FeatureCollection', features: features };
+      applyRouteData();
 
-    busesLayer.clearLayers();
-    (state.buses || []).forEach(function (bus) {
-      var icon = L.divIcon({ className: '', html: '<div class="bus-pin">\\u{1F68C}</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
-      var marker = L.marker([bus.lat, bus.lng], { icon: icon }).addTo(busesLayer);
-      if (bus.label) marker.bindPopup('<b>' + esc(bus.label) + '</b>');
-    });
+      var seenStops = {};
+      (state.stops || []).forEach(function (stop) {
+        if (!stop || stop.lat == null || stop.lng == null) return;
+        var code = String(stop.code);
+        seenStops[code] = true;
+        var entry = stopMarkers[code];
+        if (entry) {
+          entry.marker.setLngLat([stop.lng, stop.lat]);
+          entry.el.className = pinClass(stop);
+          entry.popup.setHTML(stopPopupHtml(stop));
+        } else {
+          var el = document.createElement('div');
+          el.className = pinClass(stop);
+          var popup = new maplibregl.Popup({ offset: 18, closeButton: false, className: 'bus-popup' }).setHTML(stopPopupHtml(stop));
+          var marker = new maplibregl.Marker({ element: el }).setLngLat([stop.lng, stop.lat]).setPopup(popup).addTo(map);
+          el.addEventListener('click', function () {
+            window.parent.postMessage({ type: 'bus-stop-pick', code: code }, '*');
+          });
+          stopMarkers[code] = { marker: marker, el: el, popup: popup };
+        }
+      });
+      Object.keys(stopMarkers).forEach(function (code) {
+        if (!seenStops[code]) {
+          var stale = stopMarkers[code];
+          if (stale.popup.isOpen()) stale.popup.remove();
+          stale.marker.remove();
+          delete stopMarkers[code];
+        }
+      });
 
-    userLayer.clearLayers();
-    if (state.userLocation) {
-      L.circleMarker([state.userLocation.lat, state.userLocation.lng], {
-        radius: 8, color: '#FFFFFF', weight: 2, fillColor: '#30D158', fillOpacity: 1
-      }).addTo(userLayer);
-    }
+      busMarkers.forEach(function (m) { m.remove(); });
+      busMarkers = [];
+      (state.buses || []).forEach(function (bus) {
+        if (!bus || bus.lat == null || bus.lng == null) return;
+        var el = document.createElement('div');
+        el.className = 'bus-pill';
+        el.textContent = bus.label || '';
+        var marker = new maplibregl.Marker({ element: el }).setLngLat([bus.lng, bus.lat]).addTo(map);
+        if (bus.label) {
+          marker.setPopup(new maplibregl.Popup({ offset: 16, closeButton: false, className: 'bus-popup' }).setHTML('<b>' + esc(bus.label) + '</b>'));
+        }
+        busMarkers.push(marker);
+      });
 
-    if (state.center) {
-      var key = state.center.lat.toFixed(5) + ',' + state.center.lng.toFixed(5);
-      if (key !== lastCenterKey) {
-        lastCenterKey = key;
-        map.setView([state.center.lat, state.center.lng], 17, { animate: true });
+      if (state.userLocation) {
+        if (!userMarker) {
+          var uel = document.createElement('div');
+          uel.className = 'user-dot';
+          userMarker = new maplibregl.Marker({ element: uel }).setLngLat([state.userLocation.lng, state.userLocation.lat]).addTo(map);
+        } else {
+          userMarker.setLngLat([state.userLocation.lng, state.userLocation.lat]);
+        }
+      } else if (userMarker) {
+        userMarker.remove();
+        userMarker = null;
+      }
+
+      if (state.center) {
+        var key = state.center.lat.toFixed(5) + ',' + state.center.lng.toFixed(5);
+        if (key !== lastCenterKey) {
+          lastCenterKey = key;
+          map.flyTo({ center: [state.center.lng, state.center.lat], zoom: 16, duration: 1100, essential: true });
+        }
       }
     }
+
+    window.addEventListener('message', function (event) {
+      var data = event.data;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'bus-map-state') renderState(data);
+    });
+
+    window.parent.postMessage({ type: 'bus-map-ready' }, '*');
   }
-
-  window.addEventListener('message', function (event) {
-    var data = event.data;
-    if (!data || typeof data !== 'object') return;
-    if (data.type === 'bus-map-state') renderState(data);
-  });
-
-  window.parent.postMessage({ type: 'bus-map-ready' }, '*');
 </script>
 </body>
 </html>`;
-
 const TABS = [
   { id: 'nearby', label: 'Nearby', icon: 'navigate', iconOutline: 'navigate-outline' },
   { id: 'favorites', label: 'Favorites', icon: 'heart', iconOutline: 'heart-outline' },
@@ -866,7 +964,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
     }
   }, []);
 
-  // ---- Leaflet iframe bridge (web only) ----
+  // ---- MapLibre iframe bridge (web only) ----
   useEffect(() => {
     mapReadyRef.current = false;
   }, [visible]);
