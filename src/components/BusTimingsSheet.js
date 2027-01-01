@@ -306,6 +306,101 @@ async function fetchOverpassBusStops(bounds) {
   return entries;
 }
 
+// sw291: live stop-name search for when the full directory is
+// unavailable (local preview / /api 404): OneMap Elastic Search
+// + Overpass name regex, normalized to directory entries.
+function extractStopCode(...texts) {
+  for (const text of texts) {
+    const match = String(text || '').match(/\b(\d{5})\b/);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+function normalizeLiveSearchStop(code, label, road, lat, lng) {
+  const la = finiteNumber(lat);
+  const lo = finiteNumber(lng);
+  if (!code || la == null || lo == null) return null;
+  return {
+    code: String(code),
+    label: String(label || code).trim() || String(code),
+    road: String(road || '').trim(),
+    lat: la,
+    lng: lo,
+  };
+}
+
+async function fetchLiveStopSearch(rawQuery) {
+  const q = String(rawQuery || '').trim();
+  if (q.length < 2) return [];
+  const found = [];
+  const seen = new Set();
+  const consider = (entry) => {
+    if (!entry || seen.has(entry.code)) return;
+    seen.add(entry.code);
+    found.push(entry);
+  };
+  // OneMap Elastic Search (free, CORS-enabled).
+  try {
+    const oneMapUrl =
+      'https://www.onemap.gov.sg/api/common/elastic/search?searchVal=' +
+      encodeURIComponent(q) +
+      '&returnGeom=Y&getAddrDetails=Y&pageNum=1';
+    const response = await fetch(oneMapUrl);
+    if (response.ok) {
+      const json = await response.json();
+      for (const item of Array.isArray(json?.results) ? json.results : []) {
+        const code = extractStopCode(item?.SEARCHVAL, item?.ADDRESS);
+        if (!code) continue;
+        const label = String(item?.SEARCHVAL || '')
+          .replace(/\s*\d{5}\s*$/, '')
+          .trim();
+        consider(
+          normalizeLiveSearchStop(
+            code,
+            label || code,
+            item?.ADDRESS,
+            item?.LATITUDE,
+            item?.LONGITUDE,
+          ),
+        );
+      }
+    }
+  } catch (e) {}
+  // Overpass name match across Singapore.
+  try {
+    const safeRegex = q
+      .replace(/\\/g, '\\\\')
+      .replace(/[.*+?^${}()|[\]]/g, '\\$&')
+      .replace(/"/g, '');
+    const query = `[out:json][timeout:10];node["highway"="bus_stop"]["name"~"${safeRegex}",i](1.22,103.60,1.47,104.05);out 30;`;
+    const url =
+      'https://overpass-api.de/api/interpreter?data=' +
+      encodeURIComponent(query);
+    const response = await fetch(url);
+    if (response.ok) {
+      const json = await response.json();
+      for (const el of Array.isArray(json?.elements) ? json.elements : []) {
+        const tags = el?.tags || {};
+        const code =
+          extractStopCode(tags.ref) ||
+          extractStopCode(tags.name, tags['addr:street']);
+        if (!code) continue;
+        consider(
+          normalizeLiveSearchStop(
+            code,
+            tags.name || code,
+            tags['addr:street'],
+            el?.lat,
+            el?.lon,
+          ),
+        );
+      }
+    }
+  } catch (e) {}
+  return found;
+}
+
 // routes.min.json: { serviceNo: [encodedPolyline per direction] }
 let routesCache = null;
 let routesPromise = null;
@@ -1078,6 +1173,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
   selectedCodeRef.current = selectedCode;
 
   const [query, setQuery] = useState('');
+  const [liveSearchResults, setLiveSearchResults] = useState([]); // sw291
   const [directory, setDirectory] = useState(null);
   const [directoryStatus, setDirectoryStatus] = useState('idle'); // idle|loading|ready|error
   const [directorySource, setDirectorySource] = useState('network'); // sw279/sw289: network|api|overpass|seed
@@ -1087,6 +1183,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [nearMe, setNearMe] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState(null);
+  const [locationToast, setLocationToast] = useState(null); // sw291 neutral location notice
 
   const [plottedKey, setPlottedKey] = useState(null); // { no, index }
   const [routeLines, setRouteLines] = useState([]);
@@ -1386,10 +1483,81 @@ export default function BusTimingsSheet({ visible, onClose }) {
       .slice(0, 60);
   }, [directory, nearbyCenter]);
 
-  const searchResults = useMemo(
-    () => (directory && query.trim() ? rankDirectoryResults(directory, query) : []),
-    [directory, query],
-  );
+  // sw291: instant local/seeded search - never waits on the
+  // directory download; live results (when fetched) lead.
+  const searchResults = useMemo(() => {
+    const q = query.trim();
+    if (!q) return [];
+    const normalizeLocal = (stop) => {
+      if (!stop?.code) return null;
+      const coords = stopCoords(stop);
+      return {
+        code: String(stop.code),
+        label: String(stop.label || stop.code),
+        road: String(stop.road || ''),
+        lat: coords?.lat ?? stop.lat ?? null,
+        lng: coords?.lng ?? stop.lng ?? null,
+      };
+    };
+    const localPool = [
+      ...(directory || []),
+      ...(stops || []),
+      ...SG_BUS_STOPS_SEED,
+    ]
+      .map(normalizeLocal)
+      .filter(Boolean);
+    const merged = [];
+    const seen = new Set();
+    const pushStop = (stop) => {
+      if (!stop?.code || seen.has(stop.code)) return;
+      seen.add(stop.code);
+      merged.push(stop);
+    };
+    liveSearchResults.forEach(pushStop);
+    rankDirectoryResults(localPool, q).forEach(pushStop);
+    return merged.slice(0, 30);
+  }, [directory, liveSearchResults, query, stops]);
+
+  // sw291: debounced (300ms) live search only while the full
+  // directory is unavailable (<500 stops); results merge into
+  // both the search list (liveSearchResults) and directory.
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setLiveSearchResults([]);
+      return undefined;
+    }
+    if ((directory?.length || 0) >= 500) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetchLiveStopSearch(q)
+        .then((entries) => {
+          if (cancelled || !entries.length) return;
+          setLiveSearchResults(entries);
+          setDirectory((prev) => {
+            const byCode = new Map(
+              (prev || []).map((stop) => [stop.code, stop]),
+            );
+            let added = false;
+            for (const entry of entries) {
+              if (!byCode.has(entry.code)) {
+                byCode.set(entry.code, entry);
+                added = true;
+              }
+            }
+            return added ? [...byCode.values()] : prev;
+          });
+        })
+        .catch(() => {});
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // directory intentionally read at query-change time only:
+    // depending on it would refetch after every live merge.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
 
   // Red <=60m pulse: nearest directory stop to the tracked bus.
   const trackedNearStop = useMemo(() => {
@@ -1530,11 +1698,14 @@ export default function BusTimingsSheet({ visible, onClose }) {
       typeof navigator === 'undefined' ||
       !navigator.geolocation
     ) {
-      setLocationError("Location isn't available on this device.");
+      // sw291: neutral toast, never the red banner, when
+      // geolocation is unavailable/blocked in this document.
+      setLocationToast('Location blocked in preview — showing map area');
       return;
     }
     setLocating(true);
     setLocationError(null);
+    setLocationToast(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords || {};
@@ -1550,12 +1721,34 @@ export default function BusTimingsSheet({ visible, onClose }) {
         setLocating(false);
       },
       (geoError) => {
-        setLocationError(geoError?.message || 'Could not get your location.');
+        const message = String(geoError?.message || '');
+        const restricted =
+          geoError?.code === 1 ||
+          /permission|denied|policy|not allowed/i.test(message);
+        if (restricted) {
+          // sw291: permissions-policy / denied (sandboxed preview
+          // iframes) - suppress the red banner; keep showing the
+          // current map area, whose stops sort by
+          // mapCenterCoords || center via nearbyCenter.
+          setLocationError(null);
+          setLocationToast('Location blocked in preview — showing map area');
+          const fallbackCenter = mapCenterCoords || center;
+          if (fallbackCenter) setMapCenterCoords(fallbackCenter);
+        } else {
+          setLocationError(message || 'Could not get your location.');
+        }
         setLocating(false);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
-  }, []);
+  }, [center, mapCenterCoords]);
+
+  // sw291: auto-dismiss the neutral location toast.
+  useEffect(() => {
+    if (!locationToast) return undefined;
+    const timer = setTimeout(() => setLocationToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [locationToast]);
 
   const handleTapService = useCallback(async (service, index, options = {}) => {
     const no = String(service?.no || '');
@@ -2153,8 +2346,13 @@ export default function BusTimingsSheet({ visible, onClose }) {
         </Text>
       );
     }
-    if (directoryStatus === 'loading' || directoryStatus === 'idle') {
-      return <Text style={styles.listHint}>Loading stop directory…</Text>;
+    // sw291: never block on the directory download - local/seed
+    // matches (and live results) render immediately above; the
+    // hints below only show when nothing loaded matches yet.
+    if (searchResults.length) {
+      return searchResults.map((stop) =>
+        renderStopListRow(stop, stop.road || ''),
+      );
     }
     if (directoryStatus === 'error') {
       return (
@@ -2164,7 +2362,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Retry loading stop directory"
+            accessibilityLabel="Retry stop directory"
             hitSlop={6}
             onPress={() => setDirectoryStatus('idle')}
             style={styles.retryBtn}
@@ -2174,15 +2372,14 @@ export default function BusTimingsSheet({ visible, onClose }) {
         </View>
       );
     }
-    if (!searchResults.length) {
-      return (
-        <Text style={styles.listHint}>
-          No stops match “{query.trim()}”.
-        </Text>
-      );
-    }
-    return searchResults.map((stop) =>
-      renderStopListRow(stop, stop.road || ''),
+    const stillLoading =
+      directoryStatus === 'loading' || directoryStatus === 'idle';
+    return (
+      <Text style={styles.listHint}>
+        {stillLoading
+          ? `No loaded stops match “${query.trim()}” yet.`
+          : `No stops match “${query.trim()}”.`}
+      </Text>
     );
   };
 
@@ -2553,6 +2750,12 @@ export default function BusTimingsSheet({ visible, onClose }) {
                       <Text style={styles.locationError}>{locationError}</Text>
                     ) : null}
 
+                    {locationToast ? (
+                      <View style={styles.locationToast}>
+                        <Text style={styles.locationToastText}>{locationToast}</Text>
+                      </View>
+                    ) : null}
+
                     {selectedStop ? (
                       <View style={styles.stopHeader}>
                         <View style={styles.initialsBadge}>
@@ -2832,6 +3035,20 @@ function createStyles(palette) {
       color: palette.danger,
       paddingHorizontal: spacing.lg,
       paddingTop: spacing.sm,
+    },
+    locationToast: {
+      marginHorizontal: spacing.lg,
+      marginTop: spacing.sm,
+      marginBottom: spacing.xs,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.lg,
+      backgroundColor: '#2C2C2E',
+      alignSelf: 'flex-start',
+    },
+    locationToastText: {
+      fontSize: 12,
+      color: TX_DIM,
     },
     stopHeader: {
       flexDirection: 'row',
