@@ -30,6 +30,14 @@ export const EXPAND_SPRING = FAB_SETTLE_SPRING;
 export const EXPAND_LAYOUT_SPRING = { stiffness: 260, damping: 30, mass: 0.9 };
 
 /**
+ * sw224: the one spring for sheet slide-ups and mode-bar entrances
+ * (Restore sheet travel, Settings/Minigames morph progress, the
+ * Edit/Delete mode bars): a touch underdamped so the sheet lands
+ * with a whisper of overshoot like native iOS sheets.
+ */
+export const SHEET_SLIDE_SPRING = { stiffness: 240, damping: 22, mass: 0.9 };
+
+/**
  * Pencil-panel expand (category/item rename panels in TodoCard):
  * same family but well damped (zeta ~0.84) so the panel grows out
  * of the pencil and settles without the FAB spring's overshoot pop

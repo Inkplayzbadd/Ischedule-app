@@ -47,6 +47,7 @@ import {
 } from './src/utils/date';
 import {
   FAB_PRESS_IN_SPRING,
+  SHEET_SLIDE_SPRING,
   animatePressRelease,
 } from './src/utils/motion';
 import { useEvents } from './src/hooks/useEvents';
@@ -1093,39 +1094,19 @@ function AppShell() {
     setMenuOpen(false);
   }, []);
 
-  // sw222: rail taps used to queue behind the popover Modal's
-  // dismissal (presenting a Modal mid-dismissal was silently
-  // dropped on iOS). The icon rail is not a Modal, so the queue
-  // now just waits out the rail's short exit animation before
-  // presenting the sheet — same safe ordering, no 700ms stall.
-  const pendingSheetRef = useRef(null);
-  const pendingSheetTimerRef = useRef(null);
-  const flushPendingSheet = useCallback(() => {
-    if (pendingSheetTimerRef.current) {
-      clearTimeout(pendingSheetTimerRef.current);
-      pendingSheetTimerRef.current = null;
-    }
-    const present = pendingSheetRef.current;
-    pendingSheetRef.current = null;
-    if (!present) return;
-    // A beat of grace after the popover unmounts so iOS finishes
-    // tearing its view controller down before the next Modal
-    // presents (same-turn present-after-dismiss still collides).
-    setTimeout(present, 60);
+  // sw224: smooth rail-to-sheet handoff. The rail is a plain view
+  // (not a Modal), so a tapped icon now presents its sheet in the
+  // SAME frame the rail starts closing: the rail collapses (180ms)
+  // while the sheet springs up in parallel, instead of the old
+  // queue that waited ~300ms and then popped the sheet in. The
+  // queue itself only ever existed for the long-gone popover
+  // Modal's dismissal collision, which cannot happen here.
+  const presentAfterMenuClose = useCallback((present) => {
+    present();
   }, []);
-  const presentAfterMenuClose = useCallback(
-    (present) => {
-      pendingSheetRef.current = present;
-      if (pendingSheetTimerRef.current) {
-        clearTimeout(pendingSheetTimerRef.current);
-      }
-      pendingSheetTimerRef.current = setTimeout(flushPendingSheet, 240);
-    },
-    [flushPendingSheet],
-  );
 
   // Restore Data icon in the menu rail: opens the Restore Data
-  // sheet (paste-text box) once the rail has closed.
+  // sheet (paste-text box) while the rail closes in parallel.
   const handlePressRestoreMenuRow = useCallback(() => {
     closeMenu();
     presentAfterMenuClose(() => setRestoreOpen(true));
@@ -1135,7 +1116,7 @@ function AppShell() {
   // Minigames icon in the menu rail (below Restore Data): morphs
   // into the Minigames hub from this icon's rect, exactly like the
   // Settings icon morphs into Main Settings. Opens from the
-  // layout-cached icon rect once the rail has closed.
+  // layout-cached icon rect while the rail closes in parallel.
   const handlePressMinigamesMenuRow = useCallback(() => {
     setMinigamesOrigin(
       minigamesOriginRef.current || { x: 22, y: 120, width: 208, height: 36 },
@@ -1381,10 +1362,10 @@ function AppShell() {
     editDonePopAnim.setValue(1);
     editDonePopBusyRef.current = false;
     editModeDropAnim.setValue(0);
-    Animated.timing(editModeDropAnim, {
+    // sw224: the mode bar springs in on the shared sheet spring.
+    Animated.spring(editModeDropAnim, {
       toValue: 1,
-      duration: 320,
-      easing: Easing.out(Easing.cubic),
+      ...SHEET_SLIDE_SPRING,
       useNativeDriver: true,
     }).start();
   }, [editModeVisible, editModeDropAnim, editDonePopAnim]);
@@ -1396,10 +1377,10 @@ function AppShell() {
     editDonePopAnim.setValue(1);
     editDonePopBusyRef.current = false;
     deleteModeDropAnim.setValue(0);
-    Animated.timing(deleteModeDropAnim, {
+    // sw224: same sheet-spring entrance as the Edit Mode bar.
+    Animated.spring(deleteModeDropAnim, {
       toValue: 1,
-      duration: 320,
-      easing: Easing.out(Easing.cubic),
+      ...SHEET_SLIDE_SPRING,
       useNativeDriver: true,
     }).start();
   }, [deleteModeVisible, deleteModeDropAnim, editDonePopAnim]);

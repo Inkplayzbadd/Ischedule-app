@@ -19,7 +19,7 @@ import { MENU_POPOVER, palette, radius, spacing, paletteLight, useTheme } from '
 import AnchoredPopover, { MenuRow } from './AnchoredPopover';
 import SheetHeader from './SheetHeader';
 import AccentGlossFill, { GlossSheenFill } from './AccentGlossFill';
-import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+import { EXPAND_LAYOUT_SPRING, SHEET_SLIDE_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -472,21 +472,23 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     setRendered(true);
     progress.setValue(0);
     dragY.setValue(0);
-    // Shared expand spring (layout flavour: the morph rect spans
-    // the whole window, so it glides in without overshooting).
+    // sw224: the shared sheet spring drives the morph (slightly
+    // underdamped, so the surface lands with a whisper of
+    // overshoot like a native sheet). The morph surface itself is
+    // the backdrop here — its colour/opacity travel with progress.
     let settled = false;
     animateExpand(progress, 1, {
-      spring: EXPAND_LAYOUT_SPRING,
+      spring: SHEET_SLIDE_SPRING,
       useNativeDriver: false,
     }).start(() => {
       settled = true;
     });
     // Safety: if the spring's completion is ever lost on iOS, the
     // morph would strand invisible at progress 0. Force the
-    // resting frame instead of staying dead.
+    // resting frame instead of staying dead (never while closing).
     const safety = setTimeout(() => {
-      if (!settled) progress.setValue(1);
-    }, 900);
+      if (!settled && !closingRef.current) progress.setValue(1);
+    }, 1400);
     return () => clearTimeout(safety);
   }, [visible, progress]);
 
@@ -761,10 +763,10 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
       setRendered(false);
       onCloseRef.current();
     };
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: 260,
-      easing: Easing.inOut(Easing.cubic),
+    // sw224: reverse on the same sheet spring (was a 260ms timing),
+    // unmounting only when it settles.
+    animateExpand(progress, 0, {
+      spring: SHEET_SLIDE_SPRING,
       useNativeDriver: false,
     }).start(({ finished }) => {
       if (finished) finishClose();
@@ -772,7 +774,7 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
     // Safety: never leave an invisible-but-mounted Modal
     // swallowing touches if the completion callback is lost.
     // Cleared on the next open.
-    closeSafetyRef.current = setTimeout(finishClose, 450);
+    closeSafetyRef.current = setTimeout(finishClose, 1100);
   }, [progress]);
 
   const dragHandlers = useMemo(

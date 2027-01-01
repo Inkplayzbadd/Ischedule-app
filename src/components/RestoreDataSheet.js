@@ -26,7 +26,7 @@ import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { DangerGlossFill } from './AccentGlossFill';
 import SheetHeader from './SheetHeader';
 import { parseRestoreText } from '../utils/restoreTextParser';
-import { EXPAND_LAYOUT_SPRING, animateExpand } from '../utils/motion';
+import { EXPAND_LAYOUT_SPRING, SHEET_SLIDE_SPRING, animateExpand } from '../utils/motion';
 import { placeCursorAtEnd } from '../utils/textInputCursor';
 import { scrollToFocusedInput, MODAL_SCROLL_WEB_STYLE } from '../hooks/useKeyboardHeight';
 import {
@@ -182,7 +182,11 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
     }
   };
 
-  // Reset + spring in whenever the sheet opens: a blank text box.
+  // sw224: reset + spring in whenever the sheet opens: a blank
+  // text box. Sheet travels a full window height from off-screen
+  // (a literal 360px would leave this 74%-tall sheet hanging
+  // partly on-screen) on the shared sheet spring; the backdrop
+  // fades 0->1 over 220ms in parallel.
   useEffect(() => {
     if (!visible) return;
     closingRef.current = false;
@@ -205,7 +209,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
     sheetY.setValue(windowHeightRef.current);
     heightAnim.setValue(startHeight);
     backdropAnim.setValue(0);
-    animateExpand(sheetY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
+    animateExpand(sheetY, 0, { spring: SHEET_SLIDE_SPRING }).start();
     Animated.timing(backdropAnim, {
       toValue: 1,
       duration: 220,
@@ -280,7 +284,7 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
     closingRef.current = true;
     setDrag(null);
     animateExpand(sheetY, windowHeightRef.current, {
-      spring: EXPAND_LAYOUT_SPRING,
+      spring: SHEET_SLIDE_SPRING,
     }).start(({ finished }) => {
       if (finished) onCloseRef.current();
     });
@@ -305,11 +309,11 @@ export default function RestoreDataSheet({ visible, onClose, onSave, currentText
           if (gesture.dy > 90 || gesture.vy > 0.5) {
             animateClose();
           } else {
-            animateExpand(sheetY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
+            animateExpand(sheetY, 0, { spring: SHEET_SLIDE_SPRING }).start();
           }
         },
         onPanResponderTerminate: () => {
-          animateExpand(sheetY, 0, { spring: EXPAND_LAYOUT_SPRING }).start();
+          animateExpand(sheetY, 0, { spring: SHEET_SLIDE_SPRING }).start();
         },
       }),
     [sheetY, animateClose],
