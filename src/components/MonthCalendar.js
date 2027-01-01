@@ -19,8 +19,9 @@ const CELL_H = 48;
 /**
  * Month grid used inside the event editor to pick which day(s) an event
  * belongs to. Tap dates to add/remove them (multi-date events);
- * double-clicking a selected date while several are selected keeps
- * only that date. Or
+ * double-tapping a date (2 taps within 320ms) selects only that date;
+ * triple-tapping another date (3 taps within 450ms) fills the whole
+ * inclusive range from the pre-existing anchor date to that date. Or
  * press and slide across dates to select the whole span in between -
  * the highlight stretches to cover the dragged range like a squash.
  * A slide that starts on a fresh date adds its span to whatever is
@@ -77,7 +78,9 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
   const dragSelRef = useRef(null); // { fixed, others, pendingFixed, base, runStart, runEnd }
   const pendingRef = useRef(null); // { x0, y0, lastX, lastY } awaiting measurement
   const suppressTapRef = useRef(false);
-  const lastTapRef = useRef(null); // { iso, time, wasSelected } for double-click-to-keep-only
+  // sw218 tap sequence: { iso, count, firstTime, anchorISO } for
+  // double-tap reset / triple-tap range fill on one cell.
+  const tapSeqRef = useRef(null);
   const suppressTimerRef = useRef(null);
   const [dragActive, setDragActive] = useState(false);
   const onChangeRef = useRef(onChange);
@@ -215,7 +218,7 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
           Math.abs(gesture.dx) >= Math.abs(gesture.dy) * 0.7,
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (_event, gesture) => {
-          lastTapRef.current = null;
+          tapSeqRef.current = null;
           if (suppressTimerRef.current) {
             clearTimeout(suppressTimerRef.current);
             suppressTimerRef.current = null;
@@ -328,25 +331,65 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
     [],
   );
 
+  // Anchor for a triple-tap range fill: the existing selected date
+  // the range should start from. A single selected date is its own
+  // anchor; outside a span, the far endpoint (so the filled range
+  // covers the existing selection); inside a span, the nearest
+  // selected date. The target itself when it is already selected.
+  const pickTapRangeAnchor = (sortedValues, targetISO) => {
+    if (!sortedValues.length) return null;
+    if (sortedValues.includes(targetISO)) return targetISO;
+    if (targetISO < sortedValues[0]) return sortedValues[sortedValues.length - 1];
+    if (targetISO > sortedValues[sortedValues.length - 1]) return sortedValues[0];
+    let nearest = sortedValues[0];
+    let nearestGap = Infinity;
+    sortedValues.forEach((d) => {
+      const gap = Math.abs(fromISODate(d) - fromISODate(targetISO)) / 86400000;
+      if (gap < nearestGap) {
+        nearestGap = gap;
+        nearest = d;
+      }
+    });
+    return nearest;
+  };
+
   const toggleDate = (iso) => {
-    if (suppressTapRef.current) return;
+    if (suppressTapRef.current) {
+      tapSeqRef.current = null;
+      return;
+    }
     const now = Date.now();
-    const last = lastTapRef.current;
-    const wasSelected = valuesRef.current.includes(iso);
-    lastTapRef.current = { iso, time: now, wasSelected };
-    if (
-      last &&
-      last.iso === iso &&
-      now - last.time < 350 &&
-      last.wasSelected &&
-      valuesRef.current.length > 1
-    ) {
-      // Double-click a selected date while several are selected:
-      // remove all the others, keep only the clicked date.
-      lastTapRef.current = null;
+    const valuesBefore = [...valuesRef.current].sort();
+    const prevSeq = tapSeqRef.current;
+    const inSeq =
+      prevSeq && prevSeq.iso === iso && now - prevSeq.firstTime <= 450;
+    const count = inSeq ? prevSeq.count + 1 : 1;
+    const firstTime = inSeq ? prevSeq.firstTime : now;
+    // The anchor is captured from the selection BEFORE this tap
+    // sequence began, so tap 2's reset-to-single (below) cannot
+    // lose the date a following tap 3 must fill the range from.
+    const anchorISO = inSeq
+      ? prevSeq.anchorISO
+      : pickTapRangeAnchor(valuesBefore, iso);
+    tapSeqRef.current = { iso, count, firstTime, anchorISO };
+
+    if (count >= 3 && now - firstTime <= 450) {
+      // sw218 triple-tap: fill the entire inclusive range from
+      // the anchor date through this date, either direction.
+      const range = rangeBetween(anchorISO, iso);
+      onChangeRef.current(range && range.length ? range : [iso]);
+      return;
+    }
+    if (count === 2 && now - firstTime <= 320) {
+      // sw218 double-tap: deselect everything else and select
+      // only this date. (A third tap inside the 450ms window
+      // still converts this into the range fill above, using
+      // the anchor captured at the sequence start.)
       onChangeRef.current([iso]);
       return;
     }
+    // Ordinary single tap: toggle this date in/out of the
+    // selection (never removing the last selected date).
     const next = new Set(valuesRef.current);
     if (next.has(iso)) {
       if (next.size > 1) next.delete(iso);
@@ -359,6 +402,7 @@ export default function MonthCalendar({ values = [], onChange, bare = false }) {
   const clearDates = () => {
     dragSelRef.current = null;
     anchorRef.current = null;
+    tapSeqRef.current = null;
     onChangeRef.current([]);
   };
 
