@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -32,15 +38,18 @@ import useKeyboardHeight, {
 } from '../hooks/useKeyboardHeight';
 import { readSavedBusStops, writeSavedBusStops } from '../data/localStore';
 
-// sw253: Live SG bus arrivals. Saved stops live under
+// sw253/sw255: full SG bus tracker. Favorite stops persist under
 // @ischedule/busStops/v1; arrivals come from the BusRouter SG
-// ArriveLa2 proxy (LTA DataMall) and the searchable stop
-// directory from BusRouter's published stops file. The directory
-// is fetched once on first search and cached for the session.
+// ArriveLa2 proxy (LTA DataMall); the searchable stop directory
+// and per-service route polylines come from BusRouter's published
+// data files. On web the dark map is a Leaflet iframe (srcDoc)
+// fed over postMessage; pin taps post back the stop code.
 const STOPS_DIRECTORY_URL = 'https://data.busrouter.sg/v1/stops.min.json';
+const ROUTES_URL = 'https://data.busrouter.sg/v1/routes.min.json';
 const arrivalsUrlFor = (code) =>
   `https://arrivelah2.busrouter.sg/?id=${encodeURIComponent(code)}`;
-const REFRESH_INTERVAL_MS = 30000;
+const REFRESH_INTERVAL_MS = 20000;
+const NEARBY_RADIUS_M = 600;
 
 const LOAD_COLORS = {
   SEA: '#30D158',
@@ -63,16 +72,54 @@ function formatClock(date) {
   )}`;
 }
 
+function finiteNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function stopCoords(stop) {
+  if (!stop) return null;
+  const lat = finiteNumber(stop.lat);
+  const lng = finiteNumber(stop.lng);
+  return lat != null && lng != null ? { lat, lng } : null;
+}
+
+function haversineMeters(a, b) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(a.lat)) *
+      Math.cos(toRad(b.lat)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+function formatDistance(meters) {
+  if (meters == null || !Number.isFinite(meters)) return '';
+  return meters < 1000
+    ? `${Math.round(meters)} m`
+    : `${(meters / 1000).toFixed(1)} km`;
+}
+
 // data.busrouter.sg stops format: { code: [lng, lat, name, road] }
 function normalizeDirectory(json) {
   if (!json || typeof json !== 'object') return [];
   const list = [];
   for (const [code, entry] of Object.entries(json)) {
     if (!Array.isArray(entry)) continue;
-    const name = String(entry[2] || '').trim();
+    const label = String(entry[2] || '').trim();
     const road = String(entry[3] || '').trim();
-    if (!name && !road) continue;
-    list.push({ code: String(code), name: name || String(code), road });
+    if (!label && !road) continue;
+    list.push({
+      code: String(code),
+      label: label || String(code),
+      road,
+      lat: finiteNumber(entry[1]),
+      lng: finiteNumber(entry[0]),
+    });
   }
   return list;
 }
@@ -100,13 +147,72 @@ async function loadStopsDirectory() {
   return directoryPromise;
 }
 
+// routes.min.json: { serviceNo: [encodedPolyline per direction] }
+let routesCache = null;
+let routesPromise = null;
+
+function decodePolyline(encoded) {
+  const points = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  const len = String(encoded || '').length;
+  while (index < len) {
+    let shift = 0;
+    let result = 0;
+    let byte = 0;
+    do {
+      byte = String(encoded).charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < len);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+    shift = 0;
+    result = 0;
+    do {
+      byte = String(encoded).charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < len);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+    points.push([lat / 1e5, lng / 1e5]);
+  }
+  return points;
+}
+
+async function loadRouteLines(serviceNo) {
+  if (!serviceNo) return [];
+  if (!routesCache) {
+    if (!routesPromise) {
+      routesPromise = fetch(ROUTES_URL)
+        .then((response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json();
+        })
+        .then((json) => {
+          routesCache = json && typeof json === 'object' ? json : {};
+          return routesCache;
+        })
+        .catch((e) => {
+          routesPromise = null;
+          throw e;
+        });
+    }
+    await routesPromise;
+  }
+  const lines = routesCache?.[serviceNo];
+  if (!Array.isArray(lines)) return [];
+  return lines
+    .map((encoded) => decodePolyline(encoded))
+    .filter((line) => line.length > 1);
+}
+
 function rankDirectoryResults(list, query, savedCodes) {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const scored = [];
   for (const stop of list) {
-    if (savedCodes.has(stop.code)) continue;
-    const name = stop.name.toLowerCase();
+    const name = stop.label.toLowerCase();
     const road = stop.road.toLowerCase();
     let score = -1;
     if (stop.code === q) score = 0;
@@ -119,8 +225,8 @@ function rankDirectoryResults(list, query, savedCodes) {
   scored.sort(
     (a, b) =>
       a.score - b.score ||
-      a.stop.name.localeCompare(b.stop.name) ||
-      a.stop.code.localeCompare(b.stop.code),
+      a.label.localeCompare(b.label) ||
+      a.code.localeCompare(b.code),
   );
   return scored.slice(0, 15).map((entry) => entry.stop);
 }
@@ -165,6 +271,141 @@ function loadColorFor(bus) {
   return LOAD_COLORS[load] || null;
 }
 
+function busGpsCoords(bus) {
+  if (!bus || typeof bus !== 'object') return null;
+  const lat = finiteNumber(bus.lat ?? bus.latitude);
+  const lng = finiteNumber(bus.lng ?? bus.longitude);
+  return lat != null && lng != null ? { lat, lng } : null;
+}
+
+// Leaflet map document (web only, rendered via iframe srcDoc).
+// Parent -> iframe: { type: 'bus-map-state', center, stops, buses, routeLines, userLocation }
+// Iframe -> parent: { type: 'bus-map-ready' } / { type: 'bus-stop-pick', code }
+const MAP_HTML = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  html, body, #map { height: 100%; margin: 0; background: #101114; }
+  .stop-pin {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #FFFFFF; border: 2px solid #2563EB;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.6);
+  }
+  .stop-pin.selected { background: #2563EB; border-color: #FFFFFF; width: 17px; height: 17px; }
+  .stop-pin.fav { background: #FFD60A; border-color: #8a6d00; }
+  .bus-pin {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: rgba(37, 99, 235, 0.92); border: 2px solid #FFFFFF;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; line-height: 1;
+    box-shadow: 0 0 0 0 rgba(94, 147, 255, 0.7);
+    animation: pulse 1.6s infinite;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(94, 147, 255, 0.55); }
+    70% { box-shadow: 0 0 0 12px rgba(94, 147, 255, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(94, 147, 255, 0); }
+  }
+  .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  var map = L.map('map', {
+    zoomControl: true,
+    scrollWheelZoom: false,
+    attributionControl: true
+  }).setView([1.3521, 103.8198], 12);
+
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    subdomains: 'abcd',
+    maxZoom: 19
+  }).addTo(map);
+
+  var primaryTiles = L.tileLayer('https://onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png', {
+    attribution: 'OneMap &copy; SLA',
+    maxZoom: 19
+  }).addTo(map);
+  var fallbackShown = false;
+  primaryTiles.on('tileerror', function () {
+    if (!fallbackShown) { fallbackShown = true; primaryTiles.remove(); }
+  });
+
+  var stopsLayer = L.layerGroup().addTo(map);
+  var routesLayer = L.layerGroup().addTo(map);
+  var busesLayer = L.layerGroup().addTo(map);
+  var userLayer = L.layerGroup().addTo(map);
+  var lastCenterKey = '';
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderState(state) {
+    if (!state) return;
+
+    routesLayer.clearLayers();
+    (state.routeLines || []).forEach(function (line) {
+      if (line && line.length > 1) {
+        L.polyline(line, { color: '#5E93FF', weight: 4, opacity: 0.85 }).addTo(routesLayer);
+      }
+    });
+
+    stopsLayer.clearLayers();
+    (state.stops || []).forEach(function (stop) {
+      var cls = 'stop-pin' + (stop.selected ? ' selected' : '') + (!stop.selected && stop.favorite ? ' fav' : '');
+      var icon = L.divIcon({ className: '', html: '<div class="' + cls + '"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+      var marker = L.marker([stop.lat, stop.lng], { icon: icon }).addTo(stopsLayer);
+      marker.bindPopup('<b>' + esc(stop.label) + '</b><br>' + esc(stop.road) + ' &middot; Stop ' + esc(stop.code));
+      marker.on('click', function () {
+        window.parent.postMessage({ type: 'bus-stop-pick', code: String(stop.code) }, '*');
+      });
+    });
+
+    busesLayer.clearLayers();
+    (state.buses || []).forEach(function (bus) {
+      var icon = L.divIcon({ className: '', html: '<div class="bus-pin">\\u{1F68C}</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+      var marker = L.marker([bus.lat, bus.lng], { icon: icon }).addTo(busesLayer);
+      if (bus.label) marker.bindPopup('<b>' + esc(bus.label) + '</b>');
+    });
+
+    userLayer.clearLayers();
+    if (state.userLocation) {
+      L.circleMarker([state.userLocation.lat, state.userLocation.lng], {
+        radius: 8, color: '#FFFFFF', weight: 2, fillColor: '#30D158', fillOpacity: 1
+      }).addTo(userLayer);
+    }
+
+    if (state.center) {
+      var key = state.center.lat.toFixed(5) + ',' + state.center.lng.toFixed(5);
+      if (key !== lastCenterKey) {
+        lastCenterKey = key;
+        map.setView([state.center.lat, state.center.lng], 17, { animate: true });
+      }
+    }
+  }
+
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'bus-map-state') renderState(data);
+  });
+
+  window.parent.postMessage({ type: 'bus-map-ready' }, '*');
+</script>
+</body>
+</html>`;
+
 export default function BusTimingsSheet({ visible, onClose }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
@@ -172,6 +413,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const keyboardHeight = useKeyboardHeight();
   const sheetMaxHeight = useSheetMaxHeight();
   const { panY, panHandlers, enter } = useSwipeDismiss(onClose, visible);
+  const isWeb = Platform.OS === 'web';
 
   const [stops, setStops] = useState([]);
   const [stopsLoaded, setStopsLoaded] = useState(false);
@@ -189,6 +431,20 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [directory, setDirectory] = useState(null);
   const [directoryStatus, setDirectoryStatus] = useState('idle'); // idle|loading|ready|error
 
+  const [userLocation, setUserLocation] = useState(null);
+  const [nearMe, setNearMe] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState(null);
+
+  const [plottedKey, setPlottedKey] = useState(null); // { no, index }
+  const [routeLines, setRouteLines] = useState([]);
+  const [routeStatus, setRouteStatus] = useState('idle'); // idle|loading|ready|none
+
+  const scrollRef = useRef(null);
+  const iframeRef = useRef(null);
+  const mapReadyRef = useRef(false);
+  const [mapReadyTick, setMapReadyTick] = useState(0);
+
   // Load saved stops on every open (fresh seeds on first ever run).
   useEffect(() => {
     if (!visible) return undefined;
@@ -198,22 +454,32 @@ export default function BusTimingsSheet({ visible, onClose }) {
       if (cancelled) return;
       setStops(saved);
       setStopsLoaded(true);
-      setSelectedCode((prev) =>
-        saved.some((stop) => stop.code === prev)
-          ? prev
-          : saved[0]?.code || null,
-      );
+      setSelectedCode((prev) => prev || saved[0]?.code || null);
     })();
     return () => {
       cancelled = true;
     };
   }, [visible]);
 
+  // Simpler selection default: keep any previous selection, else
+  // fall back to the first favorite once stops load.
+  useEffect(() => {
+    if (!visible || !stopsLoaded) return;
+    setSelectedCode((prev) => {
+      if (prev) return prev;
+      return stops[0]?.code || null;
+    });
+  }, [visible, stopsLoaded, stops]);
+
   // Fresh sheet state on open: no edit mode, no leftover search.
   useEffect(() => {
     if (!visible) return;
     setEditMode(false);
     setQuery('');
+    setNearMe(false);
+    setPlottedKey(null);
+    setRouteLines([]);
+    setRouteStatus('idle');
   }, [visible]);
 
   const fetchArrivals = useCallback(async (code) => {
@@ -238,17 +504,21 @@ export default function BusTimingsSheet({ visible, onClose }) {
     }
   }, []);
 
-  // Fetch on selection/open, then auto-refresh every 30s while open.
+  // Fetch on selection/open, then auto-refresh every 20s while open.
   useEffect(() => {
     if (!visible || !selectedCode) return undefined;
     fetchArrivals(selectedCode);
-    const timer = setInterval(() => fetchArrivals(selectedCode), REFRESH_INTERVAL_MS);
+    const timer = setInterval(
+      () => fetchArrivals(selectedCode),
+      REFRESH_INTERVAL_MS,
+    );
     return () => clearInterval(timer);
   }, [visible, selectedCode, fetchArrivals]);
 
-  // Stop directory loads lazily on the first non-empty search.
+  // Directory loads lazily on first open/search and is then cached
+  // for the session (module-level), powering search + map pins.
   useEffect(() => {
-    if (!visible || !query.trim() || directoryStatus !== 'idle') return;
+    if (!visible || directoryStatus !== 'idle') return undefined;
     let cancelled = false;
     setDirectoryStatus('loading');
     loadStopsDirectory()
@@ -263,12 +533,59 @@ export default function BusTimingsSheet({ visible, onClose }) {
     return () => {
       cancelled = true;
     };
-  }, [visible, query, directoryStatus]);
+  }, [visible, directoryStatus]);
 
   const savedCodes = useMemo(
     () => new Set(stops.map((stop) => stop.code)),
     [stops],
   );
+
+  const directoryByCode = useMemo(() => {
+    const map = new Map();
+    for (const entry of directory || []) map.set(entry.code, entry);
+    return map;
+  }, [directory]);
+
+  const selectedStop = useMemo(() => {
+    if (!selectedCode) return null;
+    const saved = stops.find((stop) => stop.code === selectedCode);
+    if (saved) {
+      // Saved entries may predate coords; enrich from directory.
+      const fromDirectory = directoryByCode.get(selectedCode);
+      const coords = stopCoords(saved) || stopCoords(fromDirectory);
+      return {
+        ...saved,
+        road: saved.road || fromDirectory?.road || '',
+        lat: coords?.lat ?? saved.lat ?? null,
+        lng: coords?.lng ?? saved.lng ?? null,
+      };
+    }
+    return directoryByCode.get(selectedCode) || null;
+  }, [directoryByCode, selectedCode, stops]);
+
+  const selectedCoords = useMemo(
+    () => stopCoords(selectedStop),
+    [selectedStop],
+  );
+
+  const center = useMemo(() => {
+    if (nearMe && userLocation) return userLocation;
+    return selectedCoords;
+  }, [nearMe, selectedCoords, userLocation]);
+
+  const nearbyStops = useMemo(() => {
+    if (!center || !directory) return [];
+    return directory
+      .map((entry) => {
+        const coords = stopCoords(entry);
+        if (!coords) return null;
+        const distance = haversineMeters(center, coords);
+        return distance <= NEARBY_RADIUS_M ? { ...entry, distance } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, 20);
+  }, [center, directory]);
 
   const searchResults = useMemo(
     () =>
@@ -278,51 +595,261 @@ export default function BusTimingsSheet({ visible, onClose }) {
     [directory, query, savedCodes],
   );
 
+  const plottedService = useMemo(() => {
+    if (!plottedKey) return null;
+    const direct = services[plottedKey.index];
+    if (direct && String(direct?.no) === plottedKey.no) return direct;
+    return services.find((s) => String(s?.no) === plottedKey.no) || null;
+  }, [plottedKey, services]);
+
+  const plottedBuses = useMemo(() => {
+    if (!plottedService) return [];
+    return [plottedService.next, plottedService.next2, plottedService.next3]
+      .map((bus, slot) => {
+        const coords = busGpsCoords(bus);
+        if (!coords) return null;
+        return {
+          ...coords,
+          label: `${plottedService.no} · ${arrivalLabel(bus, nowTick)}`,
+          slot,
+        };
+      })
+      .filter(Boolean);
+  }, [nowTick, plottedService]);
+
+  const gpsMissing = Boolean(
+    plottedKey && plottedService && plottedBuses.length === 0,
+  );
+
+  const selectStop = useCallback((code) => {
+    if (!code) return;
+    setSelectedCode(code);
+    setNearMe(false);
+    setPlottedKey(null);
+    setRouteLines([]);
+    setRouteStatus('idle');
+  }, []);
+
   const persistStops = useCallback(async (next) => {
     setStops(next);
     await writeSavedBusStops(next);
   }, []);
 
+  const toggleFavorite = useCallback(
+    async (stopLike) => {
+      const code = String(stopLike?.code || '').trim();
+      if (!code) return;
+      if (savedCodes.has(code)) {
+        await persistStops(stops.filter((stop) => stop.code !== code));
+      } else {
+        const fromDirectory = directoryByCode.get(code);
+        const source = { ...fromDirectory, ...stopLike };
+        const lat = finiteNumber(source.lat);
+        const lng = finiteNumber(source.lng);
+        await persistStops([
+          ...stops,
+          {
+            code,
+            label: String(source.label || source.name || code).trim() || code,
+            road: String(source.road || '').trim(),
+            lat,
+            lng,
+          },
+        ]);
+      }
+    },
+    [directoryByCode, persistStops, savedCodes, stops],
+  );
+
   const handleRemoveStop = useCallback(
     async (code) => {
-      const next = stops.filter((stop) => stop.code !== code);
-      await persistStops(next);
-      if (code === selectedCode) {
-        setSelectedCode(next[0]?.code || null);
-        setServices([]);
-        setError(null);
-        setLastUpdated(null);
+      await persistStops(stops.filter((stop) => stop.code !== code));
+      if (!stops.filter((stop) => stop.code !== code).length) {
+        setEditMode(false);
       }
-      if (!next.length) setEditMode(false);
     },
-    [persistStops, selectedCode, stops],
+    [persistStops, stops],
   );
 
-  const handleAddStop = useCallback(
-    async (entry) => {
-      if (savedCodes.has(entry.code)) return;
-      const next = [
-        ...stops,
-        { code: entry.code, label: entry.name || entry.code },
-      ];
-      await persistStops(next);
-      setSelectedCode(entry.code);
+  const handleSelectSearchResult = useCallback(
+    (entry) => {
+      selectStop(entry.code);
       setQuery('');
     },
-    [persistStops, savedCodes, stops],
+    [selectStop],
   );
 
-  const selectedStop = useMemo(
-    () => stops.find((stop) => stop.code === selectedCode) || null,
-    [stops, selectedCode],
+  const handleNearMe = useCallback(() => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.geolocation
+    ) {
+      setLocationError("Location isn't available on this device.");
+      return;
+    }
+    setLocating(true);
+    setLocationError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords || {};
+        if (finiteNumber(latitude) == null || finiteNumber(longitude) == null) {
+          setLocationError('Could not determine your location.');
+        } else {
+          setUserLocation({ lat: latitude, lng: longitude });
+          setNearMe(true);
+          setPlottedKey(null);
+          setRouteLines([]);
+          setRouteStatus('idle');
+        }
+        setLocating(false);
+      },
+      (geoError) => {
+        setLocationError(geoError?.message || 'Could not get your location.');
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  }, []);
+
+  const handleTapService = useCallback(
+    async (service, index) => {
+      const no = String(service?.no || '');
+      setPlottedKey({ no, index });
+      setRouteLines([]);
+      setRouteStatus('loading');
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      try {
+        const lines = await loadRouteLines(no);
+        setRouteLines(lines);
+        setRouteStatus(lines.length ? 'ready' : 'none');
+      } catch (e) {
+        setRouteLines([]);
+        setRouteStatus('none');
+      }
+    },
+    [],
   );
+
+  // ---- Leaflet iframe bridge (web only) ----
+  useEffect(() => {
+    mapReadyRef.current = false;
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible || !isWeb || typeof window === 'undefined') return undefined;
+    const handler = (event) => {
+      const data = event?.data;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'bus-map-ready') {
+        mapReadyRef.current = true;
+        setMapReadyTick((t) => t + 1);
+      } else if (data.type === 'bus-stop-pick' && typeof data.code === 'string') {
+        selectStop(data.code);
+      }
+    };
+    window.addEventListener('message', handler);
+    return () => window.removeEventListener('message', handler);
+  }, [isWeb, selectStop, visible]);
+
+  const mapPins = useMemo(
+    () =>
+      nearbyStops.map((stop) => ({
+        code: stop.code,
+        label: stop.label,
+        road: stop.road,
+        lat: stop.lat,
+        lng: stop.lng,
+        selected: stop.code === selectedCode,
+        favorite: savedCodes.has(stop.code),
+      })),
+    [nearbyStops, savedCodes, selectedCode],
+  );
+
+  const mapStateKey = useMemo(
+    () =>
+      JSON.stringify({
+        center,
+        pins: mapPins,
+        buses: plottedBuses,
+        routeLines,
+        userLocation: nearMe ? userLocation : null,
+      }),
+    [center, mapPins, nearMe, plottedBuses, routeLines, userLocation],
+  );
+
+  useEffect(() => {
+    if (!visible || !isWeb || !mapReadyRef.current) return;
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(
+      {
+        type: 'bus-map-state',
+        center,
+        stops: mapPins,
+        buses: plottedBuses,
+        routeLines,
+        userLocation: nearMe ? userLocation : null,
+      },
+      '*',
+    );
+  }, [
+    center,
+    isWeb,
+    mapPins,
+    mapReadyTick,
+    mapStateKey,
+    nearMe,
+    plottedBuses,
+    routeLines,
+    userLocation,
+    visible,
+  ]);
+
+  const renderStarButton = (stopLike, size = 20) => {
+    const isFav = savedCodes.has(stopLike.code);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          isFav
+            ? `Remove ${stopLike.label || stopLike.code} from favorites`
+            : `Favorite ${stopLike.label || stopLike.code}`
+        }
+        accessibilityState={{ selected: isFav }}
+        hitSlop={8}
+        onPress={() => toggleFavorite(stopLike)}
+        style={styles.starBtn}
+      >
+        <Ionicons
+          name={isFav ? 'star' : 'star-outline'}
+          size={size}
+          color={isFav ? '#FFD60A' : palette.textFaint}
+        />
+      </Pressable>
+    );
+  };
 
   const renderServiceCard = (service, serviceIndex) => {
     const buses = [service?.next, service?.next2, service?.next3];
     const nextLoad = String(service?.next?.load || '').toUpperCase();
     const deck = String(service?.next?.type || '').toUpperCase();
+    const isPlotted =
+      plottedKey &&
+      plottedKey.no === String(service?.no || '') &&
+      plottedKey.index === serviceIndex;
     return (
-      <View key={`${service?.no || 'svc'}-${serviceIndex}`} style={styles.serviceCard}>
+      <Pressable
+        key={`${service?.no || 'svc'}-${serviceIndex}`}
+        accessibilityRole="button"
+        accessibilityLabel={`Service ${service?.no || ''}. Tap to show live buses and route on the map`}
+        accessibilityState={{ selected: Boolean(isPlotted) }}
+        onPress={() => handleTapService(service, serviceIndex)}
+        style={({ pressed }) => [
+          styles.serviceCard,
+          isPlotted && styles.serviceCardPlotted,
+          pressed && styles.pressed,
+        ]}
+      >
         <View style={styles.serviceHeader}>
           <View style={styles.serviceBadge}>
             <Text style={styles.serviceBadgeText}>{service?.no || '—'}</Text>
@@ -346,6 +873,12 @@ export default function BusTimingsSheet({ visible, onClose }) {
               </Text>
             </View>
           ) : null}
+          <Ionicons
+            name="locate-outline"
+            size={16}
+            color={isPlotted ? palette.accentText : palette.textFaint}
+            style={styles.serviceLocateIcon}
+          />
         </View>
         <View style={styles.arrivalsRow}>
           {buses.map((bus, busIndex) => {
@@ -376,6 +909,37 @@ export default function BusTimingsSheet({ visible, onClose }) {
             );
           })}
         </View>
+      </Pressable>
+    );
+  };
+
+  const renderMap = () => {
+    if (isWeb) {
+      return (
+        <View style={styles.mapCard}>
+          {React.createElement('iframe', {
+            ref: (el) => {
+              iframeRef.current = el;
+            },
+            srcDoc: MAP_HTML,
+            title: 'Bus stop map',
+            style: {
+              border: '0',
+              width: '100%',
+              height: '100%',
+              display: 'block',
+            },
+          })}
+        </View>
+      );
+    }
+    return (
+      <View style={[styles.mapCard, styles.mapFallback]}>
+        <Ionicons name="map-outline" size={36} color={palette.textFaint} />
+        <Text style={styles.mapFallbackText}>Map is available in the web app.</Text>
+        <Text style={styles.mapFallbackSub}>
+          Nearby stops are listed below.
+        </Text>
       </View>
     );
   };
@@ -450,6 +1014,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
                 cancelAccessibilityLabel="Close bus timings"
               />
               <ScrollView
+                ref={scrollRef}
                 dataSet={{ modalScroll: true }}
                 style={[styles.scroll, MODAL_SCROLL_WEB_STYLE]}
                 contentContainerStyle={[
@@ -484,7 +1049,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
                               accessibilityState={{ selected: isSelected }}
                               delayLongPress={350}
                               onLongPress={() => setEditMode(true)}
-                              onPress={() => setSelectedCode(stop.code)}
+                              onPress={() => selectStop(stop.code)}
                               style={styles.stopPillMain}
                             >
                               <Text
@@ -521,7 +1086,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
                       })}
                       {!stops.length ? (
                         <Text style={styles.noStopsText}>
-                          No saved stops yet — search below to add one.
+                          No favorite stops yet — search below to add one.
                         </Text>
                       ) : null}
                     </ScrollView>
@@ -549,10 +1114,39 @@ export default function BusTimingsSheet({ visible, onClose }) {
                           {loading ? 'Refreshing…' : 'Refresh'}
                         </Text>
                       </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Center map on my location"
+                        disabled={locating}
+                        onPress={handleNearMe}
+                        style={({ pressed }) => [
+                          styles.nearMeBtn,
+                          pressed && styles.pressed,
+                          locating && styles.disabled,
+                        ]}
+                      >
+                        {locating ? (
+                          <ActivityIndicator size="small" color={palette.accentText} />
+                        ) : (
+                          <Ionicons
+                            name="locate-outline"
+                            size={18}
+                            color={nearMe ? palette.accentText : palette.textDim}
+                          />
+                        )}
+                        <Text
+                          style={[
+                            styles.nearMeBtnText,
+                            nearMe && styles.nearMeBtnTextActive,
+                          ]}
+                        >
+                          Near Me
+                        </Text>
+                      </Pressable>
                       {stops.length ? (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={editMode ? 'Done editing stops' : 'Edit saved stops'}
+                          accessibilityLabel={editMode ? 'Done editing stops' : 'Edit favorite stops'}
                           onPress={() => setEditMode((v) => !v)}
                           style={({ pressed }) => [
                             styles.editBtn,
@@ -566,6 +1160,9 @@ export default function BusTimingsSheet({ visible, onClose }) {
                       ) : null}
                     </View>
 
+                    {locationError ? (
+                      <Text style={styles.locationError}>{locationError}</Text>
+                    ) : null}
                     {editMode && stops.length ? (
                       <Text style={styles.editHint}>
                         Tap the × on a stop to remove it.
@@ -628,31 +1225,30 @@ export default function BusTimingsSheet({ visible, onClose }) {
                           </View>
                         ) : searchResults.length ? (
                           searchResults.map((entry) => (
-                            <Pressable
-                              key={entry.code}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Add stop ${entry.name}, code ${entry.code}`}
-                              onPress={() => handleAddStop(entry)}
-                              style={({ pressed }) => [
-                                styles.resultRow,
-                                pressed && styles.pressed,
-                              ]}
-                            >
+                            <View key={entry.code} style={styles.resultRow}>
                               <View style={styles.resultCodeBadge}>
                                 <Text style={styles.resultCodeText}>{entry.code}</Text>
                               </View>
-                              <View style={styles.resultMain}>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`Show stop ${entry.label}, code ${entry.code}`}
+                                onPress={() => handleSelectSearchResult(entry)}
+                                style={({ pressed }) => [
+                                  styles.resultMainPress,
+                                  pressed && styles.pressed,
+                                ]}
+                              >
                                 <Text style={styles.resultName} numberOfLines={1}>
-                                  {entry.name}
+                                  {entry.label}
                                 </Text>
                                 {entry.road ? (
                                   <Text style={styles.resultRoad} numberOfLines={1}>
                                     {entry.road}
                                   </Text>
                                 ) : null}
-                              </View>
-                              <Ionicons name="add" size={20} color={palette.accentText} />
-                            </Pressable>
+                              </Pressable>
+                              {renderStarButton(entry, 20)}
+                            </View>
                           ))
                         ) : (
                           <Text style={styles.searchStatus}>
@@ -661,6 +1257,72 @@ export default function BusTimingsSheet({ visible, onClose }) {
                         )
                       ) : null}
                     </View>
+
+                    {renderMap()}
+
+                    {plottedKey ? (
+                      <Text style={styles.mapStatusText}>
+                        {routeStatus === 'loading'
+                          ? `Plotting service ${plottedKey.no}…`
+                          : routeStatus === 'ready'
+                            ? `Service ${plottedKey.no} route and live buses on the map.`
+                            : `Service ${plottedKey.no} route unavailable right now.`}
+                        {gpsMissing
+                          ? ` Live GPS isn't available for ${plottedKey.no} right now.`
+                          : ''}
+                      </Text>
+                    ) : null}
+
+                    {center && directory ? (
+                      <View style={styles.nearbySection}>
+                        <Text style={styles.sectionHeading}>
+                          {nearMe ? 'Stops near you' : 'Nearby stops'}
+                        </Text>
+                        {nearbyStops.length ? (
+                          nearbyStops.slice(0, 12).map((stop) => {
+                            const isSelected = stop.code === selectedCode;
+                            return (
+                              <View key={stop.code} style={styles.nearbyRow}>
+                                <View style={styles.resultCodeBadge}>
+                                  <Text style={styles.resultCodeText}>
+                                    {stop.code}
+                                  </Text>
+                                </View>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Show stop ${stop.label}, code ${stop.code}`}
+                                  accessibilityState={{ selected: isSelected }}
+                                  onPress={() => selectStop(stop.code)}
+                                  style={({ pressed }) => [
+                                    styles.resultMainPress,
+                                    pressed && styles.pressed,
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.resultName,
+                                      isSelected && styles.resultNameSelected,
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {stop.label}
+                                  </Text>
+                                  <Text style={styles.resultRoad} numberOfLines={1}>
+                                    {stop.road ? `${stop.road} · ` : ''}
+                                    {formatDistance(stop.distance)}
+                                  </Text>
+                                </Pressable>
+                                {renderStarButton(stop, 20)}
+                              </View>
+                            );
+                          })
+                        ) : (
+                          <Text style={styles.searchStatus}>
+                            No stops within 600 m of the map centre.
+                          </Text>
+                        )}
+                      </View>
+                    ) : null}
 
                     {selectedStop ? (
                       <View style={styles.selectedStopRow}>
@@ -672,7 +1334,12 @@ export default function BusTimingsSheet({ visible, onClose }) {
                             {selectedStop.code}
                           </Text>
                         </View>
+                        {renderStarButton(selectedStop, 22)}
                       </View>
+                    ) : selectedCode ? (
+                      <Text style={styles.selectedStopLabel}>
+                        Stop {selectedCode}
+                      </Text>
                     ) : null}
 
                     {error ? (
@@ -706,7 +1373,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
 
                     {lastUpdated ? (
                       <Text style={styles.updatedText}>
-                        Updated {formatClock(lastUpdated)} · refreshes every 30s ·
+                        Updated {formatClock(lastUpdated)} · refreshes every 20s ·
                         LTA DataMall via BusRouter SG
                       </Text>
                     ) : null}
@@ -739,12 +1406,13 @@ function createStyles(palette) {
       zIndex: 2,
     },
     sheetAnimated: {
-      flexShrink: 1,
+      flex: 1,
     },
     sheet: {
       width: '100%',
       maxWidth: 640,
       alignSelf: 'center',
+      flex: 1,
       flexShrink: 1,
       backgroundColor: palette.materialStrong,
       borderTopLeftRadius: radius.xl,
@@ -776,6 +1444,7 @@ function createStyles(palette) {
       marginBottom: spacing.md,
     },
     scroll: {
+      flex: 1,
       flexShrink: 1,
     },
     scrollContent: {
@@ -877,6 +1546,26 @@ function createStyles(palette) {
       fontWeight: '600',
       color: '#FFFFFF',
     },
+    nearMeBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      backgroundColor: palette.surface2,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: radius.lg,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 12,
+    },
+    nearMeBtnText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: palette.textDim,
+    },
+    nearMeBtnTextActive: {
+      color: palette.accentText,
+    },
     editBtn: {
       alignItems: 'center',
       justifyContent: 'center',
@@ -897,6 +1586,10 @@ function createStyles(palette) {
     },
     pressed: {
       opacity: 0.75,
+    },
+    locationError: {
+      fontSize: 13,
+      color: palette.danger,
     },
     editHint: {
       fontSize: 12,
@@ -980,7 +1673,7 @@ function createStyles(palette) {
       fontWeight: '700',
       color: palette.text,
     },
-    resultMain: {
+    resultMainPress: {
       flex: 1,
       gap: 1,
     },
@@ -989,9 +1682,64 @@ function createStyles(palette) {
       fontWeight: '500',
       color: palette.text,
     },
+    resultNameSelected: {
+      color: palette.accentText,
+    },
     resultRoad: {
       fontSize: 12,
       color: palette.textFaint,
+    },
+    starBtn: {
+      width: 34,
+      height: 34,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    mapCard: {
+      height: 300,
+      borderRadius: radius.lg,
+      overflow: 'hidden',
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.surface,
+    },
+    mapFallback: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      padding: spacing.lg,
+    },
+    mapFallbackText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: palette.textDim,
+      textAlign: 'center',
+    },
+    mapFallbackSub: {
+      fontSize: 12,
+      color: palette.textFaint,
+      textAlign: 'center',
+    },
+    mapStatusText: {
+      fontSize: 12,
+      color: palette.accentText,
+    },
+    nearbySection: {
+      gap: spacing.xs,
+    },
+    sectionHeading: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: palette.textFaint,
+      paddingBottom: spacing.xs,
+    },
+    nearbyRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingVertical: spacing.sm,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: palette.separator,
     },
     selectedStopRow: {
       flexDirection: 'row',
@@ -1057,6 +1805,9 @@ function createStyles(palette) {
       padding: spacing.md,
       gap: spacing.md,
     },
+    serviceCardPlotted: {
+      borderColor: palette.accent,
+    },
     serviceHeader: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1096,6 +1847,9 @@ function createStyles(palette) {
       fontSize: 11,
       fontWeight: '500',
       color: palette.textFaint,
+    },
+    serviceLocateIcon: {
+      marginLeft: spacing.xs,
     },
     loadDot: {
       width: 9,

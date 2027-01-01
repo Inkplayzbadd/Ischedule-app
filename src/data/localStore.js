@@ -280,10 +280,34 @@ export async function writeSavedTimetable(classes) {
  * removed every stop - is always restored verbatim, so removed
  * defaults never resurrect. */
 const DEFAULT_BUS_STOPS = [
-  { code: '12099', label: 'Ngee Ann Poly (Clementi Rd)' },
-  { code: '12101', label: 'Opp Ngee Ann Poly' },
-  { code: '42059', label: 'King Albert Park Stn' },
-  { code: '67009', label: 'Sengkang Int' },
+  {
+    code: '12099',
+    label: 'Ngee Ann Poly',
+    road: 'Clementi Rd',
+    lat: 1.3324,
+    lng: 103.7766,
+  },
+  {
+    code: '12101',
+    label: 'Opp Ngee Ann Poly',
+    road: 'Clementi Rd',
+    lat: 1.3326,
+    lng: 103.7759,
+  },
+  {
+    code: '42059',
+    label: 'King Albert Park Stn',
+    road: 'Bt Timah Rd',
+    lat: 1.3357,
+    lng: 103.7832,
+  },
+  {
+    code: '67009',
+    label: 'Sengkang Int',
+    road: 'Sengkang Sq',
+    lat: 1.3916,
+    lng: 103.8952,
+  },
 ];
 
 function sanitizeBusStops(list) {
@@ -295,9 +319,14 @@ function sanitizeBusStops(list) {
     const code = String(item.code || '').trim();
     if (!code || seen.has(code)) continue;
     seen.add(code);
+    const lat = Number(item.lat);
+    const lng = Number(item.lng);
     stops.push({
       code,
       label: String(item.label || '').trim() || code,
+      road: String(item.road || '').trim(),
+      lat: Number.isFinite(lat) ? lat : null,
+      lng: Number.isFinite(lng) ? lng : null,
     });
   }
   return stops;
