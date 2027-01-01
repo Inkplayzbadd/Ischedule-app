@@ -4231,6 +4231,8 @@ function AppShell() {
         onToggleSetting={handleToggleSetting}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
+        addEvent={addEvent}
+        showToast={showToast}
       />
 
       <ConfirmDialog
