@@ -136,7 +136,25 @@
       // scroll event corrects it here without ever touching
       // focus/resize. Inner RN scrollers are unaffected.
       (function () {
-        function pin() { window.scrollTo(0, 0); }
+        // sw246: only actually reset when the outer viewport has
+        // really moved, and never while a text field inside a
+        // modal scroller ([data-modal-scroll="true"]) is focused -
+        // the reset must not fight the inner sheet's own scroll
+        // position (Description-field snap-back on iOS WKWebView).
+        function pin() {
+          var active = document.activeElement;
+          if (
+            active &&
+            (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT') &&
+            typeof active.closest === 'function' &&
+            active.closest('[data-modal-scroll="true"]')
+          ) {
+            return;
+          }
+          if (window.scrollY !== 0 || window.scrollX !== 0) {
+            window.scrollTo(0, 0);
+          }
+        }
         window.addEventListener('scroll', pin, { passive: true });
         if (window.visualViewport) {
           window.visualViewport.addEventListener('scroll', pin, { passive: true });

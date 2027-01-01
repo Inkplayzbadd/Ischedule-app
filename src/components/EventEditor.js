@@ -122,6 +122,14 @@ export default function EventEditor({
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const scrollRef = useRef(null);
+  // sw246: scroll snap-back guards for the Description field.
+  // scrollOffsetRef tracks the live contentOffset.y (via
+  // onScroll) so a keystroke-time reset toward y = 0 can be
+  // detected and undone; notesFocusedRef marks Description
+  // focus so the guard only applies while typing there.
+  const scrollOffsetRef = useRef(0);
+  const notesFocusedRef = useRef(false);
+  const notesFocusTimersRef = useRef([]);
   // sw182: live keyboard height — added to the ScrollView's
   // bottom padding below so Description (and any field) can
   // scroll clear of the keyboard, esp. on web where
@@ -131,6 +139,46 @@ export default function EventEditor({
   // on web (shrinks as the keyboard opens), window minus the
   // native keyboard height minus the same 24.
   const sheetMaxHeight = useSheetMaxHeight();
+
+  // sw246: keep the Description field visible while typing in
+  // it. On focus, scroll to the bottom once the keyboard has
+  // settled (180ms) and again at 380ms, when the iOS keyboard's
+  // accessory bar (the "^ v \u2713" form accessory) has fully
+  // arrived and the sheet has finished resizing. If a keystroke
+  // re-render (or WKWebView auto-centering) snaps the ScrollView
+  // back toward y = 0, restore the bottom instantly.
+  const clearNotesFocusTimers = () => {
+    notesFocusTimersRef.current.forEach((t) => clearTimeout(t));
+    notesFocusTimersRef.current = [];
+  };
+  const scrollNotesToBottomSoon = () => {
+    clearNotesFocusTimers();
+    notesFocusTimersRef.current = [
+      setTimeout(() => {
+        scrollRef.current?.scrollToEnd({ animated: true });
+      }, 180),
+      setTimeout(() => {
+        scrollRef.current?.scrollToEnd({ animated: true });
+      }, 380),
+    ];
+  };
+  const handleScroll = (event) => {
+    const y = event?.nativeEvent?.contentOffset?.y;
+    if (typeof y !== 'number') return;
+    const prevY = scrollOffsetRef.current;
+    scrollOffsetRef.current = y;
+    if (notesFocusedRef.current && prevY > 40 && y < 16) {
+      scrollRef.current?.scrollToEnd({ animated: false });
+    }
+  };
+  useEffect(() => {
+    if (!visible) {
+      notesFocusedRef.current = false;
+      clearNotesFocusTimers();
+      scrollOffsetRef.current = 0;
+    }
+  }, [visible]);
+  useEffect(() => () => clearNotesFocusTimers(), []);
 
   // Re-seed the form every time the sheet opens — synchronously
   // during render (React's adjust-state-during-render pattern), NOT
@@ -358,9 +406,19 @@ export default function EventEditor({
               ref={scrollRef}
               dataSet={{ modalScroll: true }}
               style={[styles.scroll, MODAL_SCROLL_WEB_STYLE]}
+              onScroll={handleScroll}
+              scrollEventThrottle={16}
               contentContainerStyle={[
                 styles.scrollContent,
-                { paddingBottom: spacing.lg + keyboardHeight },
+                // sw246: with the keyboard up, clear the keyboard
+                // AND the iOS accessory bar (+56) with room to
+                // scroll the Description box freely.
+                {
+                  paddingBottom:
+                    keyboardHeight > 0
+                      ? spacing.xxxl + keyboardHeight + 56
+                      : spacing.lg + keyboardHeight,
+                },
               ]}
               keyboardShouldPersistTaps="handled"
               scrollEnabled={!wheelActive}
@@ -490,13 +548,26 @@ export default function EventEditor({
                   onChangeText={(text) => {
                     setNotes(text);
                     syncAccessoryFromField(text);
+                    // sw246: a keystroke must never snap the sheet
+                    // back to the top while Description is focused
+                    // (React re-render / WKWebView auto-centering):
+                    // if the offset has dropped toward 0, restore
+                    // the bottom immediately (no animation jump).
+                    if (notesFocusedRef.current && scrollOffsetRef.current < 16) {
+                      scrollRef.current?.scrollToEnd({ animated: false });
+                    }
                   }}
                   onFocus={(event) => {
                     placeCursorAtEnd(event, notes);
-                    scrollToFocusedInput(scrollRef, event, 'end');
+                    notesFocusedRef.current = true;
+                    scrollNotesToBottomSoon();
                     focusAccessoryTarget(setNotes, notes, 200);
                   }}
-                  onBlur={blurAccessoryTarget}
+                  onBlur={(event) => {
+                    notesFocusedRef.current = false;
+                    clearNotesFocusTimers();
+                    blurAccessoryTarget(event);
+                  }}
                   style={[styles.fieldInput, styles.notesInput]}
                   accessibilityLabel="Description (optional)"
                   multiline
