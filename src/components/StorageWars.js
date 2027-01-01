@@ -1895,11 +1895,14 @@ export default function StorageWars({ visible, onClose }) {
   // A wave clears once half its lockers are open - the rest are
   // simply left behind when you move on to the next set.
   const waveCleared = lockers.length > 0 && openedCount >= lockers.length / 2;
-  const totalLevels =
-    (upgrades.base || 0) +
-    (upgrades.rarity || 0) +
-    (upgrades.shield || 0) +
-    (upgrades.crit || 0);
+  // sw238: the Upgrades badge counts upgrades you can afford
+  // right now (not maxed and within your cash), 0..4.
+  const affordableCount = UPGRADE_ORDER.filter((key) => {
+    const level = upgrades[key] || 0;
+    return (
+      !isUpgradeMaxed(key, level) && money >= upgradeCost(key, level)
+    );
+  }).length;
   useEffect(() => {
     if (waveCleared) {
       newWaveAnim.setValue(0.85);
@@ -2162,9 +2165,9 @@ export default function StorageWars({ visible, onClose }) {
             />
             <Ionicons name="construct-outline" size={19} color="#E8ECF1" />
             <Text style={styles.upgradesButtonText}>Upgrades</Text>
-            {totalLevels > 0 ? (
+            {affordableCount > 0 ? (
               <View style={styles.levelBadge}>
-                <Text style={styles.levelBadgeText}>{totalLevels}</Text>
+                <Text style={styles.levelBadgeText}>{affordableCount}</Text>
               </View>
             ) : null}
           </Pressable>
