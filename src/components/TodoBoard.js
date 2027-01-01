@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { MENU_POPOVER, colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
+import { colorFor, DEFAULT_TODO_COLOR, palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { categoryKey } from '../data/todosRepository';
+import { BlurView } from 'expo-blur';
 import TodoCard from './TodoCard';
-import AnchoredPopover, { MenuRow } from './AnchoredPopover';
 import { animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
 import { guardInstantPress } from '../utils/swipeGuard';
@@ -177,18 +177,30 @@ export default function TodoBoard({
     [todos, todoOrder, showCheckedBelow],
   );
 
-  // Empty-box settings (gear beside the + on top): anchored Edit/Delete
-  // popover like the category cards, driving the global modes.
+  // Empty-box settings (gear beside the + on top): sw228 horizontal
+  // frosted icon pill like the category cards (red trash = global
+  // Delete Mode, pencil = global Edit Mode), replacing the old
+  // text AnchoredPopover. Gear rotates 90deg; picking an icon or
+  // tapping outside collapses the pill back into the gear.
   const [emptyActionsOpen, setEmptyActionsOpen] = useState(false);
+  const [emptyGearPillMounted, setEmptyGearPillMounted] = useState(false);
   const [emptyCardWidth, setEmptyCardWidth] = useState(0);
   const emptyGearRef = useRef(null);
   const [emptyAnchor, setEmptyAnchor] = useState(null);
+  const { width: boardScreenWidth } = useWindowDimensions();
   const emptyGearAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    animateExpand(emptyGearAnim, emptyActionsOpen ? 1 : 0).start();
+    if (emptyActionsOpen) {
+      setEmptyGearPillMounted(true);
+      animateExpand(emptyGearAnim, 1).start();
+    } else {
+      animateExpand(emptyGearAnim, 0).start(({ finished }) => {
+        if (finished) setEmptyGearPillMounted(false);
+      });
+    }
   }, [emptyActionsOpen, emptyGearAnim]);
 
-  // Cached gear rect (kept fresh on layout) so the popover opens
+  // Cached gear rect (kept fresh on layout) so the pill opens
   // on the press itself; the measure below then refines it.
   const emptyAnchorRef = useRef(null);
   const toggleEmptyActions = () => {
@@ -363,30 +375,85 @@ export default function TodoBoard({
             </View>
           ) : null}
         </View>
-        <AnchoredPopover
-          open={emptyActionsOpen}
-          anchorRect={emptyAnchor}
-          onClose={() => setEmptyActionsOpen(false)}
-          width={MENU_POPOVER.gearWidth}
-          borderRadius={MENU_POPOVER.gearBorderRadius}
-          contentStyle={styles.popContent}
-          solid
-        >
-          <MenuRow
-            {...popEditPress}
-            label="Edit"
-            icon="pencil-outline"
-            accessibilityLabel="Edit assignments"
-          />
-          <MenuRow
-            {...popDeletePress}
-            label="Delete"
-            icon="trash-outline"
-            danger
-            divider={false}
-            accessibilityLabel="Delete assignments"
-          />
-        </AnchoredPopover>
+        {emptyGearPillMounted && emptyAnchor ? (
+          <Modal
+            transparent
+            visible
+            animationType="none"
+            onRequestClose={() => setEmptyActionsOpen(false)}
+          >
+            <Pressable
+              style={styles.gearPillBackdrop}
+              onPressIn={() => setEmptyActionsOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close assignment settings"
+            />
+            <Animated.View
+              pointerEvents="box-none"
+              style={[
+                styles.gearPill,
+                {
+                  left: Math.max(
+                    8,
+                    Math.min(
+                      emptyAnchor.x + emptyAnchor.width / 2 - 37,
+                      boardScreenWidth - 74 - 8,
+                    ),
+                  ),
+                  top: emptyAnchor.y + emptyAnchor.height + 6,
+                  opacity: emptyGearAnim,
+                  transform: [
+                    {
+                      translateY: emptyGearAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [-6, 0],
+                      }),
+                    },
+                    {
+                      scaleX: emptyGearAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.55, 1],
+                      }),
+                    },
+                  ],
+                  transformOrigin: '50% 0%',
+                  // sw228 pill frost on web (native via BlurView).
+                  backdropFilter: 'blur(24px)',
+                  WebkitBackdropFilter: 'blur(24px)',
+                },
+              ]}
+            >
+              <BlurView
+                intensity={55}
+                tint="dark"
+                style={styles.gearPillBlur}
+                pointerEvents="none"
+              />
+              <Pressable
+                {...guardInstantPress(popDeletePress)}
+                accessibilityRole="button"
+                accessibilityLabel="Delete assignments"
+                style={({ pressed }) => [
+                  styles.gearPillButton,
+                  pressed && styles.gearPillButtonPressed,
+                ]}
+              >
+                <Ionicons name="trash-outline" size={17} color="#FF453A" />
+              </Pressable>
+              <Pressable
+                {...guardInstantPress(popEditPress)}
+                accessibilityRole="button"
+                accessibilityLabel="Edit assignments"
+                style={({ pressed }) => [
+                  styles.gearPillButton,
+                  pressed && styles.gearPillButtonPressed,
+                ]}
+              >
+                <Ionicons name="pencil-outline" size={17} color="#FFFFFF" />
+              </Pressable>
+            </Animated.View>
+          </Modal>
+        ) : null}
         <View style={styles.emptyBody} />
           </View>
         </View>
@@ -499,10 +566,46 @@ function createStyles(palette) {
     alignItems: 'center',
     gap: 2,
   },
-  // sw198: rows are the shared MenuRow (AnchoredPopover).
-  popContent: {
-    paddingVertical: 6,
-    paddingHorizontal: 0,
+  // sw228: horizontal frosted gear pill (see emptyGearPillMounted).
+  gearPillBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  gearPill: {
+    position: 'absolute',
+    flexDirection: 'row',
+    width: 74,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(34, 34, 38, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    paddingHorizontal: 4,
+    gap: 4,
+    overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOpacity: 0.45,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
+  },
+  gearPillBlur: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 18,
+    overflow: 'hidden',
+  },
+  gearPillButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gearPillButtonPressed: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
   },
   emptyBody: {
     height: 44,
