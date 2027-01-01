@@ -69,6 +69,10 @@ export const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
 // Schedule-alarm event save writes it to storage, so TimerPage
 // merges it into its live Alarms list immediately.
 export const SCHEDULE_ALARM_ADDED_EVENT = 'ischedule:scheduleAlarmAdded';
+// sw216: emitted whenever the Add/Edit Alarm sheet closes
+// (cancel or save) so App can reset the page pager to the
+// active page rest.
+export const ALARM_EDITOR_CLOSED_EVENT = 'ischedule:alarmEditorClosed';
 const ALARM_SOUNDS = ['None', 'Radar', 'Alerts', 'Timeless', 'iPhone Round N Round'];
 const SNOOZE_OPTIONS = [5, 10, 15, 20];
 const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -1450,6 +1454,8 @@ export default function TimerPage({ events = [] } = {}) {
     // Leaving the editor must never keep the page carousel locked
     // (editor wheels used to seize the lock without releasing it).
     setPageDragLocked(false);
+    // sw216: tell App the sheet closed so it resets the pager.
+    DeviceEventEmitter.emit(ALARM_EDITOR_CLOSED_EVENT);
     setAlarmWheelActive(false);
     Animated.spring(alarmSheetY, {
       toValue: 1000,

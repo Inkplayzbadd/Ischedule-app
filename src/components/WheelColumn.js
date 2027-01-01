@@ -5,9 +5,11 @@
  * items tilt on a rotateX cylinder curve around the centre row,
  * drags throw with momentum and spring to the nearest item
  * (stiffness 160-170), taps scroll an off-centre item to the
- * centre, and the mouse wheel steps proportionally to deltaY
- * (sw191: 1 item per gentle notch, up to 6 per fast spin, no
- * cooldown). The selection pill itself is drawn by
+ * centre, and the mouse wheel steps strictly 1 item per
+ * 45px of accumulated deltaY (sw216 accumulator - a browser
+ * tick fans out into several sub-ticks, and proportional
+ * stepping jumped 3-6 numbers at once). The selection pill
+ * itself is drawn by
  * the wrapping row (TimerPage wheelWrap/alarmWheelWrap,
  * TimeWheelFields wheels), not here. The unit label sits fixed
  * beside the number (Timers countdown); clock wheels pass
@@ -92,6 +94,8 @@ export default function WheelColumn({ count, value, unit, unitBoxW, centerColor,
   const dragRef = useRef({ startY: 0, startOffset: value, lastY: 0, lastT: 0, velocity: 0, moved: 0, grantY: null, active: false });
   const busyRef = useRef(false);
   const wheelTargetRef = useRef(null);
+  // sw216: deltaY accumulator for the mouse/trackpad wheel.
+  const wheelAccumRef = useRef(0);
   const columnRef = useRef(null);
 
   const mod = (n) => ((n % count) + count) % count;
@@ -231,19 +235,19 @@ export default function WheelColumn({ count, value, unit, unitBoxW, centerColor,
       if (!nativeEvent.deltaY) return;
       nativeEvent.preventDefault();
       nativeEvent.stopPropagation();
-      // sw191: proportional mouse-wheel stepping, no cooldown —
-      // every tick registers immediately (scrollByWheelStep
-      // accumulates onto the in-flight spring target). A gentle
-      // notch (|deltaY| < 50) moves strictly 1 item, so slow
-      // ticks step one number at a time; a fast spin moves
-      // proportionally more, capped at 6 items per event, and
-      // the spring snaps it smoothly onto the target.
-      const dy = nativeEvent.deltaY;
-      const step =
-        Math.abs(dy) < 50
-          ? Math.sign(dy) * 1
-          : Math.sign(dy) * Math.min(6, Math.round(Math.abs(dy) / 35));
-      scrollByWheelStep(step);
+      // sw216: accumulate deltaY and advance strictly ONE step
+      // each time the total crosses 45px (supersedes sw191
+      // proportional stepping, which jumped 3-6 numbers per
+      // tick). Sub-threshold trackpad trickle accumulates
+      // until it earns a step; the remainder resets to 0 so a
+      // single fast spin tick can never skip numbers. Fast
+      // continuous scrolling still walks 1 number per 45px.
+      wheelAccumRef.current += nativeEvent.deltaY;
+      if (Math.abs(wheelAccumRef.current) >= 45) {
+        const dir = wheelAccumRef.current > 0 ? 1 : -1;
+        wheelAccumRef.current = 0;
+        scrollByWheelStep(dir);
+      }
     };
     node.addEventListener('wheel', handler, { passive: false });
     return () => node.removeEventListener('wheel', handler);

@@ -88,7 +88,7 @@ import StorageWars from './src/components/StorageWars';
 import MinigamesSheet from './src/components/MinigamesSheet';
 import * as Haptics from 'expo-haptics';
 import ViewToggle from './src/components/ViewToggle';
-import TimerPage, { ALARMS_STORAGE_KEY, SCHEDULE_ALARM_ADDED_EVENT } from './src/components/TimerPage';
+import TimerPage, { ALARMS_STORAGE_KEY, SCHEDULE_ALARM_ADDED_EVENT, ALARM_EDITOR_CLOSED_EVENT } from './src/components/TimerPage';
 import IconButton from './src/components/IconButton';
 import LiveUpdateBanner from './src/components/LiveUpdateBanner';
 import { BUILD_LABEL, BUILD_STORAGE_KEY, BUILD_TAG } from './src/buildInfo';
@@ -1711,6 +1711,29 @@ function AppShell() {
 
   const springDragBack = settleDragToCenter;
 
+  // sw216: when any modal/sheet closes (event/todo editors,
+  // quick-add, new category via creatorSheetOpen; Settings via
+  // settingsOpen; the Timer alarm editor via its close event),
+  // clear any drag flags and spring the pager cleanly back to
+  // the exact active page rest (-activeIndex * pageWidth), so
+  // swiping after dismissing a sheet can never strand the row
+  // mid-transition. At rest this is a no-op snap (no lock), so
+  // an immediate swipe still works.
+  const resetPagerToActivePage = useCallback(() => {
+    carouselDragActiveRef.current = false;
+    dragSwitchedRef.current = false;
+    settleCarouselTo(restingXFor(activeViewRef.current));
+  }, [restingXFor, settleCarouselTo]);
+
+  useEffect(() => {
+    if (!creatorSheetOpen && !settingsOpen) resetPagerToActivePage();
+  }, [creatorSheetOpen, settingsOpen, resetPagerToActivePage]);
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(ALARM_EDITOR_CLOSED_EVENT, resetPagerToActivePage);
+    return () => sub.remove();
+  }, [resetPagerToActivePage]);
+
   const finishPageDrag = useCallback(
     (dx, dy, vx = 0) => {
       const current = activeViewRef.current;
@@ -2149,54 +2172,28 @@ function AppShell() {
 
   // While the calendar is expanded the header arrows step months;
   // collapsed they step weeks (goWeek).
-  // Month paging (sw164/sw165, supersedes the sw128 same-week
-  // rule): land on the SAME day-of-month in the target month
-  // (clamped to its last day). The old boundary-week behaviour
-  // turned Dec 1-6 into Nov 30 (and Dec 28-31 into Jan 1), so
-  // scrolling Dec -> Nov showed the wrong date. sw165: when
-  // paging BACK and the landed day sits in a week that spills
-  // into the following month (e.g. Dec 30/31 clamped to Mon
-  // Nov 30, week Nov 30-Dec 6), step back one week to the same
-  // weekday in the last fully-in-month week (Nov 23-29 for
-  // November 2026), so the strip shows 23-29 as expected.
-  // sw167: month paging is reversible - paging straight back
-  // to the month just left restores the EXACT date/week that
-  // was left behind (e.g. Dec 31 / week Dec 28-Jan 3 -> Nov ->
-  // back -> Dec 31 intact), instead of the same-day landing
-  // (which would give Dec 23). Only applies when the selection
-  // still sits on the landed day (tapping another day in the
-  // target month breaks the pair and pages normally).
-  const monthPagingRef = useRef([]);
+  // Month paging (sw216, supersedes sw164/sw165/sw167): the
+  // 7-day strip follows two landing rules - paging into the
+  // CURRENT month lands on today (the week containing today,
+  // adjacent-month fill days included), and paging to any
+  // other month lands on its 1st (the first week row of that
+  // month, leading previous-month days included). The old
+  // same-day landing, spill-week step-back and reversible
+  // restore pair are gone; chevron, label-swipe and label-wheel
+  // month paging all funnel through here. (todayISO() is called
+  // inside the callback: the render-scope `today` const is
+  // declared further down and must not be read here.)
   const goCalendarMonth = useCallback(
     (delta) => {
       setSelectionBubbleOn(false);
-      const curISO = selectedISO;
-      const cur = fromISODate(curISO);
-      const stack = monthPagingRef.current;
-      const top = stack[stack.length - 1];
-      if (
-        top &&
-        top.landedISO === curISO &&
-        top.fromISO.slice(0, 7) === toISODate(addMonths(cur, delta)).slice(0, 7)
-      ) {
-        stack.pop();
-        setSelectedISO(top.fromISO);
-        setWeekStart(fromISODate(top.fromWeekISO));
-        return;
-      }
-      let next = addMonths(cur, delta);
-      if (delta < 0) {
-        const weekSun = addDays(startOfWeek(next), 6);
-        if (weekSun.getMonth() !== next.getMonth()) {
-          next = addDays(next, -7);
-        }
-      }
-      stack.push({
-        fromISO: curISO,
-        fromWeekISO: toISODate(startOfWeek(cur)),
-        landedISO: toISODate(next),
-      });
-      if (stack.length > 12) stack.shift();
+      const target = addMonths(fromISODate(selectedISO), delta);
+      const todayDate = fromISODate(todayISO());
+      const isCurrentMonth =
+        target.getFullYear() === todayDate.getFullYear() &&
+        target.getMonth() === todayDate.getMonth();
+      const next = isCurrentMonth
+        ? todayDate
+        : new Date(target.getFullYear(), target.getMonth(), 1);
       setSelectedISO(toISODate(next));
       setWeekStart(startOfWeek(next));
     },

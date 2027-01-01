@@ -257,11 +257,12 @@ export default function WeekCalendar({
           <Text
             style={[
               styles.number,
-              // Dim neighbouring-month days only in the expanded
-              // month grid; in the collapsed 7-day strip they are
-              // full-strength so spanning weeks (e.g. Dec 28 -
-              // Jan 3, "28-3") always read as a complete week.
-              outside && expanded && styles.numberOutside,
+              // sw216: neighbouring-month days are muted
+              // (opacity 0.45) in BOTH the expanded grid and
+              // the collapsed 7-day strip, so the active
+              // month's days stand out (e.g. Jan 1-3 dimmed
+              // beside Dec 28-31). Still fully tappable.
+              outside && styles.numberOutside,
               isToday && !isSelected && styles.numberToday,
               isSelected && styles.numberSelected,
             ]}
@@ -514,9 +515,11 @@ function createStyles(palette) {
   numberToday: {
     color: palette.accentText,
   },
-  // Neighbouring-month days completing the first/last week rows.
+  // Neighbouring-month days completing the first/last week
+  // rows: muted gray at 45% opacity (sw216) in strip and grid.
   numberOutside: {
     color: palette.textFaint,
+    opacity: 0.45,
   },
   // Blue lines under the number on days with events: one per
   // event, stacked (capped at 3, hamburger-style) and anchored to
