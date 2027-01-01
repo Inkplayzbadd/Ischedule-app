@@ -18,7 +18,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -28,7 +27,6 @@ import {
   spacing,
   useTheme,
 } from '../theme';
-import SheetHeader from './SheetHeader';
 import AccentGlossFill from './AccentGlossFill';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useSwipeDismiss from '../hooks/useSwipeDismiss';
@@ -38,12 +36,16 @@ import useKeyboardHeight, {
 } from '../hooks/useKeyboardHeight';
 import { readSavedBusStops, writeSavedBusStops } from '../data/localStore';
 
-// sw253/sw255: full SG bus tracker. Favorite stops persist under
-// @ischedule/busStops/v1; arrivals come from the BusRouter SG
-// ArriveLa2 proxy (LTA DataMall); the searchable stop directory
-// and per-service route polylines come from BusRouter's published
-// data files. On web the dark map is a Leaflet iframe (srcDoc)
-// fed over postMessage; pin taps post back the stop code.
+// sw253/sw255/sw256/sw257: full-screen Singabus-style bus tracker.
+// Top ~44%: full-width dark Leaflet map (web iframe via srcDoc,
+// OneMap Night tiles with CARTO fallback) with nearby-stop pins,
+// live GPS bus markers and route polylines. Bottom ~56%: solid
+// dark panel (#111215) with Nearby / Favorites / Search tabs, a
+// search bar, the selected-stop header (initials badge, LIVE
+// pill, heart favorite toggle) and compact service rows.
+// Favorites persist under @ischedule/busStops/v1; arrivals come
+// from the LTA DataMall proxy (api/bus-arrival) first on web,
+// falling back to BusRouter's ArriveLa2 proxy.
 const STOPS_DIRECTORY_URL = 'https://data.busrouter.sg/v1/stops.min.json';
 const ROUTES_URL = 'https://data.busrouter.sg/v1/routes.min.json';
 const arrivalsUrlFor = (code) =>
@@ -51,15 +53,20 @@ const arrivalsUrlFor = (code) =>
 const REFRESH_INTERVAL_MS = 15000;
 const NEARBY_RADIUS_M = 600;
 
+const ACCENT = '#2563EB';
+const ACCENT_BRIGHT = '#5E93FF';
+const SHEET_BG = '#0A0B0D';
+const PANEL_BG = '#111215';
+const PANEL_SURFACE = '#1C1C1E';
+const TX = '#FFFFFF';
+const TX_DIM = '#C6CEDD';
+const TX_FAINT = '#8E8E93';
+const HAIRLINE = 'rgba(235, 235, 245, 0.10)';
+
 const LOAD_COLORS = {
   SEA: '#30D158',
   SDA: '#FF9F0A',
   LSD: '#FF453A',
-};
-const LOAD_LABELS = {
-  SEA: 'Seats available',
-  SDA: 'Standing available',
-  LSD: 'Limited standing',
 };
 
 function pad2(n) {
@@ -102,6 +109,31 @@ function formatDistance(meters) {
   return meters < 1000
     ? `${Math.round(meters)} m`
     : `${(meters / 1000).toFixed(1)} km`;
+}
+
+// "Ngee Ann Poly" -> "NP" (first + last meaningful word initials)
+function initialsForStop(label) {
+  const stopwords = new Set([
+    'opp',
+    'aft',
+    'bef',
+    'blk',
+    'stn',
+    'the',
+    'and',
+    'at',
+  ]);
+  const words = String(label || '')
+    .replace(/[^A-Za-z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const meaningful = words.filter(
+    (w) => !stopwords.has(w.toLowerCase()),
+  );
+  const picks = meaningful.length ? meaningful : words;
+  if (!picks.length) return '•';
+  if (picks.length === 1) return picks[0].slice(0, 2).toUpperCase();
+  return (picks[0][0] + picks[picks.length - 1][0]).toUpperCase();
 }
 
 // data.busrouter.sg stops format: { code: [lng, lat, name, road] }
@@ -207,7 +239,7 @@ async function loadRouteLines(serviceNo) {
     .filter((line) => line.length > 1);
 }
 
-function rankDirectoryResults(list, query, savedCodes) {
+function rankDirectoryResults(list, query) {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const scored = [];
@@ -228,7 +260,7 @@ function rankDirectoryResults(list, query, savedCodes) {
       a.label.localeCompare(b.label) ||
       a.code.localeCompare(b.code),
   );
-  return scored.slice(0, 15).map((entry) => entry.stop);
+  return scored.slice(0, 30).map((entry) => entry.stop);
 }
 
 function sortServices(services) {
@@ -246,10 +278,8 @@ function sortServices(services) {
 }
 
 // sw256: countdown strictly from the ISO arrival timestamp
-// (never the proxy's static duration_ms, which drifts as its
-// cache ages). "Arr" while arrival is within
-// [-45000ms, 60000ms] (bus at the bay, slightly overdue ok);
-// older than -45000ms or no timestamp reads "-".
+// (never the proxy's static duration_ms). "Arr" while arrival is
+// within [-45000ms, 60000ms]; older/missing reads "-".
 const ARR_DUE_EARLY_MS = -45000;
 const ARR_DUE_LATE_MS = 60000;
 
@@ -266,8 +296,7 @@ function arrivalInfo(bus, nowMs) {
   return { label: `${mins} min`, mins, arrivalMs };
 }
 
-// monitored === 0 means the bus has not left the interchange yet
-// (static schedule estimate, no live GPS) - prefix with "~".
+// monitored === 0 = static schedule estimate (no live GPS yet).
 function isScheduledBus(bus) {
   return Number(bus?.monitored) === 0;
 }
@@ -276,6 +305,22 @@ function arrivalLabel(bus, nowMs) {
   const { label } = arrivalInfo(bus, nowMs);
   if (label === '—') return label;
   return isScheduledBus(bus) ? `~${label}` : label;
+}
+
+// Compact Singabus row text: Arr / 7 / 18 / ~8 / -
+function arrivalCompactLabel(bus, nowMs) {
+  const { label } = arrivalInfo(bus, nowMs);
+  if (label === '—') return '-';
+  const text = label.replace(/\s*min$/, '');
+  return isScheduledBus(bus) ? `~${text}` : text;
+}
+
+function deckLabelFor(bus) {
+  const type = String(bus?.type || '').toUpperCase();
+  if (type === 'DD') return 'Double';
+  if (type === 'SD') return 'Single';
+  if (type === 'BD') return 'Bendy';
+  return '';
 }
 
 function loadColorFor(bus) {
@@ -331,7 +376,7 @@ const MAP_HTML = `<!DOCTYPE html>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   var map = L.map('map', {
-    zoomControl: true,
+    zoomControl: false,
     scrollWheelZoom: false,
     attributionControl: true
   }).setView([1.3521, 103.8198], 12);
@@ -420,6 +465,12 @@ const MAP_HTML = `<!DOCTYPE html>
 </body>
 </html>`;
 
+const TABS = [
+  { id: 'nearby', label: 'Nearby', icon: 'navigate', iconOutline: 'navigate-outline' },
+  { id: 'favorites', label: 'Favorites', icon: 'heart', iconOutline: 'heart-outline' },
+  { id: 'search', label: 'Search', icon: 'search', iconOutline: 'search-outline' },
+];
+
 export default function BusTimingsSheet({ visible, onClose }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
@@ -432,7 +483,9 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [stops, setStops] = useState([]);
   const [stopsLoaded, setStopsLoaded] = useState(false);
   const [selectedCode, setSelectedCode] = useState(null);
-  const [editMode, setEditMode] = useState(false);
+
+  const [activeTab, setActiveTab] = useState('nearby');
+  const [contentView, setContentView] = useState('arrivals'); // arrivals|nearby|favorites|search
 
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -444,6 +497,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [query, setQuery] = useState('');
   const [directory, setDirectory] = useState(null);
   const [directoryStatus, setDirectoryStatus] = useState('idle'); // idle|loading|ready|error
+  const searchInputRef = useRef(null);
 
   const [userLocation, setUserLocation] = useState(null);
   const [nearMe, setNearMe] = useState(false);
@@ -454,7 +508,6 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [routeLines, setRouteLines] = useState([]);
   const [routeStatus, setRouteStatus] = useState('idle'); // idle|loading|ready|none
 
-  const scrollRef = useRef(null);
   const iframeRef = useRef(null);
   const mapReadyRef = useRef(false);
   const [mapReadyTick, setMapReadyTick] = useState(0);
@@ -475,20 +528,16 @@ export default function BusTimingsSheet({ visible, onClose }) {
     };
   }, [visible]);
 
-  // Simpler selection default: keep any previous selection, else
-  // fall back to the first favorite once stops load.
   useEffect(() => {
     if (!visible || !stopsLoaded) return;
-    setSelectedCode((prev) => {
-      if (prev) return prev;
-      return stops[0]?.code || null;
-    });
+    setSelectedCode((prev) => prev || stops[0]?.code || null);
   }, [visible, stopsLoaded, stops]);
 
-  // Fresh sheet state on open: no edit mode, no leftover search.
+  // Fresh panel state on open: Nearby tab, arrivals showing.
   useEffect(() => {
     if (!visible) return;
-    setEditMode(false);
+    setActiveTab('nearby');
+    setContentView('arrivals');
     setQuery('');
     setNearMe(false);
     setPlottedKey(null);
@@ -504,8 +553,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
       let data = null;
       // sw256: on web, prefer the direct LTA DataMall proxy
       // (api/bus-arrival.js; needs LTA_API_KEY server-side). Any
-      // failure - not configured, 4xx/5xx, offline preview -
-      // falls back automatically to the BusRouter ArriveLa2 proxy.
+      // failure falls back to the BusRouter ArriveLa2 proxy.
       if (Platform.OS === 'web') {
         try {
           const proxied = await fetch(
@@ -561,8 +609,8 @@ export default function BusTimingsSheet({ visible, onClose }) {
     return () => clearInterval(ticker);
   }, [visible]);
 
-  // Directory loads lazily on first open/search and is then cached
-  // for the session (module-level), powering search + map pins.
+  // Directory loads lazily on first open and is then cached for
+  // the session (module-level), powering search + map pins.
   useEffect(() => {
     if (!visible || directoryStatus !== 'idle') return undefined;
     let cancelled = false;
@@ -596,7 +644,6 @@ export default function BusTimingsSheet({ visible, onClose }) {
     if (!selectedCode) return null;
     const saved = stops.find((stop) => stop.code === selectedCode);
     if (saved) {
-      // Saved entries may predate coords; enrich from directory.
       const fromDirectory = directoryByCode.get(selectedCode);
       const coords = stopCoords(saved) || stopCoords(fromDirectory);
       return {
@@ -634,11 +681,8 @@ export default function BusTimingsSheet({ visible, onClose }) {
   }, [center, directory]);
 
   const searchResults = useMemo(
-    () =>
-      directory && query.trim()
-        ? rankDirectoryResults(directory, query, savedCodes)
-        : [],
-    [directory, query, savedCodes],
+    () => (directory && query.trim() ? rankDirectoryResults(directory, query) : []),
+    [directory, query],
   );
 
   const plottedService = useMemo(() => {
@@ -686,6 +730,23 @@ export default function BusTimingsSheet({ visible, onClose }) {
     setRouteStatus('idle');
   }, []);
 
+  const pickStop = useCallback(
+    (code) => {
+      selectStop(code);
+      setContentView('arrivals');
+    },
+    [selectStop],
+  );
+
+  const handleTabPress = useCallback((tabId) => {
+    setActiveTab(tabId);
+    setContentView(tabId);
+    if (tabId === 'search') {
+      // Let the panel settle, then focus the search bar.
+      setTimeout(() => searchInputRef.current?.focus?.(), 60);
+    }
+  }, []);
+
   const persistStops = useCallback(async (next) => {
     setStops(next);
     await writeSavedBusStops(next);
@@ -715,24 +776,6 @@ export default function BusTimingsSheet({ visible, onClose }) {
       }
     },
     [directoryByCode, persistStops, savedCodes, stops],
-  );
-
-  const handleRemoveStop = useCallback(
-    async (code) => {
-      await persistStops(stops.filter((stop) => stop.code !== code));
-      if (!stops.filter((stop) => stop.code !== code).length) {
-        setEditMode(false);
-      }
-    },
-    [persistStops, stops],
-  );
-
-  const handleSelectSearchResult = useCallback(
-    (entry) => {
-      selectStop(entry.code);
-      setQuery('');
-    },
-    [selectStop],
   );
 
   const handleNearMe = useCallback(() => {
@@ -767,24 +810,20 @@ export default function BusTimingsSheet({ visible, onClose }) {
     );
   }, []);
 
-  const handleTapService = useCallback(
-    async (service, index) => {
-      const no = String(service?.no || '');
-      setPlottedKey({ no, index });
+  const handleTapService = useCallback(async (service, index) => {
+    const no = String(service?.no || '');
+    setPlottedKey({ no, index });
+    setRouteLines([]);
+    setRouteStatus('loading');
+    try {
+      const lines = await loadRouteLines(no);
+      setRouteLines(lines);
+      setRouteStatus(lines.length ? 'ready' : 'none');
+    } catch (e) {
       setRouteLines([]);
-      setRouteStatus('loading');
-      scrollRef.current?.scrollTo({ y: 0, animated: true });
-      try {
-        const lines = await loadRouteLines(no);
-        setRouteLines(lines);
-        setRouteStatus(lines.length ? 'ready' : 'none');
-      } catch (e) {
-        setRouteLines([]);
-        setRouteStatus('none');
-      }
-    },
-    [],
-  );
+      setRouteStatus('none');
+    }
+  }, []);
 
   // ---- Leaflet iframe bridge (web only) ----
   useEffect(() => {
@@ -800,12 +839,12 @@ export default function BusTimingsSheet({ visible, onClose }) {
         mapReadyRef.current = true;
         setMapReadyTick((t) => t + 1);
       } else if (data.type === 'bus-stop-pick' && typeof data.code === 'string') {
-        selectStop(data.code);
+        pickStop(data.code);
       }
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [isWeb, selectStop, visible]);
+  }, [isWeb, pickStop, visible]);
 
   const mapPins = useMemo(
     () =>
@@ -861,7 +900,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
     visible,
   ]);
 
-  const renderStarButton = (stopLike, size = 20) => {
+  const renderHeartButton = (stopLike, size = 22) => {
     const isFav = savedCodes.has(stopLike.code);
     return (
       <Pressable
@@ -874,21 +913,57 @@ export default function BusTimingsSheet({ visible, onClose }) {
         accessibilityState={{ selected: isFav }}
         hitSlop={8}
         onPress={() => toggleFavorite(stopLike)}
-        style={styles.starBtn}
+        style={styles.heartBtn}
       >
         <Ionicons
-          name={isFav ? 'star' : 'star-outline'}
+          name={isFav ? 'heart' : 'heart-outline'}
           size={size}
-          color={isFav ? '#FFD60A' : palette.textFaint}
+          color={isFav ? ACCENT : TX_FAINT}
         />
       </Pressable>
     );
   };
 
-  const renderServiceCard = (service, serviceIndex) => {
+  const renderStopListRow = (stop, subtitle) => {
+    const isSelected = stop.code === selectedCode;
+    return (
+      <View key={stop.code} style={styles.stopListRow}>
+        <View style={styles.initialsBadgeSmall}>
+          <Text style={styles.initialsBadgeSmallText}>
+            {initialsForStop(stop.label)}
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Show stop ${stop.label}, code ${stop.code}`}
+          accessibilityState={{ selected: isSelected }}
+          onPress={() => pickStop(stop.code)}
+          style={({ pressed }) => [
+            styles.stopListMain,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text
+            style={[
+              styles.stopListName,
+              isSelected && styles.stopListNameSelected,
+            ]}
+            numberOfLines={1}
+          >
+            {stop.label}
+          </Text>
+          <Text style={styles.stopListSub} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        </Pressable>
+        <Text style={styles.stopListCode}>{stop.code}</Text>
+        {renderHeartButton(stop, 20)}
+      </View>
+    );
+  };
+
+  const renderServiceRow = (service, serviceIndex) => {
     const buses = [service?.next, service?.next2, service?.next3];
-    const nextLoad = String(service?.next?.load || '').toUpperCase();
-    const deck = String(service?.next?.type || '').toUpperCase();
     const isPlotted =
       plottedKey &&
       plottedKey.no === String(service?.no || '') &&
@@ -901,67 +976,39 @@ export default function BusTimingsSheet({ visible, onClose }) {
         accessibilityState={{ selected: Boolean(isPlotted) }}
         onPress={() => handleTapService(service, serviceIndex)}
         style={({ pressed }) => [
-          styles.serviceCard,
-          isPlotted && styles.serviceCardPlotted,
+          styles.serviceRow,
+          isPlotted && styles.serviceRowPlotted,
           pressed && styles.pressed,
         ]}
       >
-        <View style={styles.serviceHeader}>
-          <View style={styles.serviceBadge}>
-            <Text style={styles.serviceBadgeText}>{service?.no || '—'}</Text>
-          </View>
-          {deck === 'DD' || deck === 'SD' || deck === 'BD' ? (
-            <View style={styles.deckBadge}>
-              <Text style={styles.deckBadgeText}>{deck}</Text>
-            </View>
-          ) : null}
-          {LOAD_COLORS[nextLoad] ? (
-            <View style={styles.loadSummary}>
-              <View
-                style={[
-                  styles.loadDot,
-                  styles.loadDotLarge,
-                  { backgroundColor: LOAD_COLORS[nextLoad] },
-                ]}
-              />
-              <Text style={styles.loadSummaryText}>
-                {LOAD_LABELS[nextLoad] || nextLoad}
-              </Text>
-            </View>
-          ) : null}
-          <Ionicons
-            name="locate-outline"
-            size={16}
-            color={isPlotted ? palette.accentText : palette.textFaint}
-            style={styles.serviceLocateIcon}
-          />
+        <View style={styles.serviceNoCell}>
+          <Text style={styles.serviceNoText}>{service?.no || '—'}</Text>
         </View>
-        <View style={styles.arrivalsRow}>
+        <View style={styles.arrivalsCell}>
           {buses.map((bus, busIndex) => {
             const color = loadColorFor(bus);
+            const scheduled = isScheduledBus(bus);
             return (
               <View key={busIndex} style={styles.arrivalSlot}>
-                <Text
-                  style={[
-                    styles.arrivalLabel,
-                    busIndex === 0 && styles.arrivalLabelNext,
-                    isScheduledBus(bus) && styles.arrivalLabelScheduled,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {arrivalLabel(bus, nowTick)}
-                </Text>
-                <View style={styles.arrivalSlotMeta}>
-                  <View
-                    style={[
-                      styles.loadDot,
-                      { backgroundColor: color || palette.borderStrong },
-                    ]}
+                <View style={styles.arrivalTopLine}>
+                  <Ionicons
+                    name="person"
+                    size={14}
+                    color={color || TX_FAINT}
                   />
-                  <Text style={styles.arrivalSlotCaption}>
-                    {busIndex === 0 ? 'Next' : busIndex === 1 ? 'After' : 'Later'}
+                  <Text
+                    style={[
+                      styles.arrivalNumber,
+                      scheduled && styles.arrivalNumberScheduled,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {arrivalCompactLabel(bus, nowTick)}
                   </Text>
                 </View>
+                <Text style={styles.deckLabel} numberOfLines={1}>
+                  {deckLabelFor(bus) || ' '}
+                </Text>
               </View>
             );
           })}
@@ -970,36 +1017,144 @@ export default function BusTimingsSheet({ visible, onClose }) {
     );
   };
 
-  const renderMap = () => {
-    if (isWeb) {
+  const renderArrivalsContent = () => (
+    <>
+      {hasScheduledEstimate ? (
+        <Text style={styles.scheduledLegend}>
+          ~ Scheduled estimate (GPS not yet active)
+        </Text>
+      ) : null}
+      {error ? (
+        <View style={styles.errorBanner}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={16}
+            color={palette.danger}
+            style={styles.errorIcon}
+          />
+          <Text style={styles.errorText}>
+            Couldn’t refresh arrivals: {error}
+          </Text>
+        </View>
+      ) : null}
+      {loading && !services.length ? (
+        <View style={styles.centerRow}>
+          <ActivityIndicator size="small" color={ACCENT_BRIGHT} />
+          <Text style={styles.loadingTextInline}>Loading arrivals…</Text>
+        </View>
+      ) : services.length ? (
+        services.map(renderServiceRow)
+      ) : selectedCode && !error ? (
+        <Text style={styles.emptyArrivals}>No buses scheduled right now.</Text>
+      ) : null}
+      {lastUpdated ? (
+        <Text style={styles.updatedText}>
+          Updated {formatClock(lastUpdated)} · refreshes every 15s · LTA
+          DataMall
+        </Text>
+      ) : null}
+    </>
+  );
+
+  const renderNearbyContent = () => {
+    if (!center) {
       return (
-        <View style={styles.mapCard}>
-          {React.createElement('iframe', {
-            ref: (el) => {
-              iframeRef.current = el;
-            },
-            srcDoc: MAP_HTML,
-            title: 'Bus stop map',
-            style: {
-              border: '0',
-              width: '100%',
-              height: '100%',
-              display: 'block',
-            },
-          })}
+        <Text style={styles.listHint}>
+          {directoryStatus === 'ready'
+            ? 'Select a stop or tap the compass on the map to center here.'
+            : 'Loading nearby stops…'}
+        </Text>
+      );
+    }
+    if (!nearbyStops.length) {
+      return (
+        <Text style={styles.listHint}>
+          No stops within 600 m of the map centre. Tap the compass to use
+          your location.
+        </Text>
+      );
+    }
+    return nearbyStops
+      .slice(0, 20)
+      .map((stop) =>
+        renderStopListRow(
+          stop,
+          [stop.road, formatDistance(stop.distance)].filter(Boolean).join(' · '),
+        ),
+      );
+  };
+
+  const renderFavoritesContent = () => {
+    if (!stops.length) {
+      return (
+        <Text style={styles.listHint}>
+          No favorites yet. Tap the heart on any stop to pin it here.
+        </Text>
+      );
+    }
+    return stops.map((stop) =>
+      renderStopListRow(
+        stop,
+        [stop.code, stop.road].filter(Boolean).join(' '),
+      ),
+    );
+  };
+
+  const renderSearchContent = () => {
+    if (!query.trim()) {
+      return (
+        <Text style={styles.listHint}>
+          Search any Singapore bus stop by name, road, or 5-digit code.
+        </Text>
+      );
+    }
+    if (directoryStatus === 'loading' || directoryStatus === 'idle') {
+      return <Text style={styles.listHint}>Loading stop directory…</Text>;
+    }
+    if (directoryStatus === 'error') {
+      return (
+        <View style={styles.searchStatusRow}>
+          <Text style={styles.searchError}>
+            Could not load the stop directory.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading stop directory"
+            hitSlop={6}
+            onPress={() => setDirectoryStatus('idle')}
+            style={styles.retryBtn}
+          >
+            <Text style={styles.retryBtnText}>Retry</Text>
+          </Pressable>
         </View>
       );
     }
-    return (
-      <View style={[styles.mapCard, styles.mapFallback]}>
-        <Ionicons name="map-outline" size={36} color={palette.textFaint} />
-        <Text style={styles.mapFallbackText}>Map is available in the web app.</Text>
-        <Text style={styles.mapFallbackSub}>
-          Nearby stops are listed below.
+    if (!searchResults.length) {
+      return (
+        <Text style={styles.listHint}>
+          No stops match “{query.trim()}”.
         </Text>
-      </View>
+      );
+    }
+    return searchResults.map((stop) =>
+      renderStopListRow(stop, stop.road || ''),
     );
   };
+
+  const renderContent = () => {
+    if (contentView === 'nearby') return renderNearbyContent();
+    if (contentView === 'favorites') return renderFavoritesContent();
+    if (contentView === 'search') return renderSearchContent();
+    return renderArrivalsContent();
+  };
+
+  const plottedStatusText = plottedKey
+    ? routeStatus === 'loading'
+      ? `Service ${plottedKey.no} · plotting route…`
+      : routeStatus === 'ready'
+        ? `Service ${plottedKey.no} · route + live buses`
+        : `Service ${plottedKey.no} · route unavailable`
+    : null;
 
   return (
     <Modal
@@ -1056,163 +1211,155 @@ export default function BusTimingsSheet({ visible, onClose }) {
             ]}
           >
             <View style={[styles.sheet, { maxHeight: sheetMaxHeight }]}>
-              <BlurView
-                intensity={55}
-                tint={palette === paletteLight ? 'light' : 'dark'}
-                style={styles.sheetBlur}
-                pointerEvents="none"
-              />
-              <View {...panHandlers} style={styles.handleWrap}>
-                <View style={styles.handle} />
-              </View>
-              <SheetHeader
-                title="Live SG Bus Timings"
-                onCancel={onClose}
-                cancelAccessibilityLabel="Close bus timings"
-              />
-              <ScrollView
-                ref={scrollRef}
-                dataSet={{ modalScroll: true }}
-                style={[styles.scroll, MODAL_SCROLL_WEB_STYLE]}
-                contentContainerStyle={[
-                  styles.scrollContent,
-                  { paddingBottom: spacing.xl + insets.bottom },
-                ]}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-              >
-                {!stopsLoaded ? (
+              {!stopsLoaded ? (
+                <View style={styles.loadingWrap}>
+                  <ActivityIndicator size="large" color={ACCENT_BRIGHT} />
                   <Text style={styles.loadingText}>Loading stops…</Text>
-                ) : (
-                  <>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.pillsContent}
+                </View>
+              ) : (
+                <>
+                  <View {...panHandlers} style={styles.headerBar}>
+                    <Text style={styles.headerTitle}>SG BUS</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Close bus timings"
+                      hitSlop={8}
+                      onPress={onClose}
+                      style={styles.closeBtn}
                     >
-                      {stops.map((stop) => {
-                        const isSelected = stop.code === selectedCode;
+                      <Ionicons name="close" size={21} color={TX_DIM} />
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.mapWrap}>
+                    {isWeb ? (
+                      React.createElement('iframe', {
+                        ref: (el) => {
+                          iframeRef.current = el;
+                        },
+                        srcDoc: MAP_HTML,
+                        title: 'Bus stop map',
+                        style: {
+                          border: '0',
+                          width: '100%',
+                          height: '100%',
+                          display: 'block',
+                        },
+                      })
+                    ) : (
+                      <View style={styles.mapFallback}>
+                        <Ionicons
+                          name="map-outline"
+                          size={36}
+                          color={TX_FAINT}
+                        />
+                        <Text style={styles.mapFallbackText}>
+                          Map is available in the web app.
+                        </Text>
+                      </View>
+                    )}
+                    {plottedStatusText ? (
+                      <View pointerEvents="none" style={styles.mapChip}>
+                        <Text style={styles.mapChipText} numberOfLines={1}>
+                          {plottedStatusText}
+                          {gpsMissing ? ' · GPS not active' : ''}
+                        </Text>
+                      </View>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Center map on my location"
+                      disabled={locating}
+                      onPress={handleNearMe}
+                      style={({ pressed }) => [
+                        styles.nearMeFab,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      {locating ? (
+                        <ActivityIndicator size="small" color={ACCENT} />
+                      ) : (
+                        <Ionicons
+                          name="locate-outline"
+                          size={21}
+                          color={ACCENT}
+                        />
+                      )}
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.panel}>
+                    <View style={styles.tabBar}>
+                      {TABS.map((tab) => {
+                        const isActive = activeTab === tab.id;
                         return (
-                          <View
-                            key={stop.code}
+                          <Pressable
+                            key={tab.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${tab.label} tab`}
+                            accessibilityState={{ selected: isActive }}
+                            onPress={() => handleTabPress(tab.id)}
                             style={[
-                              styles.stopPill,
-                              isSelected && styles.stopPillSelected,
+                              styles.tabBtn,
+                              isActive
+                                ? styles.tabBtnActive
+                                : styles.tabBtnInactive,
                             ]}
                           >
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`${stop.label}, stop ${stop.code}`}
-                              accessibilityState={{ selected: isSelected }}
-                              delayLongPress={350}
-                              onLongPress={() => setEditMode(true)}
-                              onPress={() => selectStop(stop.code)}
-                              style={styles.stopPillMain}
+                            <Ionicons
+                              name={
+                                isActive ? tab.icon : tab.iconOutline
+                              }
+                              size={19}
+                              color={isActive ? ACCENT : TX_FAINT}
+                            />
+                            <Text
+                              style={[
+                                styles.tabLabel,
+                                isActive && styles.tabLabelActive,
+                              ]}
                             >
-                              <Text
-                                style={[
-                                  styles.stopPillCode,
-                                  isSelected && styles.stopPillCodeSelected,
-                                ]}
-                              >
-                                {stop.code}
-                              </Text>
-                              <Text
-                                style={[
-                                  styles.stopPillLabel,
-                                  isSelected && styles.stopPillLabelSelected,
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {stop.label}
-                              </Text>
-                            </Pressable>
-                            {editMode ? (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={`Remove stop ${stop.label}`}
-                                hitSlop={6}
-                                onPress={() => handleRemoveStop(stop.code)}
-                                style={styles.stopPillRemove}
-                              >
-                                <Ionicons name="close" size={11} color={palette.danger} />
-                              </Pressable>
-                            ) : null}
-                          </View>
+                              {tab.label}
+                            </Text>
+                          </Pressable>
                         );
                       })}
-                      {!stops.length ? (
-                        <Text style={styles.noStopsText}>
-                          No favorite stops yet — search below to add one.
-                        </Text>
-                      ) : null}
-                    </ScrollView>
+                    </View>
 
-                    <View style={styles.actionsRow}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Refresh bus arrivals"
-                        disabled={loading || !selectedCode}
-                        onPress={() => fetchArrivals(selectedCode)}
-                        style={({ pressed }) => [
-                          styles.refreshBtn,
-                          styles.actionFlex,
-                          pressed && styles.pressed,
-                          (loading || !selectedCode) && styles.disabled,
-                        ]}
-                      >
-                        <AccentGlossFill />
-                        {loading ? (
-                          <ActivityIndicator size="small" color="#FFFFFF" />
-                        ) : (
-                          <Ionicons name="refresh-outline" size={18} color="#FFFFFF" />
-                        )}
-                        <Text style={styles.refreshBtnText}>
-                          {loading ? 'Refreshing…' : 'Refresh'}
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Center map on my location"
-                        disabled={locating}
-                        onPress={handleNearMe}
-                        style={({ pressed }) => [
-                          styles.nearMeBtn,
-                          pressed && styles.pressed,
-                          locating && styles.disabled,
-                        ]}
-                      >
-                        {locating ? (
-                          <ActivityIndicator size="small" color={palette.accentText} />
-                        ) : (
-                          <Ionicons
-                            name="locate-outline"
-                            size={18}
-                            color={nearMe ? palette.accentText : palette.textDim}
-                          />
-                        )}
-                        <Text
-                          style={[
-                            styles.nearMeBtnText,
-                            nearMe && styles.nearMeBtnTextActive,
-                          ]}
-                        >
-                          Near Me
-                        </Text>
-                      </Pressable>
-                      {stops.length ? (
+                    <View style={styles.searchBar}>
+                      <Ionicons
+                        name="search-outline"
+                        size={18}
+                        color={TX_FAINT}
+                        style={styles.searchIcon}
+                      />
+                      <TextInput
+                        ref={searchInputRef}
+                        keyboardAppearance="dark"
+                        inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
+                        placeholder="Search stop name, road, or code"
+                        placeholderTextColor={TX_FAINT}
+                        value={query}
+                        onChangeText={setQuery}
+                        onFocus={() => {
+                          setActiveTab('search');
+                          setContentView('search');
+                        }}
+                        style={styles.searchInput}
+                        accessibilityLabel="Search bus stops"
+                        returnKeyType="search"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                      />
+                      {query ? (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={editMode ? 'Done editing stops' : 'Edit favorite stops'}
-                          onPress={() => setEditMode((v) => !v)}
-                          style={({ pressed }) => [
-                            styles.editBtn,
-                            pressed && styles.pressed,
-                          ]}
+                          accessibilityLabel="Clear search"
+                          hitSlop={6}
+                          onPress={() => setQuery('')}
+                          style={styles.searchClear}
                         >
-                          <Text style={styles.editBtnText}>
-                            {editMode ? 'Done' : 'Edit'}
-                          </Text>
+                          <Ionicons name="close" size={13} color={TX_DIM} />
                         </Pressable>
                       ) : null}
                     </View>
@@ -1220,229 +1367,74 @@ export default function BusTimingsSheet({ visible, onClose }) {
                     {locationError ? (
                       <Text style={styles.locationError}>{locationError}</Text>
                     ) : null}
-                    {editMode && stops.length ? (
-                      <Text style={styles.editHint}>
-                        Tap the × on a stop to remove it.
-                      </Text>
-                    ) : null}
-
-                    <View style={styles.searchCard}>
-                      <View style={styles.searchRow}>
-                        <Ionicons
-                          name="search-outline"
-                          size={18}
-                          color={palette.textFaint}
-                          style={styles.searchIcon}
-                        />
-                        <TextInput
-                          keyboardAppearance="dark"
-                          inputAccessoryViewID={KEYBOARD_DONE_ACCESSORY_ID}
-                          placeholder="+ Add Stop — name, road or 5-digit code"
-                          placeholderTextColor={palette.textFaint}
-                          value={query}
-                          onChangeText={setQuery}
-                          style={styles.searchInput}
-                          accessibilityLabel="Search bus stops"
-                          returnKeyType="search"
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                        />
-                        {query ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Clear search"
-                            hitSlop={8}
-                            onPress={() => setQuery('')}
-                            style={styles.searchClear}
-                          >
-                            <Ionicons name="close" size={18} color={palette.textFaint} />
-                          </Pressable>
-                        ) : null}
-                      </View>
-                      {query.trim() ? (
-                        directoryStatus === 'loading' ||
-                        directoryStatus === 'idle' ? (
-                          <Text style={styles.searchStatus}>
-                            Loading stop directory…
-                          </Text>
-                        ) : directoryStatus === 'error' ? (
-                          <View style={styles.searchStatusRow}>
-                            <Text style={styles.searchError}>
-                              Could not load the stop directory.
-                            </Text>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="Retry loading stop directory"
-                              hitSlop={6}
-                              onPress={() => setDirectoryStatus('idle')}
-                              style={styles.retryBtn}
-                            >
-                              <Text style={styles.retryBtnText}>Retry</Text>
-                            </Pressable>
-                          </View>
-                        ) : searchResults.length ? (
-                          searchResults.map((entry) => (
-                            <View key={entry.code} style={styles.resultRow}>
-                              <View style={styles.resultCodeBadge}>
-                                <Text style={styles.resultCodeText}>{entry.code}</Text>
-                              </View>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={`Show stop ${entry.label}, code ${entry.code}`}
-                                onPress={() => handleSelectSearchResult(entry)}
-                                style={({ pressed }) => [
-                                  styles.resultMainPress,
-                                  pressed && styles.pressed,
-                                ]}
-                              >
-                                <Text style={styles.resultName} numberOfLines={1}>
-                                  {entry.label}
-                                </Text>
-                                {entry.road ? (
-                                  <Text style={styles.resultRoad} numberOfLines={1}>
-                                    {entry.road}
-                                  </Text>
-                                ) : null}
-                              </Pressable>
-                              {renderStarButton(entry, 20)}
-                            </View>
-                          ))
-                        ) : (
-                          <Text style={styles.searchStatus}>
-                            No stops match “{query.trim()}”.
-                          </Text>
-                        )
-                      ) : null}
-                    </View>
-
-                    {renderMap()}
-
-                    {plottedKey ? (
-                      <Text style={styles.mapStatusText}>
-                        {routeStatus === 'loading'
-                          ? `Plotting service ${plottedKey.no}…`
-                          : routeStatus === 'ready'
-                            ? `Service ${plottedKey.no} route and live buses on the map.`
-                            : `Service ${plottedKey.no} route unavailable right now.`}
-                        {gpsMissing
-                          ? ` Live GPS isn't available for ${plottedKey.no} right now.`
-                          : ''}
-                      </Text>
-                    ) : null}
-
-                    {center && directory ? (
-                      <View style={styles.nearbySection}>
-                        <Text style={styles.sectionHeading}>
-                          {nearMe ? 'Stops near you' : 'Nearby stops'}
-                        </Text>
-                        {nearbyStops.length ? (
-                          nearbyStops.slice(0, 12).map((stop) => {
-                            const isSelected = stop.code === selectedCode;
-                            return (
-                              <View key={stop.code} style={styles.nearbyRow}>
-                                <View style={styles.resultCodeBadge}>
-                                  <Text style={styles.resultCodeText}>
-                                    {stop.code}
-                                  </Text>
-                                </View>
-                                <Pressable
-                                  accessibilityRole="button"
-                                  accessibilityLabel={`Show stop ${stop.label}, code ${stop.code}`}
-                                  accessibilityState={{ selected: isSelected }}
-                                  onPress={() => selectStop(stop.code)}
-                                  style={({ pressed }) => [
-                                    styles.resultMainPress,
-                                    pressed && styles.pressed,
-                                  ]}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.resultName,
-                                      isSelected && styles.resultNameSelected,
-                                    ]}
-                                    numberOfLines={1}
-                                  >
-                                    {stop.label}
-                                  </Text>
-                                  <Text style={styles.resultRoad} numberOfLines={1}>
-                                    {stop.road ? `${stop.road} · ` : ''}
-                                    {formatDistance(stop.distance)}
-                                  </Text>
-                                </Pressable>
-                                {renderStarButton(stop, 20)}
-                              </View>
-                            );
-                          })
-                        ) : (
-                          <Text style={styles.searchStatus}>
-                            No stops within 600 m of the map centre.
-                          </Text>
-                        )}
-                      </View>
-                    ) : null}
 
                     {selectedStop ? (
-                      <View style={styles.selectedStopRow}>
-                        <Text style={styles.selectedStopLabel} numberOfLines={1}>
-                          {selectedStop.label}
-                        </Text>
-                        <View style={styles.selectedStopCode}>
-                          <Text style={styles.selectedStopCodeText}>
-                            {selectedStop.code}
+                      <View style={styles.stopHeader}>
+                        <View style={styles.initialsBadge}>
+                          <Text style={styles.initialsBadgeText}>
+                            {initialsForStop(selectedStop.label)}
                           </Text>
                         </View>
-                        {renderStarButton(selectedStop, 22)}
+                        <View style={styles.stopHeaderMain}>
+                          <Text style={styles.stopHeaderName} numberOfLines={1}>
+                            {selectedStop.label}
+                          </Text>
+                          <Text style={styles.stopHeaderSub} numberOfLines={1}>
+                            {[selectedStop.code, selectedStop.road]
+                              .filter(Boolean)
+                              .join(' ')}
+                          </Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Refresh bus arrivals"
+                          disabled={loading}
+                          hitSlop={6}
+                          onPress={() => fetchArrivals(selectedCode)}
+                          style={styles.headerRefreshBtn}
+                        >
+                          {loading ? (
+                            <ActivityIndicator size="small" color={ACCENT_BRIGHT} />
+                          ) : (
+                            <Ionicons
+                              name="refresh-outline"
+                              size={18}
+                              color={ACCENT_BRIGHT}
+                            />
+                          )}
+                        </Pressable>
+                        <View style={styles.livePill}>
+                          <View style={styles.liveDot} />
+                          <Text style={styles.liveText}>LIVE</Text>
+                        </View>
+                        {renderHeartButton(selectedStop, 23)}
                       </View>
                     ) : selectedCode ? (
-                      <Text style={styles.selectedStopLabel}>
+                      <Text style={styles.stopHeaderFallback}>
                         Stop {selectedCode}
                       </Text>
-                    ) : null}
-
-                    {hasScheduledEstimate ? (
-                      <Text style={styles.scheduledLegend}>
-                        ~ Scheduled estimate (GPS not yet active)
+                    ) : (
+                      <Text style={styles.listHint}>
+                        Search below or tap the compass to find stops near
+                        you.
                       </Text>
-                    ) : null}
+                    )}
 
-                    {error ? (
-                      <View style={styles.errorBanner}>
-                        <Ionicons
-                          name="alert-circle-outline"
-                          size={16}
-                          color={palette.danger}
-                          style={styles.errorIcon}
-                        />
-                        <Text style={styles.errorText}>
-                          Couldn’t refresh arrivals: {error}
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    {loading && !services.length ? (
-                      <View style={styles.centerRow}>
-                        <ActivityIndicator size="small" color={palette.accentText} />
-                        <Text style={styles.loadingTextInline}>
-                          Loading arrivals…
-                        </Text>
-                      </View>
-                    ) : services.length ? (
-                      services.map(renderServiceCard)
-                    ) : selectedCode && !error ? (
-                      <Text style={styles.emptyArrivals}>
-                        No buses scheduled right now.
-                      </Text>
-                    ) : null}
-
-                    {lastUpdated ? (
-                      <Text style={styles.updatedText}>
-                        Updated {formatClock(lastUpdated)} · refreshes every 15s ·
-                        LTA DataMall via BusRouter SG
-                      </Text>
-                    ) : null}
-                  </>
-                )}
-              </ScrollView>
+                    <ScrollView
+                      dataSet={{ modalScroll: true }}
+                      style={[styles.listScroll, MODAL_SCROLL_WEB_STYLE]}
+                      contentContainerStyle={[
+                        styles.listContent,
+                        { paddingBottom: spacing.lg + insets.bottom },
+                      ]}
+                      keyboardShouldPersistTaps="handled"
+                      showsVerticalScrollIndicator={false}
+                    >
+                      {renderContent()}
+                    </ScrollView>
+                  </View>
+                </>
+              )}
             </View>
           </Animated.View>
         </KeyboardAvoidingView>
@@ -1452,6 +1444,8 @@ export default function BusTimingsSheet({ visible, onClose }) {
 }
 
 function createStyles(palette) {
+  // sw257: Singabus-style chrome is fixed dark in both themes.
+  const isLight = palette === paletteLight;
   return StyleSheet.create({
     backdropWrap: {
       flex: 1,
@@ -1477,200 +1471,142 @@ function createStyles(palette) {
       alignSelf: 'center',
       flex: 1,
       flexShrink: 1,
-      backgroundColor: palette.materialStrong,
-      borderTopLeftRadius: radius.xl,
-      borderTopRightRadius: radius.xl,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: palette.separator,
-      overflow: 'hidden',
-    },
-    sheetBlur: {
-      position: 'absolute',
-      top: 0,
-      right: 0,
-      bottom: 0,
-      left: 0,
+      backgroundColor: isLight ? SHEET_BG : SHEET_BG,
       borderTopLeftRadius: radius.xl,
       borderTopRightRadius: radius.xl,
       overflow: 'hidden',
     },
-    handleWrap: {
-      alignItems: 'center',
-      paddingVertical: spacing.sm,
-    },
-    handle: {
-      alignSelf: 'center',
-      width: 42,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: palette.separator,
-      marginBottom: spacing.md,
-    },
-    scroll: {
+    loadingWrap: {
       flex: 1,
-      flexShrink: 1,
-    },
-    scrollContent: {
-      paddingHorizontal: spacing.lg,
-      paddingBottom: spacing.xl,
+      alignItems: 'center',
+      justifyContent: 'center',
       gap: spacing.md,
+      backgroundColor: SHEET_BG,
     },
     loadingText: {
       fontSize: 14,
-      color: palette.textFaint,
-      textAlign: 'center',
-      paddingVertical: spacing.xxl,
+      color: TX_FAINT,
     },
-    pillsContent: {
+    headerBar: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm,
-      paddingRight: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.sm,
+      backgroundColor: SHEET_BG,
     },
-    stopPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: palette.surface2,
-      borderWidth: 1,
-      borderColor: palette.border,
-      borderRadius: radius.pill,
-      paddingLeft: spacing.md,
-      paddingRight: spacing.sm,
-      paddingVertical: 7,
-      maxWidth: 240,
+    headerTitle: {
+      fontSize: 19,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      color: ACCENT_BRIGHT,
     },
-    stopPillSelected: {
-      backgroundColor: palette.accent,
-      borderColor: palette.accent,
-    },
-    stopPillMain: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      flexShrink: 1,
-    },
-    stopPillCode: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: palette.text,
-    },
-    stopPillCodeSelected: {
-      color: '#FFFFFF',
-    },
-    stopPillLabel: {
-      fontSize: 12,
-      fontWeight: '500',
-      color: palette.textDim,
-      flexShrink: 1,
-    },
-    stopPillLabelSelected: {
-      color: 'rgba(255, 255, 255, 0.85)',
-    },
-    stopPillRemove: {
-      width: 20,
-      height: 20,
-      borderRadius: 10,
-      backgroundColor: palette.dangerSoft,
+    closeBtn: {
+      marginLeft: 'auto',
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: PANEL_SURFACE,
       alignItems: 'center',
       justifyContent: 'center',
-      marginLeft: spacing.sm,
     },
-    noStopsText: {
-      fontSize: 13,
-      color: palette.textFaint,
-      paddingVertical: spacing.sm,
-    },
-    actionsRow: {
-      flexDirection: 'row',
-      gap: spacing.md,
-      alignItems: 'stretch',
-    },
-    actionFlex: {
-      flex: 1,
-    },
-    refreshBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.sm,
-      backgroundColor: palette.accent,
-      borderRadius: radius.lg,
-      paddingVertical: 12,
-      paddingHorizontal: spacing.md,
+    mapWrap: {
+      flex: 44,
+      minHeight: 180,
+      position: 'relative',
+      backgroundColor: '#101114',
       overflow: 'hidden',
-      shadowColor: palette.accent,
+    },
+    mapFallback: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      padding: spacing.lg,
+    },
+    mapFallbackText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: TX_DIM,
+      textAlign: 'center',
+    },
+    mapChip: {
+      position: 'absolute',
+      top: 12,
+      left: 12,
+      backgroundColor: 'rgba(17, 18, 21, 0.88)',
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+      maxWidth: '70%',
+    },
+    mapChipText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: ACCENT_BRIGHT,
+    },
+    nearMeFab: {
+      position: 'absolute',
+      right: 14,
+      bottom: 14,
+      width: 46,
+      height: 46,
+      borderRadius: 23,
+      backgroundColor: PANEL_SURFACE,
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.14)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      shadowColor: '#000000',
       shadowOpacity: 0.45,
-      shadowRadius: 12,
+      shadowRadius: 8,
       shadowOffset: { width: 0, height: 2 },
       elevation: 6,
+      zIndex: 5,
     },
-    refreshBtnText: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: '#FFFFFF',
+    panel: {
+      flex: 56,
+      minHeight: 0,
+      backgroundColor: PANEL_BG,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: HAIRLINE,
     },
-    nearMeBtn: {
+    tabBar: {
+      flexDirection: 'row',
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: HAIRLINE,
+    },
+    tabBtn: {
+      flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: spacing.xs,
-      backgroundColor: palette.surface2,
-      borderWidth: 1,
-      borderColor: palette.border,
-      borderRadius: radius.lg,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 12,
+      gap: 6,
+      paddingVertical: 11,
+      borderBottomWidth: 2.5,
     },
-    nearMeBtnText: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: palette.textDim,
+    tabBtnActive: {
+      borderBottomColor: ACCENT,
     },
-    nearMeBtnTextActive: {
-      color: palette.accentText,
+    tabBtnInactive: {
+      borderBottomColor: 'transparent',
     },
-    editBtn: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: palette.surface2,
-      borderWidth: 1,
-      borderColor: palette.border,
-      borderRadius: radius.lg,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: 12,
-    },
-    editBtnText: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: palette.textDim,
-    },
-    disabled: {
-      opacity: 0.55,
-    },
-    pressed: {
-      opacity: 0.75,
-    },
-    locationError: {
-      fontSize: 13,
-      color: palette.danger,
-    },
-    editHint: {
+    tabLabel: {
       fontSize: 12,
-      color: palette.textFaint,
+      fontWeight: '600',
+      color: TX_FAINT,
     },
-    searchCard: {
-      backgroundColor: palette.surface2,
-      borderWidth: 1,
-      borderColor: palette.border,
-      borderRadius: radius.lg,
-      padding: spacing.md,
-      gap: spacing.xs,
+    tabLabelActive: {
+      color: ACCENT,
+      fontWeight: '700',
     },
-    searchRow: {
+    searchBar: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: palette.surface3,
-      borderRadius: radius.md,
+      backgroundColor: PANEL_SURFACE,
+      borderRadius: 12,
+      marginHorizontal: spacing.lg,
+      marginTop: spacing.md,
       paddingHorizontal: spacing.md,
       minHeight: 44,
     },
@@ -1680,23 +1616,164 @@ function createStyles(palette) {
     searchInput: {
       flex: 1,
       fontSize: 15,
-      color: palette.text,
+      color: TX,
       paddingVertical: spacing.sm,
     },
     searchClear: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      backgroundColor: '#2C2C2E',
+      alignItems: 'center',
+      justifyContent: 'center',
       marginLeft: spacing.sm,
-      padding: 2,
     },
-    searchStatus: {
-      fontSize: 13,
-      color: palette.textFaint,
+    locationError: {
+      fontSize: 12,
+      color: palette.danger,
+      paddingHorizontal: spacing.lg,
       paddingTop: spacing.sm,
+    },
+    stopHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: HAIRLINE,
+    },
+    initialsBadge: {
+      width: 46,
+      height: 46,
+      borderRadius: 23,
+      backgroundColor: ACCENT,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    initialsBadgeText: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: '#FFFFFF',
+    },
+    initialsBadgeSmall: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: PANEL_SURFACE,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    initialsBadgeSmallText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: TX_DIM,
+    },
+    stopHeaderMain: {
+      flex: 1,
+      gap: 2,
+    },
+    stopHeaderName: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: TX,
+    },
+    stopHeaderSub: {
+      fontSize: 12,
+      color: TX_FAINT,
+    },
+    stopHeaderFallback: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: TX,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+    },
+    headerRefreshBtn: {
+      width: 34,
+      height: 34,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    livePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: 'rgba(48, 209, 88, 0.16)',
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 4,
+    },
+    liveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: '#30D158',
+    },
+    liveText: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 0.5,
+      color: '#30D158',
+    },
+    heartBtn: {
+      width: 36,
+      height: 36,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    listScroll: {
+      flex: 1,
+      flexShrink: 1,
+    },
+    listContent: {
+      paddingBottom: spacing.lg,
+    },
+    listHint: {
+      fontSize: 13,
+      lineHeight: 18,
+      color: TX_FAINT,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.lg,
+    },
+    stopListRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: HAIRLINE,
+    },
+    stopListMain: {
+      flex: 1,
+      gap: 2,
+    },
+    stopListName: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: TX,
+    },
+    stopListNameSelected: {
+      color: ACCENT_BRIGHT,
+    },
+    stopListSub: {
+      fontSize: 12,
+      color: TX_FAINT,
+    },
+    stopListCode: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: TX_FAINT,
     },
     searchStatusRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
-      paddingTop: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.lg,
     },
     searchError: {
       flex: 1,
@@ -1704,7 +1781,7 @@ function createStyles(palette) {
       color: palette.danger,
     },
     retryBtn: {
-      backgroundColor: palette.surface3,
+      backgroundColor: PANEL_SURFACE,
       borderRadius: radius.pill,
       paddingHorizontal: spacing.md,
       paddingVertical: 6,
@@ -1712,125 +1789,23 @@ function createStyles(palette) {
     retryBtnText: {
       fontSize: 13,
       fontWeight: '600',
-      color: palette.accentText,
+      color: ACCENT_BRIGHT,
     },
-    resultRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      paddingVertical: spacing.sm,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: palette.separator,
-      marginTop: spacing.xs,
-    },
-    resultCodeBadge: {
-      minWidth: 56,
-      alignItems: 'center',
-      backgroundColor: palette.surface3,
-      borderRadius: radius.sm,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 5,
-    },
-    resultCodeText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: palette.text,
-    },
-    resultMainPress: {
-      flex: 1,
-      gap: 1,
-    },
-    resultName: {
-      fontSize: 14,
+    scheduledLegend: {
+      fontSize: 11,
       fontWeight: '500',
-      color: palette.text,
-    },
-    resultNameSelected: {
-      color: palette.accentText,
-    },
-    resultRoad: {
-      fontSize: 12,
-      color: palette.textFaint,
-    },
-    starBtn: {
-      width: 34,
-      height: 34,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    mapCard: {
-      height: 300,
-      borderRadius: radius.lg,
-      overflow: 'hidden',
-      borderWidth: 1,
-      borderColor: palette.border,
-      backgroundColor: palette.surface,
-    },
-    mapFallback: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.sm,
-      padding: spacing.lg,
-    },
-    mapFallbackText: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: palette.textDim,
-      textAlign: 'center',
-    },
-    mapFallbackSub: {
-      fontSize: 12,
-      color: palette.textFaint,
-      textAlign: 'center',
-    },
-    mapStatusText: {
-      fontSize: 12,
-      color: palette.accentText,
-    },
-    nearbySection: {
-      gap: spacing.xs,
-    },
-    sectionHeading: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: palette.textFaint,
+      color: TX_FAINT,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
       paddingBottom: spacing.xs,
-    },
-    nearbyRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      paddingVertical: spacing.sm,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: palette.separator,
-    },
-    selectedStopRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    selectedStopLabel: {
-      flex: 1,
-      fontSize: 16,
-      fontWeight: '600',
-      color: palette.text,
-    },
-    selectedStopCode: {
-      backgroundColor: palette.surface3,
-      borderRadius: radius.pill,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 4,
-    },
-    selectedStopCodeText: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: palette.textDim,
     },
     errorBanner: {
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: palette.dangerSoft,
       borderRadius: radius.lg,
+      marginHorizontal: spacing.lg,
+      marginTop: spacing.sm,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
     },
@@ -1852,121 +1827,74 @@ function createStyles(palette) {
     },
     loadingTextInline: {
       fontSize: 14,
-      color: palette.textFaint,
+      color: TX_FAINT,
     },
     emptyArrivals: {
       fontSize: 14,
-      color: palette.textFaint,
+      color: TX_FAINT,
       textAlign: 'center',
       paddingVertical: spacing.lg,
     },
-    serviceCard: {
-      backgroundColor: palette.surface2,
-      borderWidth: 1,
-      borderColor: palette.border,
-      borderRadius: radius.lg,
-      padding: spacing.md,
-      gap: spacing.md,
-    },
-    serviceCardPlotted: {
-      borderColor: palette.accent,
-    },
-    serviceHeader: {
+    serviceRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm,
+      paddingVertical: 11,
+      paddingLeft: spacing.md,
+      paddingRight: spacing.lg,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: HAIRLINE,
+      borderLeftWidth: 3,
+      borderLeftColor: 'transparent',
     },
-    serviceBadge: {
-      backgroundColor: palette.accent,
-      borderRadius: radius.sm,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 6,
-      minWidth: 56,
-      alignItems: 'center',
+    serviceRowPlotted: {
+      borderLeftColor: ACCENT,
+      backgroundColor: 'rgba(37, 99, 235, 0.10)',
     },
-    serviceBadgeText: {
-      fontSize: 17,
-      fontWeight: '700',
-      color: '#FFFFFF',
+    serviceNoCell: {
+      width: '26%',
+      flexShrink: 0,
+      paddingRight: spacing.sm,
     },
-    deckBadge: {
-      backgroundColor: palette.surface3,
-      borderRadius: radius.sm,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 4,
+    serviceNoText: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: TX,
     },
-    deckBadgeText: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: palette.textDim,
-    },
-    loadSummary: {
-      marginLeft: 'auto',
+    arrivalsCell: {
+      flex: 1,
       flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-    },
-    loadSummaryText: {
-      fontSize: 11,
-      fontWeight: '500',
-      color: palette.textFaint,
-    },
-    serviceLocateIcon: {
-      marginLeft: spacing.xs,
-    },
-    loadDot: {
-      width: 9,
-      height: 9,
-      borderRadius: 5,
-    },
-    loadDotLarge: {
-      width: 11,
-      height: 11,
-      borderRadius: 6,
-    },
-    arrivalsRow: {
-      flexDirection: 'row',
-      gap: spacing.md,
     },
     arrivalSlot: {
       flex: 1,
-      alignItems: 'center',
-      gap: 4,
-      backgroundColor: palette.surface,
-      borderRadius: radius.md,
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.xs,
+      gap: 3,
     },
-    arrivalLabel: {
-      fontSize: 18,
-      fontWeight: '700',
-      color: palette.textDim,
-    },
-    arrivalLabelNext: {
-      color: palette.accentText,
-    },
-    arrivalLabelScheduled: {
-      color: palette.textFaint,
-    },
-    arrivalSlotMeta: {
+    arrivalTopLine: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
+      gap: 4,
     },
-    arrivalSlotCaption: {
-      fontSize: 11,
-      fontWeight: '500',
-      color: palette.textFaint,
+    arrivalNumber: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: TX,
     },
-    scheduledLegend: {
+    arrivalNumberScheduled: {
+      color: TX_FAINT,
+      fontWeight: '600',
+    },
+    deckLabel: {
       fontSize: 11,
-      fontWeight: '500',
-      color: palette.textFaint,
+      color: TX_FAINT,
+    },
+    pressed: {
+      opacity: 0.75,
     },
     updatedText: {
       fontSize: 11,
-      color: palette.textFaint,
+      color: TX_FAINT,
       textAlign: 'center',
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
     },
   });
 }
