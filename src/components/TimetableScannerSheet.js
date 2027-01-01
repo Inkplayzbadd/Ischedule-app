@@ -20,6 +20,7 @@ import {
 import { BlurView } from 'expo-blur';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
+import * as FileSystem from 'expo-file-system';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -183,6 +184,55 @@ function normalizeExtractedClasses(list, nextId) {
   return rows;
 }
 
+// sw252: read picked/manipulated images as base64 without relying
+// on FileSystem alone - on web/WKWebView the picker and
+// ImageManipulator hand back blob:/data: URIs where
+// readAsStringAsync silently returns empty/garbage (same class of
+// bug as SettingsSheet's readUriBytes). Fetch-first for web
+// schemes; FileSystem only as the native file:// path, with fetch
+// as the last resort.
+const BASE64_ALPHABET =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function bytesToBase64(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const has1 = i + 1 < bytes.length;
+    const has2 = i + 2 < bytes.length;
+    const b1 = has1 ? bytes[i + 1] : 0;
+    const b2 = has2 ? bytes[i + 2] : 0;
+    out += BASE64_ALPHABET[b0 >> 2];
+    out += BASE64_ALPHABET[((b0 & 3) << 4) | (b1 >> 4)];
+    out += has1 ? BASE64_ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += has2 ? BASE64_ALPHABET[b2 & 63] : '=';
+  }
+  return out;
+}
+
+async function readUriBase64(uri) {
+  const fetchBase64 = async () =>
+    bytesToBase64(new Uint8Array(await (await fetch(uri)).arrayBuffer()));
+  const scheme = String(uri || '').split(':')[0].toLowerCase();
+  if (
+    scheme === 'blob' ||
+    scheme === 'http' ||
+    scheme === 'https' ||
+    scheme === 'data'
+  ) {
+    return fetchBase64();
+  }
+  try {
+    const base64 = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    if (base64) return base64;
+  } catch (e) {
+    // Fall through to fetch.
+  }
+  return fetchBase64();
+}
+
 export default function TimetableScannerSheet({
   visible,
   onClose,
@@ -262,10 +312,17 @@ export default function TimetableScannerSheet({
   );
 
   const extractClasses = useCallback(
-    async (base64) => {
+    async (base64, mimeType = 'image/jpeg') => {
       const endpoint = VISION_API_URL.endsWith('/chat/completions')
         ? VISION_API_URL
         : `${VISION_API_URL.replace(/\/v1$/, '')}/v1/chat/completions`;
+      // sw252: Gemini's OpenAI-compatible endpoint can 400 on
+      // strict response_format alongside image data - omit it for
+      // googleapis.com and lean on the raw-JSON prompt instead
+      // (parseLooseJsonObject already strips ```json fences).
+      const isGemini = VISION_API_URL.includes('googleapis.com');
+      const safeMime =
+        mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -274,7 +331,7 @@ export default function TimetableScannerSheet({
         },
         body: JSON.stringify({
           model: VISION_MODEL,
-          response_format: { type: 'json_object' },
+          ...(isGemini ? {} : { response_format: { type: 'json_object' } }),
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             {
@@ -282,12 +339,14 @@ export default function TimetableScannerSheet({
               content: [
                 {
                   type: 'text',
-                  text: 'Extract every class block from this timetable screenshot into the JSON format described.',
+                  text: isGemini
+                    ? 'Extract every class block from this timetable screenshot into the JSON format described. Return raw valid JSON only — no markdown fences, no commentary.'
+                    : 'Extract every class block from this timetable screenshot into the JSON format described.',
                 },
                 {
                   type: 'image_url',
                   image_url: {
-                    url: `data:image/jpeg;base64,${base64}`,
+                    url: `data:${safeMime};base64,${base64}`,
                     detail: 'high',
                   },
                 },
@@ -297,14 +356,23 @@ export default function TimetableScannerSheet({
         }),
       });
       if (!response.ok) {
+        // sw252: surface the API's exact error message + status
+        // in the sheet's banner instead of a generic failure.
         let detail = '';
         try {
-          const body = await response.json();
-          detail = body?.error?.message || '';
+          const errBody = await response.json();
+          detail =
+            errBody?.error?.message ||
+            errBody?.[0]?.error?.message ||
+            '';
         } catch (e) {
           // Non-JSON error body; the status line below suffices.
         }
-        throw new Error(detail || `Vision API error (${response.status})`);
+        throw new Error(
+          detail
+            ? `Vision API error (${response.status}): ${detail}`
+            : `Vision API error (${response.status})`,
+        );
       }
       const data = await response.json();
       const content = data?.choices?.[0]?.message?.content || '';
@@ -350,22 +418,40 @@ export default function TimetableScannerSheet({
         // Normalize to a max-1600px-wide JPEG (the manipulator
         // bakes EXIF orientation on decode) so the upload stays
         // fast and upright; smaller photos pass through at their
-        // size but still re-encode to JPEG with base64.
-        const ops =
-          asset.width && asset.width > 1600
-            ? [{ resize: { width: 1600 } }]
-            : [];
-        const manipulated = await ImageManipulator.manipulateAsync(
-          asset.uri,
-          ops,
-          {
-            format: ImageManipulator.SaveFormat.JPEG,
-            compress: 0.85,
-            base64: true,
-          },
-        );
-        if (!manipulated.base64) throw new Error('Could not read the resized photo.');
-        const found = await extractClasses(manipulated.base64);
+        // size. sw252: if resizing fails for a file format, fall
+        // back cleanly to the original picked asset, and read the
+        // bytes via fetch (readUriBase64) instead of trusting
+        // manipulator base64 - blob:/data: URIs on web/WKWebView
+        // are where FileSystem and base64 fields come back empty.
+        let imageUri = asset.uri;
+        let mimeType = asset.mimeType || 'image/jpeg';
+        try {
+          const ops =
+            asset.width && asset.width > 1600
+              ? [{ resize: { width: 1600 } }]
+              : [];
+          const manipulated = await ImageManipulator.manipulateAsync(
+            asset.uri,
+            ops,
+            {
+              format: ImageManipulator.SaveFormat.JPEG,
+              compress: 0.85,
+              base64: false,
+            },
+          );
+          if (manipulated?.uri) {
+            imageUri = manipulated.uri;
+            mimeType = 'image/jpeg';
+          }
+        } catch (e) {
+          console.warn(
+            '[timetable] resize failed, scanning original photo:',
+            e?.message || e,
+          );
+        }
+        const base64 = await readUriBase64(imageUri);
+        if (!base64) throw new Error('Could not read the picked photo.');
+        const found = await extractClasses(base64, mimeType);
         if (!found.length) {
           setStatus({
             tone: 'error',
@@ -382,7 +468,10 @@ export default function TimetableScannerSheet({
         console.warn('[timetable] scan failed:', e?.message || e);
         setStatus({
           tone: 'error',
-          text: `Scan failed: ${e?.message || 'something went wrong'}`,
+          // sw252: show the exact failure (API message + HTTP
+          // status, or the underlying load error), not a generic
+          // "Scan failed" line.
+          text: e?.message || 'Scan failed: something went wrong',
         });
       } finally {
         setBusy(false);
