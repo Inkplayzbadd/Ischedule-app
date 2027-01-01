@@ -417,6 +417,7 @@ const MAP_HTML = `<!DOCTYPE html>
   var stopMarkers = {};
   var busMarkers = [];
   var userMarker = null;
+  var domClickRegistered = false;
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -442,7 +443,9 @@ const MAP_HTML = `<!DOCTYPE html>
     if (!data || typeof data !== 'object') return;
     if (data.type !== 'bus-map-state') return;
     latestState = data;
-    if (backend === 'leaflet') {
+    if (backend === 'dom') {
+      renderDomState(data);
+    } else if (backend === 'leaflet') {
       renderLeafletState(data);
     } else if (map) {
       renderState(data);
@@ -562,7 +565,7 @@ const MAP_HTML = `<!DOCTYPE html>
     }
     var container = document.getElementById('map');
     if (container) container.innerHTML = '';
-    if (!window.L) return;
+    if (!window.L) { initDomFallback(); return; }
     leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: false, attributionControl: true }).setView([1.3521, 103.8198], 16);
     L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png', {
       attribution: '&copy; OpenStreetMap &copy; CARTO',
@@ -623,6 +626,108 @@ const MAP_HTML = `<!DOCTYPE html>
     }
   }
 
+  function webgl2Available() {
+    try {
+      var canvas = document.createElement('canvas');
+      return !!(window.WebGL2RenderingContext && canvas.getContext('webgl2'));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function slippyWorld(lat, lng, zoom) {
+    var size = 256 * Math.pow(2, zoom);
+    var sin = Math.sin((lat * Math.PI) / 180);
+    return {
+      x: ((lng + 180) / 360) * size,
+      y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * size,
+    };
+  }
+
+  // sw267: last-resort zero-dependency map (no external JS libs):
+  // CARTO Retina raster tiles as absolutely-positioned <img>s plus
+  // projected pin/pill/SVG overlays from the same latestState.
+  function initDomFallback() {
+    if (backend === 'dom') return;
+    backend = 'dom';
+    var container = document.getElementById('map');
+    if (!container) return;
+    container.style.position = 'relative';
+    container.style.overflow = 'hidden';
+    container.innerHTML = '';
+    if (!domClickRegistered) {
+      domClickRegistered = true;
+      container.addEventListener('click', function (event) {
+        var target = event && event.target;
+        var code = target && target.getAttribute ? target.getAttribute('data-code') : null;
+        if (code) {
+          window.parent.postMessage({ type: 'bus-stop-pick', code: String(code) }, '*');
+        }
+      });
+    }
+    if (latestState) renderDomState(latestState);
+  }
+
+  function renderDomState(state) {
+    if (!state) return;
+    var container = document.getElementById('map');
+    if (!container) return;
+    var zoom = 16;
+    var center = state.center || state.userLocation || { lat: 1.3521, lng: 103.8198 };
+    var W = container.clientWidth || 320;
+    var H = container.clientHeight || 200;
+    var cw = slippyWorld(center.lat, center.lng, zoom);
+    var n = Math.pow(2, zoom);
+    var x0 = Math.floor((cw.x - W / 2) / 256);
+    var x1 = Math.floor((cw.x + W / 2) / 256);
+    var y0 = Math.floor((cw.y - H / 2) / 256);
+    var y1 = Math.floor((cw.y + H / 2) / 256);
+    var html = '';
+    var subs = 'abcd';
+    for (var tx = x0; tx <= x1; tx++) {
+      for (var ty = y0; ty <= y1; ty++) {
+        if (ty < 0 || ty >= n) continue;
+        var wx = ((tx % n) + n) % n;
+        var left = Math.round(tx * 256 - (cw.x - W / 2));
+        var top = Math.round(ty * 256 - (cw.y - H / 2));
+        html += '<img alt="" draggable="false" src="https://' + subs.charAt(((wx + ty) % 4 + 4) % 4) + '.basemaps.cartocdn.com/dark_all/' + zoom + '/' + wx + '/' + ty + '@2x.png" style="position:absolute;width:256px;height:256px;left:' + left + 'px;top:' + top + 'px;max-width:none;" />';
+      }
+    }
+    (state.routeLines || []).forEach(function (line) {
+      if (!line || line.length < 2) return;
+      var pts = [];
+      line.forEach(function (pt) {
+        if (!pt || pt.length < 2 || !isFinite(pt[0]) || !isFinite(pt[1])) return;
+        var w = slippyWorld(pt[0], pt[1], zoom);
+        pts.push(Math.round(w.x - cw.x + W / 2) + ',' + Math.round(w.y - cw.y + H / 2));
+      });
+      if (pts.length > 1) {
+        html += '<svg width="100%" height="100%" style="position:absolute;left:0;top:0;"><polyline points="' + pts.join(' ') + '" fill="none" stroke="#5E93FF" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" opacity="0.9" /></svg>';
+      }
+    });
+    (state.stops || []).forEach(function (stop) {
+      if (!stop || stop.lat == null || stop.lng == null) return;
+      var w2 = slippyWorld(stop.lat, stop.lng, zoom);
+      var px = Math.round(w2.x - cw.x + W / 2);
+      var py = Math.round(w2.y - cw.y + H / 2);
+      html += '<div class="' + pinClass(stop) + '" data-code="' + esc(stop.code) + '" style="position:absolute;left:' + px + 'px;top:' + py + 'px;transform:translate(-50%,-50%);"></div>';
+    });
+    (state.buses || []).forEach(function (bus) {
+      if (!bus || bus.lat == null || bus.lng == null) return;
+      var w3 = slippyWorld(bus.lat, bus.lng, zoom);
+      var bx = Math.round(w3.x - cw.x + W / 2);
+      var by = Math.round(w3.y - cw.y + H / 2);
+      html += '<div class="bus-pill" style="position:absolute;left:' + bx + 'px;top:' + by + 'px;transform:translate(-50%,-50%);">' + esc(bus.label || '') + '</div>';
+    });
+    if (state.userLocation) {
+      var w4 = slippyWorld(state.userLocation.lat, state.userLocation.lng, zoom);
+      var ux = Math.round(w4.x - cw.x + W / 2);
+      var uy = Math.round(w4.y - cw.y + H / 2);
+      html += '<div class="user-dot" style="position:absolute;left:' + ux + 'px;top:' + uy + 'px;transform:translate(-50%,-50%);"></div>';
+    }
+    container.innerHTML = html;
+  }
+
   function initMapLibre() {
     map = new maplibregl.Map({
       container: 'map',
@@ -662,7 +767,7 @@ const MAP_HTML = `<!DOCTYPE html>
   }
 
   try {
-    if (window.maplibregl) {
+    if (window.maplibregl && webgl2Available()) {
       initMapLibre();
     } else {
       initLeafletFallback();
