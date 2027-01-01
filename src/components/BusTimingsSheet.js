@@ -2285,20 +2285,23 @@ export default function BusTimingsSheet({ visible, onClose }) {
             pressed && styles.pressed,
           ]}
         >
-          <Text
-            style={[
-              styles.stopListName,
-              isSelected && styles.stopListNameSelected,
-            ]}
-            numberOfLines={1}
-          >
-            {stop.label}
-          </Text>
+          {/* sw293: stop number inline with the name word */}
+          <View style={styles.stopListNameRow}>
+            <Text
+              style={[
+                styles.stopListName,
+                isSelected && styles.stopListNameSelected,
+              ]}
+              numberOfLines={1}
+            >
+              {stop.label}
+            </Text>
+            <Text style={styles.stopListCode}>{stop.code}</Text>
+          </View>
           <Text style={styles.stopListSub} numberOfLines={1}>
             {subtitle}
           </Text>
         </Pressable>
-        <Text style={styles.stopListCode}>{stop.code}</Text>
         {renderHeartButton(stop, 20)}
       </View>
     );
@@ -2442,12 +2445,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
         </Text>
       );
     }
-    return stops.map((stop) =>
-      renderStopListRow(
-        stop,
-        [stop.code, stop.road].filter(Boolean).join(' '),
-      ),
-    );
+    return stops.map((stop) => renderStopListRow(stop, stop.road || ''));
   };
 
   const renderSearchContent = () => {
@@ -2876,14 +2874,18 @@ export default function BusTimingsSheet({ visible, onClose }) {
                           </Text>
                         </View>
                         <View style={styles.stopHeaderMain}>
-                          <Text style={styles.stopHeaderName} numberOfLines={1}>
-                            {selectedStop.label}
-                          </Text>
-                          <Text style={styles.stopHeaderSub} numberOfLines={1}>
-                            {[selectedStop.code, selectedStop.road]
-                              .filter(Boolean)
-                              .join(' ')}
-                          </Text>
+                          {/* sw293: stop number shares the name line */}
+                          <View style={styles.stopHeaderNameRow}>
+                            <Text style={styles.stopHeaderName} numberOfLines={1}>
+                              {selectedStop.label}
+                            </Text>
+                            <Text style={styles.stopHeaderCode}>{selectedStop.code}</Text>
+                          </View>
+                          {selectedStop.road ? (
+                            <Text style={styles.stopHeaderSub} numberOfLines={1}>
+                              {selectedStop.road}
+                            </Text>
+                          ) : null}
                         </View>
                         <Pressable
                           accessibilityRole="button"
@@ -3207,6 +3209,18 @@ function createStyles(palette) {
       fontSize: 17,
       fontWeight: '700',
       color: TX,
+      flexShrink: 1,
+    },
+    stopHeaderNameRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: spacing.sm,
+    },
+    stopHeaderCode: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: ACCENT_BRIGHT,
+      flexShrink: 0,
     },
     stopHeaderSub: {
       fontSize: 12,
@@ -3298,6 +3312,12 @@ function createStyles(palette) {
       fontSize: 15,
       fontWeight: '600',
       color: TX,
+      flexShrink: 1,
+    },
+    stopListNameRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: spacing.sm,
     },
     stopListNameSelected: {
       color: ACCENT_BRIGHT,
@@ -3310,6 +3330,7 @@ function createStyles(palette) {
       fontSize: 12,
       fontWeight: '600',
       color: TX_FAINT,
+      flexShrink: 0,
     },
     searchStatusRow: {
       flexDirection: 'row',
