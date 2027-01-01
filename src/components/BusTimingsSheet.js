@@ -51,7 +51,7 @@ const ROUTES_URL = 'https://data.busrouter.sg/v1/routes.min.json';
 const arrivalsUrlFor = (code) =>
   `https://arrivelah2.busrouter.sg/?id=${encodeURIComponent(code)}`;
 const REFRESH_INTERVAL_MS = 12000;
-const NEARBY_RADIUS_M = 800;
+const NEARBY_RADIUS_M = 1500;
 
 const ACCENT = '#2563EB';
 const ACCENT_BRIGHT = '#5E93FF';
@@ -400,10 +400,27 @@ const MAP_HTML = `<!DOCTYPE html>
     background: #30D158; border: 3px solid #FFFFFF;
     box-shadow: 0 1px 6px rgba(0,0,0,0.6);
   }
+  .zoom-controls {
+    position: absolute; right: 12px; bottom: 62px; z-index: 800;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .zoom-controls button {
+    width: 40px; height: 40px; border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(16, 17, 20, 0.88); color: #FFFFFF;
+    font-size: 22px; line-height: 1; cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .zoom-controls button:active { background: rgba(37, 99, 235, 0.88); }
 </style>
 </head>
 <body>
 <div id="map"></div>
+<div class="zoom-controls">
+  <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+  <button type="button" id="zoom-out" aria-label="Zoom out">&#8722;</button>
+</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   var ONEMAP_NIGHT_URL = 'https://www.onemap.gov.sg/maps/tiles/Night/{z}/{x}/{y}.png';
@@ -415,6 +432,10 @@ const MAP_HTML = `<!DOCTYPE html>
   var leafletCenterKey = '';
   var domListenersRegistered = false;
   var DOM_ZOOM = 16;
+  var domZoom = DOM_ZOOM;
+  var domCenter = null;
+  var domCenterKey = '';
+  var domDragMoved = false;
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -464,7 +485,7 @@ const MAP_HTML = `<!DOCTYPE html>
     if (backend !== 'leaflet' || leafletMap) return;
     var container = document.getElementById('map');
     if (container) container.innerHTML = '';
-    leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: false, attributionControl: true, minZoom: 11, maxZoom: 19 }).setView([1.3521, 103.8198], 16);
+    leafletMap = L.map('map', { zoomControl: false, scrollWheelZoom: true, dragging: true, touchZoom: true, doubleClickZoom: true, attributionControl: true, minZoom: 11, maxZoom: 19, zoomSnap: 0.5 }).setView([1.3521, 103.8198], 16);
     var osmFallbackShown = false;
     var primaryTiles = L.tileLayer(ONEMAP_NIGHT_URL, { attribution: 'OneMap &copy; SLA', minZoom: 11, maxZoom: 19 }).addTo(leafletMap);
     primaryTiles.on('tileerror', function () {
@@ -479,6 +500,12 @@ const MAP_HTML = `<!DOCTYPE html>
       buses: L.layerGroup().addTo(leafletMap),
       user: L.layerGroup().addTo(leafletMap)
     };
+    // sw276: report the visible center so panning/zooming out
+    // reloads nearby stops around what is actually on screen.
+    leafletMap.on('moveend', function () {
+      var c = leafletMap.getCenter();
+      window.parent.postMessage({ type: 'bus-map-center', center: { lat: c.lat, lng: c.lng } }, '*');
+    });
     if (latestState) renderLeafletState(latestState);
   }
 
@@ -536,6 +563,30 @@ const MAP_HTML = `<!DOCTYPE html>
     };
   }
 
+  function worldToLatLng(wx, wy, zoom) {
+    var n = Math.pow(2, zoom);
+    var size = 256 * n;
+    var lng = (wx / size) * 360 - 180;
+    var latRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * wy) / size)));
+    return { lat: (latRad * 180) / Math.PI, lng };
+  }
+
+  // sw276: +/- buttons + DOM wheel share this step logic.
+  function domZoomStep(delta) {
+    if (backend === 'dom') {
+      var nextZoom = Math.max(11, Math.min(19, domZoom + delta));
+      if (nextZoom === domZoom) return;
+      domZoom = nextZoom;
+      if (latestState) renderDomState(latestState);
+      if (domCenter) {
+        window.parent.postMessage({ type: 'bus-map-center', center: { lat: domCenter.lat, lng: domCenter.lng } }, '*');
+      }
+    } else if (leafletMap) {
+      if (delta > 0) leafletMap.zoomIn();
+      else leafletMap.zoomOut();
+    }
+  }
+
   // sw268: zero-dependency fallback (used only when the Leaflet
   // CDN script is unavailable): OneMap Night <img> tile grid with
   // per-tile fallback to dark-filtered OSM, plus projected pins,
@@ -551,6 +602,7 @@ const MAP_HTML = `<!DOCTYPE html>
     if (!domListenersRegistered) {
       domListenersRegistered = true;
       container.addEventListener('click', function (event) {
+        if (domDragMoved) { domDragMoved = false; return; }
         var target = event && event.target;
         var guard = 0;
         while (target && guard < 6) {
@@ -569,11 +621,49 @@ const MAP_HTML = `<!DOCTYPE html>
         var y = t.getAttribute('data-y');
         t.removeAttribute('data-onemap');
         if (x != null && y != null) {
-          t.src = 'https://tile.openstreetmap.org/' + DOM_ZOOM + '/' + x + '/' + y + '.png';
+          t.src = 'https://tile.openstreetmap.org/' + domZoom + '/' + x + '/' + y + '.png';
         }
         if (t.classList && t.classList.add) t.classList.add('osm-dark-tiles');
       }, true);
     }
+    // sw276: pointer-drag pan + wheel/trackpad zoom (DOM tier).
+    var dragStart = null;
+    container.addEventListener('pointerdown', function (event) {
+      if (!domCenter) return;
+      dragStart = {
+        x: event.clientX,
+        y: event.clientY,
+        center: { lat: domCenter.lat, lng: domCenter.lng },
+      };
+    });
+    container.addEventListener('pointermove', function (event) {
+      if (!dragStart) return;
+      var dx = event.clientX - dragStart.x;
+      var dy = event.clientY - dragStart.y;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) domDragMoved = true;
+      var w = slippyWorld(dragStart.center.lat, dragStart.center.lng, domZoom);
+      domCenter = worldToLatLng(w.x - dx, w.y - dy, domZoom);
+      if (latestState) renderDomState(latestState);
+    });
+    function endDomDrag() {
+      if (!dragStart) return;
+      dragStart = null;
+      if (domCenter) {
+        window.parent.postMessage({ type: 'bus-map-center', center: { lat: domCenter.lat, lng: domCenter.lng } }, '*');
+      }
+    }
+    container.addEventListener('pointerup', endDomDrag);
+    container.addEventListener('pointercancel', endDomDrag);
+    container.addEventListener('wheel', function (event) {
+      var nextZoom = Math.max(11, Math.min(19, domZoom + (event.deltaY < 0 ? 1 : -1)));
+      if (nextZoom === domZoom) return;
+      event.preventDefault();
+      domZoom = nextZoom;
+      if (latestState) renderDomState(latestState);
+      if (domCenter) {
+        window.parent.postMessage({ type: 'bus-map-center', center: { lat: domCenter.lat, lng: domCenter.lng } }, '*');
+      }
+    }, { passive: false });
     if (latestState) renderDomState(latestState);
   }
 
@@ -581,8 +671,15 @@ const MAP_HTML = `<!DOCTYPE html>
     if (!state) return;
     var container = document.getElementById('map');
     if (!container) return;
-    var zoom = DOM_ZOOM;
-    var center = state.center || state.userLocation || { lat: 1.3521, lng: 103.8198 };
+    var stateCenter = state.center || state.userLocation || { lat: 1.3521, lng: 103.8198 };
+    var centerKey = stateCenter.lat.toFixed(5) + ',' + stateCenter.lng.toFixed(5);
+    if (centerKey !== domCenterKey) {
+      domCenterKey = centerKey;
+      domCenter = { lat: stateCenter.lat, lng: stateCenter.lng };
+      domZoom = DOM_ZOOM;
+    }
+    var zoom = domZoom;
+    var center = domCenter || stateCenter;
     var W = container.clientWidth || 320;
     var H = container.clientHeight || 200;
     var cw = slippyWorld(center.lat, center.lng, zoom);
@@ -646,6 +743,11 @@ const MAP_HTML = `<!DOCTYPE html>
     initDomFallback();
   }
 
+  var zoomInBtn = document.getElementById('zoom-in');
+  var zoomOutBtn = document.getElementById('zoom-out');
+  if (zoomInBtn) zoomInBtn.addEventListener('click', function () { domZoomStep(1); });
+  if (zoomOutBtn) zoomOutBtn.addEventListener('click', function () { domZoomStep(-1); });
+
   window.parent.postMessage({ type: 'bus-map-ready' }, '*');
 </script>
 </body>
@@ -667,6 +769,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
   const [stops, setStops] = useState([]);
   const [stopsLoaded, setStopsLoaded] = useState(false);
   const [selectedCode, setSelectedCode] = useState(null);
+  const [mapCenterCoords, setMapCenterCoords] = useState(null);
 
   const [activeTab, setActiveTab] = useState('nearby');
   const [contentView, setContentView] = useState('arrivals'); // arrivals|nearby|favorites|search
@@ -880,7 +983,8 @@ export default function BusTimingsSheet({ visible, onClose }) {
     const saved = stops.find((stop) => stop.code === selectedCode);
     if (saved) {
       const fromDirectory = directoryByCode.get(selectedCode);
-      const coords = stopCoords(saved) || stopCoords(fromDirectory);
+      // sw276: official directory GPS wins over saved coords.
+      const coords = stopCoords(fromDirectory) || stopCoords(saved);
       return {
         ...saved,
         road: saved.road || fromDirectory?.road || '',
@@ -896,24 +1000,32 @@ export default function BusTimingsSheet({ visible, onClose }) {
     [selectedStop],
   );
 
+  // sw276: forget the panned center whenever the anchor stop /
+  // Near Me changes so the map recenters on the new anchor.
+  useEffect(() => {
+    setMapCenterCoords(null);
+  }, [selectedCode, nearMe]);
+
   const center = useMemo(() => {
     if (nearMe && userLocation) return userLocation;
     return selectedCoords;
   }, [nearMe, selectedCoords, userLocation]);
 
+  const nearbyCenter = mapCenterCoords || center;
+
   const nearbyStops = useMemo(() => {
-    if (!center || !directory) return [];
+    if (!nearbyCenter || !directory) return [];
     return directory
       .map((entry) => {
         const coords = stopCoords(entry);
         if (!coords) return null;
-        const distance = haversineMeters(center, coords);
+        const distance = haversineMeters(nearbyCenter, coords);
         return distance <= NEARBY_RADIUS_M ? { ...entry, distance } : null;
       })
       .filter(Boolean)
       .sort((a, b) => a.distance - b.distance)
-      .slice(0, 35);
-  }, [center, directory]);
+      .slice(0, 60);
+  }, [directory, nearbyCenter]);
 
   const searchResults = useMemo(
     () => (directory && query.trim() ? rankDirectoryResults(directory, query) : []),
@@ -977,6 +1089,30 @@ export default function BusTimingsSheet({ visible, onClose }) {
     await writeSavedBusStops(next);
   }, []);
 
+  // sw276: snap saved stops onto official LTA directory GPS
+  // coordinates as soon as the directory is available (persisted
+  // once; equality guard prevents loops on later renders).
+  useEffect(() => {
+    if (!directory || !stops.length) return;
+    let changed = false;
+    const next = stops.map((stop) => {
+      const fromDirectory = directoryByCode.get(stop.code);
+      const coords = stopCoords(fromDirectory);
+      if (!coords) return stop;
+      const dLat = stop.lat == null ? Infinity : Math.abs(coords.lat - stop.lat);
+      const dLng = stop.lng == null ? Infinity : Math.abs(coords.lng - stop.lng);
+      if (dLat <= 1e-7 && dLng <= 1e-7) return stop;
+      changed = true;
+      return {
+        ...stop,
+        lat: coords.lat,
+        lng: coords.lng,
+        road: stop.road || fromDirectory.road || '',
+      };
+    });
+    if (changed) persistStops(next);
+  }, [directory, directoryByCode, persistStops, stops]);
+
   const toggleFavorite = useCallback(
     async (stopLike) => {
       const code = String(stopLike?.code || '').trim();
@@ -986,8 +1122,8 @@ export default function BusTimingsSheet({ visible, onClose }) {
       } else {
         const fromDirectory = directoryByCode.get(code);
         const source = { ...fromDirectory, ...stopLike };
-        const lat = finiteNumber(source.lat);
-        const lng = finiteNumber(source.lng);
+        const lat = finiteNumber(fromDirectory?.lat ?? source.lat);
+        const lng = finiteNumber(fromDirectory?.lng ?? source.lng);
         await persistStops([
           ...stops,
           {
@@ -1065,6 +1201,18 @@ export default function BusTimingsSheet({ visible, onClose }) {
         setMapReadyTick((t) => t + 1);
       } else if (data.type === 'bus-stop-pick' && typeof data.code === 'string') {
         pickStop(data.code);
+      } else if (data.type === 'bus-map-center') {
+        const lat = finiteNumber(data.center?.lat);
+        const lng = finiteNumber(data.center?.lng);
+        if (lat != null && lng != null) {
+          setMapCenterCoords((prev) =>
+            prev &&
+            Math.abs(prev.lat - lat) <= 1e-5 &&
+            Math.abs(prev.lng - lng) <= 1e-5
+              ? prev
+              : { lat, lng },
+          );
+        }
       }
     };
     window.addEventListener('message', handler);
@@ -1099,7 +1247,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
     const addStop = (stop) => {
       if (!stop || !stop.code) return;
       const coords =
-        stopCoords(stop) || stopCoords(directoryByCode.get(stop.code));
+        stopCoords(directoryByCode.get(stop.code)) || stopCoords(stop);
       if (!coords) return;
       put({
         code: stop.code,
@@ -1319,8 +1467,8 @@ export default function BusTimingsSheet({ visible, onClose }) {
     if (!nearbyStops.length) {
       return (
         <Text style={styles.listHint}>
-          No stops within 600 m of the map centre. Tap the compass to use
-          your location.
+          No stops within {NEARBY_RADIUS_M} m of the map centre. Tap the
+          compass to use your location.
         </Text>
       );
     }
@@ -1489,7 +1637,10 @@ export default function BusTimingsSheet({ visible, onClose }) {
                     </Pressable>
                   </View>
 
-                  <View style={styles.mapWrap}>
+                  {/* sw276: swipe-dismiss (panHandlers) lives only on
+                      the header bar above; the map frame below never
+                      intercepts wheel/trackpad/pointer-drag events. */}
+                  <View style={styles.mapWrap} dataSet={{ mapFrame: true }}>
                     {isWeb ? (
                       React.createElement('iframe', {
                         ref: (el) => {
