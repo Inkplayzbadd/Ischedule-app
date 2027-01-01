@@ -948,13 +948,11 @@ function AppShell() {
     setTimeout(() => setStorageWarsOpen(true), 400);
   }, []);
 
-  // sw251: same 400ms modal-handoff pattern between the timetable
-  // sheets, so on iOS a sheet never presents over a still-
-  // dismissing one (scanner trapped behind Settings, or the
-  // viewer behind the just-closed scanner).
-  const handleOpenTimetableScanner = useCallback(() => {
-    setTimeout(() => setTimetableScannerOpen(true), 400);
-  }, []);
+  // sw254: the scanner presents directly ON TOP of Settings/the
+  // viewer (zIndex 9999, overFullScreen) with no close-first
+  // handoff, so cancelling lands back on the sheet underneath.
+  // Only the post-save viewer open keeps a 400ms delay, so it
+  // never presents over the still-dismissing scanner modal.
   const handleOpenTimetableViewer = useCallback(() => {
     setTimeout(() => setTimetableOpen(true), 400);
   }, []);
@@ -4308,16 +4306,13 @@ function AppShell() {
         onToggleSetting={handleToggleSetting}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
-        onScanTimetable={handleOpenTimetableScanner}
+        onScanTimetable={() => setTimetableScannerOpen(true)}
       />
 
       <TimetableViewSheet
         visible={timetableOpen}
         onClose={() => setTimetableOpen(false)}
-        onScanNew={() => {
-          setTimetableOpen(false);
-          handleOpenTimetableScanner();
-        }}
+        onScanNew={() => setTimetableScannerOpen(true)}
       />
 
       <BusTimingsSheet
@@ -4332,6 +4327,7 @@ function AppShell() {
         onSaved={() => {
           setTimetableScannerOpen(false);
           setSettingsOpen(false);
+          setTimetableOpen(false);
           handleOpenTimetableViewer();
         }}
       />

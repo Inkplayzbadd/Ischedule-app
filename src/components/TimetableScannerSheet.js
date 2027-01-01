@@ -20,7 +20,7 @@ import {
 import { BlurView } from 'expo-blur';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -66,6 +66,23 @@ const VISION_API_URL = (
 ).replace(/\/+$/, '');
 const VISION_MODEL = process.env.EXPO_PUBLIC_VISION_MODEL || 'gpt-4o-mini';
 const OPENAI_API_KEY = process.env.EXPO_PUBLIC_OPENAI_API_KEY || '';
+const VISION_TIMEOUT_MS = 30000;
+
+// sw254: endpoint resolution without path mangling. A custom
+// EXPO_PUBLIC_VISION_API_URL that already ends in
+// /chat/completions (e.g. a full Gemini OpenAI-compat endpoint)
+// is used directly; a custom API base like .../v1beta/openai or
+// .../v1 gets /chat/completions appended as-is. Only the bare
+// default host gets the legacy /v1/chat/completions suffix.
+function resolveVisionEndpoint() {
+  const url = VISION_API_URL;
+  if (url.endsWith('/chat/completions')) return url;
+  const hasCustomUrl = Boolean(process.env.EXPO_PUBLIC_VISION_API_URL);
+  if (hasCustomUrl && (/\/openai$/.test(url) || /\/v1$/.test(url))) {
+    return `${url}/chat/completions`;
+  }
+  return `${url.replace(/\/v1$/, '')}/v1/chat/completions`;
+}
 
 const SETUP_MESSAGE =
   "AI scanning isn't set up yet. Add EXPO_PUBLIC_OPENAI_API_KEY in Vercel (Project Settings > Environment Variables), optionally EXPO_PUBLIC_VISION_API_URL and EXPO_PUBLIC_VISION_MODEL, then redeploy. You can still add classes manually below.";
@@ -313,9 +330,7 @@ export default function TimetableScannerSheet({
 
   const extractClasses = useCallback(
     async (base64, mimeType = 'image/jpeg') => {
-      const endpoint = VISION_API_URL.endsWith('/chat/completions')
-        ? VISION_API_URL
-        : `${VISION_API_URL.replace(/\/v1$/, '')}/v1/chat/completions`;
+      const endpoint = resolveVisionEndpoint();
       // sw252: Gemini's OpenAI-compatible endpoint can 400 on
       // strict response_format alongside image data - omit it for
       // googleapis.com and lean on the raw-JSON prompt instead
@@ -323,7 +338,14 @@ export default function TimetableScannerSheet({
       const isGemini = VISION_API_URL.includes('googleapis.com');
       const safeMime =
         mimeType && mimeType.startsWith('image/') ? mimeType : 'image/jpeg';
-      const response = await fetch(endpoint, {
+      const abortController = new AbortController();
+      const timeoutId = setTimeout(
+        () => abortController.abort(),
+        VISION_TIMEOUT_MS,
+      );
+      let response;
+      try {
+        response = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -354,7 +376,20 @@ export default function TimetableScannerSheet({
             },
           ],
         }),
-      });
+          signal: abortController.signal,
+        });
+      } catch (e) {
+        if (e?.name === 'AbortError' || /abort/i.test(e?.message || '')) {
+          throw new Error(
+            `Vision API request timed out after ${VISION_TIMEOUT_MS / 1000}s. Check your connection and try again.`,
+          );
+        }
+        throw new Error(
+          `Network error calling Vision API: ${e?.message || 'request failed'}`,
+        );
+      } finally {
+        clearTimeout(timeoutId);
+      }
       if (!response.ok) {
         // sw252: surface the API's exact error message + status
         // in the sheet's banner instead of a generic failure.
@@ -831,9 +866,10 @@ function createStyles(palette) {
   return StyleSheet.create({
     backdropWrap: {
       flex: 1,
-      // sw251: above every root header/sheet layer.
-      zIndex: 999,
-      elevation: 999,
+      // sw254: presented directly ON TOP of SettingsSheet
+      // (its modal layer sits at zIndex 50) and every other sheet.
+      zIndex: 9999,
+      elevation: 9999,
     },
     backdrop: {
       ...StyleSheet.absoluteFillObject,
