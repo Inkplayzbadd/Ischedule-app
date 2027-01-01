@@ -359,6 +359,25 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
     locker.tier === 'epic' ||
     locker.tier === 'legendary' ||
     locker.tier === 'mythical';
+  // sw234: unlock snap, driven by the 170ms unlatch rattle
+  // (shakeAnim 0 -> 1) right before the door swings: the shackle
+  // pops up 4px while the brass body drops 7px and fades out.
+  const shacklePop = shakeAnim.interpolate({
+    inputRange: [0, 0.55, 1],
+    outputRange: [0, -4, -4],
+  });
+  const shackleFade = shakeAnim.interpolate({
+    inputRange: [0, 0.7, 1],
+    outputRange: [1, 1, 0],
+  });
+  const padlockDrop = shakeAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 7],
+  });
+  const padlockFade = shakeAnim.interpolate({
+    inputRange: [0, 0.6, 1],
+    outputRange: [1, 0, 0],
+  });
   // Profit framing: how the payout compares with the tier's typical
   // drop. Good profits float up big and green; poor ones small and
   // red. Crits always count as the biggest green.
@@ -551,18 +570,50 @@ function LockerCell({ locker, serial, width, height, onOpen }) {
                 end={{ x: 0, y: 1 }}
                 style={StyleSheet.absoluteFill}
               />
+              {/* sw234: latch hasp — recessed vertical grip crossed
+                  by the steel slide bar, staple loop on the right
+                  with the brass padlock hanging from it. */}
               <LinearGradient
-                colors={['#5D646E', '#33373E']}
+                colors={['#3A4049', '#22252C']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.handleGrip}
               />
-              <Ionicons
-                name="lock-closed"
-                size={15}
-                color="#AEB6C2"
-                style={styles.handleLock}
+              <LinearGradient
+                colors={['#8B93A0', '#505660']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.handleLatch}
               />
+              <View style={styles.handleStaple} />
+              <View style={styles.padlock}>
+                <Animated.View
+                  style={[
+                    styles.padlockShackle,
+                    {
+                      opacity: shackleFade,
+                      transform: [{ translateY: shacklePop }],
+                    },
+                  ]}
+                />
+                <Animated.View
+                  style={[
+                    styles.padlockBody,
+                    {
+                      opacity: padlockFade,
+                      transform: [{ translateY: padlockDrop }],
+                    },
+                  ]}
+                >
+                  <LinearGradient
+                    colors={['#F5C84C', '#C89216']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                  <View style={styles.padlockKeyhole} />
+                </Animated.View>
+              </View>
             </View>
           </View>
         </Animated.View>
@@ -2928,8 +2979,59 @@ const styles = StyleSheet.create({
     bottom: 0,
     height: 2,
   },
-  handleLock: {
-    marginTop: 5,
+  // sw234: latch hasp hardware inside the handle cup (38x64).
+  // Grip + latch share the cup's vertical centre (y=32); the
+  // padlock hangs centered on the latch from the staple loop,
+  // its bottom well above the cup's bottom edge.
+  handleLatch: {
+    position: 'absolute',
+    left: 5,
+    top: 28,
+    width: 22,
+    height: 8,
+    borderRadius: 2,
+  },
+  handleStaple: {
+    position: 'absolute',
+    left: 20,
+    top: 23,
+    width: 10,
+    height: 11,
+    borderWidth: 2,
+    borderBottomWidth: 0,
+    borderTopLeftRadius: 5,
+    borderTopRightRadius: 5,
+    borderColor: '#9AA3AF',
+  },
+  padlock: {
+    position: 'absolute',
+    left: 17,
+    top: 21,
+    width: 16,
+    alignItems: 'center',
+  },
+  padlockShackle: {
+    width: 12,
+    height: 9,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    borderWidth: 2.5,
+    borderColor: '#B8C0CC',
+  },
+  padlockBody: {
+    width: 16,
+    height: 14,
+    borderRadius: 3,
+    marginTop: -2,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  padlockKeyhole: {
+    width: 3,
+    height: 5,
+    borderRadius: 1.5,
+    backgroundColor: '#3D2A06',
   },
   frameFlash: {
     position: 'absolute',
@@ -2986,10 +3088,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   handleGrip: {
-    width: 7,
-    height: 30,
-    borderRadius: 3.5,
-    marginTop: 12,
+    position: 'absolute',
+    left: 7,
+    top: 19,
+    width: 6,
+    height: 26,
+    borderRadius: 3,
+    overflow: 'hidden',
   },
   frame: {
     position: 'absolute',
