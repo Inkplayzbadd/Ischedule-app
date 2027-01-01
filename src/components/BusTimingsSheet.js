@@ -136,6 +136,20 @@ function initialsForStop(label) {
   return (picks[0][0] + picks[picks.length - 1][0]).toUpperCase();
 }
 
+// sw274: stops.min.json is [lng, lat, name, road], but validate
+// against Singapore bounds and swap reversed entries so no stop
+// is filtered out or plotted off-screen (lat/lng ranges disjoint).
+function normalizeSingaporeCoords(first, second) {
+  const a = finiteNumber(first);
+  const b = finiteNumber(second);
+  if (a == null || b == null) return { lat: null, lng: null };
+  const inSg = (lat, lng) =>
+    lat >= 1.15 && lat <= 1.5 && lng >= 103.55 && lng <= 104.1;
+  if (inSg(b, a)) return { lat: b, lng: a };
+  if (inSg(a, b)) return { lat: a, lng: b };
+  return { lat: b, lng: a };
+}
+
 // data.busrouter.sg stops format: { code: [lng, lat, name, road] }
 function normalizeDirectory(json) {
   if (!json || typeof json !== 'object') return [];
@@ -145,12 +159,13 @@ function normalizeDirectory(json) {
     const label = String(entry[2] || '').trim();
     const road = String(entry[3] || '').trim();
     if (!label && !road) continue;
+    const coords = normalizeSingaporeCoords(entry[0], entry[1]);
     list.push({
       code: String(code),
       label: label || String(code),
       road,
-      lat: finiteNumber(entry[1]),
-      lng: finiteNumber(entry[0]),
+      lat: coords.lat,
+      lng: coords.lng,
     });
   }
   return list;
@@ -354,7 +369,7 @@ const MAP_HTML = `<!DOCTYPE html>
   .osm-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%); }
   .stop-badge-wrap { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; position: relative; z-index: 650; }
   .stop-badge {
-    width: 28px; height: 28px; border-radius: 50%;
+    width: 30px; height: 30px; border-radius: 50%;
     background: #1E3A8A; border: 2px solid #FFFFFF;
     box-shadow: 0 2px 6px rgba(0,0,0,0.55);
     display: flex; align-items: center; justify-content: center;
@@ -481,7 +496,7 @@ const MAP_HTML = `<!DOCTYPE html>
     (state.stops || []).forEach(function (stop) {
       if (!stop || stop.lat == null || stop.lng == null) return;
       var icon = L.divIcon({ className: '', html: '<div class="stop-badge-wrap"><div class="' + pinClass(stop) + '">' + BUS_ICON_SVG + '</div></div>', iconSize: [36, 36], iconAnchor: [18, 18] });
-      var marker = L.marker([stop.lat, stop.lng], { icon: icon, zIndexOffset: 500 }).addTo(leafletLayers.stops);
+      var marker = L.marker([stop.lat, stop.lng], { icon: icon, zIndexOffset: 800 }).addTo(leafletLayers.stops);
       marker.bindPopup(stopPopupHtml(stop));
       marker.on('click', function () {
         window.parent.postMessage({ type: 'bus-stop-pick', code: String(stop.code) }, '*');
@@ -492,7 +507,7 @@ const MAP_HTML = `<!DOCTYPE html>
     (state.buses || []).forEach(function (bus) {
       if (!bus || bus.lat == null || bus.lng == null) return;
       var bIcon = L.divIcon({ className: '', html: '<div class="bus-pill" style="transform:translate(-50%,-50%)">' + esc(bus.label || '') + '</div>', iconSize: [0, 0], iconAnchor: [0, 0] });
-      var bMarker = L.marker([bus.lat, bus.lng], { icon: bIcon, zIndexOffset: 500 }).addTo(leafletLayers.buses);
+      var bMarker = L.marker([bus.lat, bus.lng], { icon: bIcon, zIndexOffset: 800 }).addTo(leafletLayers.buses);
       if (bus.label) bMarker.bindPopup('<b>' + esc(bus.label) + '</b>');
     });
 
@@ -1070,45 +1085,75 @@ export default function BusTimingsSheet({ visible, onClose }) {
     [nearbyStops, savedCodes, selectedCode],
   );
 
+  // sw274: badges must appear immediately on open, before the
+  // stops directory finishes downloading - always merge saved
+  // stops (incl. selected stop + default seeds) into mapStops.
+  const mapStops = useMemo(() => {
+    const byCode = new Map();
+    const put = (entry) => {
+      if (entry && entry.code && !byCode.has(entry.code)) {
+        byCode.set(entry.code, entry);
+      }
+    };
+    mapPins.forEach(put);
+    const addStop = (stop) => {
+      if (!stop || !stop.code) return;
+      const coords =
+        stopCoords(stop) || stopCoords(directoryByCode.get(stop.code));
+      if (!coords) return;
+      put({
+        code: stop.code,
+        label: stop.label || stop.code,
+        road: stop.road || '',
+        lat: coords.lat,
+        lng: coords.lng,
+        selected: stop.code === selectedCode,
+        favorite: savedCodes.has(stop.code),
+      });
+    };
+    (stops || []).forEach(addStop);
+    if (selectedStop) addStop(selectedStop);
+    for (const code of ['12099', '12101', '42059', '67009']) {
+      addStop(stops.find((entry) => entry.code === code) || directoryByCode.get(code));
+    }
+    return [...byCode.values()];
+  }, [directoryByCode, mapPins, savedCodes, selectedCode, selectedStop, stops]);
+
   const mapStateKey = useMemo(
     () =>
       JSON.stringify({
         center,
-        pins: mapPins,
+        pins: mapStops,
         buses: plottedBuses,
         routeLines,
         userLocation: nearMe ? userLocation : null,
       }),
-    [center, mapPins, nearMe, plottedBuses, routeLines, userLocation],
+    [center, mapStops, nearMe, plottedBuses, routeLines, userLocation],
   );
 
-  useEffect(() => {
-    if (!visible || !isWeb || !mapReadyRef.current) return;
+  // sw274: single posting path - also invoked from the iframe's
+  // onLoad so the initial bus-map-state is never missed.
+  const postStateToMap = useCallback(() => {
+    if (!visible || !isWeb) return;
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
     win.postMessage(
       {
         type: 'bus-map-state',
         center,
-        stops: mapPins,
+        stops: mapStops,
         buses: plottedBuses,
         routeLines,
         userLocation: nearMe ? userLocation : null,
       },
       '*',
     );
-  }, [
-    center,
-    isWeb,
-    mapPins,
-    mapReadyTick,
-    mapStateKey,
-    nearMe,
-    plottedBuses,
-    routeLines,
-    userLocation,
-    visible,
-  ]);
+  }, [center, isWeb, mapStops, nearMe, plottedBuses, routeLines, userLocation, visible]);
+
+  useEffect(() => {
+    if (!visible || !isWeb || !mapReadyRef.current) return;
+    postStateToMap();
+  }, [isWeb, mapReadyTick, mapStateKey, postStateToMap, visible]);
 
   const renderHeartButton = (stopLike, size = 22) => {
     const isFav = savedCodes.has(stopLike.code);
@@ -1451,6 +1496,7 @@ export default function BusTimingsSheet({ visible, onClose }) {
                           iframeRef.current = el;
                         },
                         srcDoc: MAP_HTML,
+                        onLoad: () => postStateToMap(),
                         title: 'Bus stop map',
                         style: {
                           border: '0',
