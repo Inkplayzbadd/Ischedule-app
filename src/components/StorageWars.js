@@ -38,6 +38,7 @@ import {
   TIERS,
   TIER_ORDER,
   tierWeights,
+  rollTier,
   UPGRADE_ORDER,
   UPGRADES,
   baseMultiplier,
@@ -1786,7 +1787,12 @@ export default function StorageWars({ visible, onClose }) {
       let total = 0;
       const updates = new Map();
       targets.forEach((target, index) => {
-        let tier = target.tier;
+        // sw237: rarity is rolled live at open time against the
+        // CURRENT Rarity Shift level — the tier pre-rolled at wave
+        // creation (or restored from a save) no longer decides the
+        // payout, so every unopened locker always has a live chance
+        // at any rarity.
+        let tier = rollTier(upgrades.rarity || 0);
         // Pity: too many opens without a Rare+ forces this one up.
         if (counter >= PITY_LIMIT && !isRarePlus(tier)) tier = 'rare';
         // Locker risk scales the stakes (see riskMultiplier):

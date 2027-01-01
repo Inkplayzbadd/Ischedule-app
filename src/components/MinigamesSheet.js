@@ -232,7 +232,6 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
                   </View>
                 ))}
               </View>
-              <View style={styles.gameIconRing} pointerEvents="none" />
               <Image
                 source={COIN_ICON}
                 style={styles.gameTileIcon}
@@ -317,16 +316,6 @@ function createStyles(palette) {
   gameGrooveShadow: {
     height: 2,
     backgroundColor: 'rgba(0,0,0,0.30)',
-  },
-  gameIconRing: {
-    position: 'absolute',
-    left: 15,
-    top: 15,
-    width: 82,
-    height: 82,
-    borderRadius: 41,
-    borderWidth: 2,
-    borderColor: 'rgba(245, 200, 76, 0.32)',
   },
   gameIconHighlight: {
     position: 'absolute',
