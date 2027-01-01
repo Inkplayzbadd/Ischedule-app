@@ -32,7 +32,6 @@ import {
 } from '../theme';
 import SheetHeader from './SheetHeader';
 import AccentGlossFill from './AccentGlossFill';
-import IosSwitch from './IosSwitch';
 import { KEYBOARD_DONE_ACCESSORY_ID } from './KeyboardDoneAccessory';
 import useKeyboardHeight, {
   useSheetMaxHeight,
@@ -40,20 +39,15 @@ import useKeyboardHeight, {
 } from '../hooks/useKeyboardHeight';
 import { dismissKeyboardIfOpen } from '../utils/keyboardAccessoryStore';
 import { writeSavedTimetable } from '../data/localStore';
-import {
-  MONTHS_SHORT,
-  WEEKDAY_SHORT,
-  addDays,
-  fromISODate,
-  startOfWeek,
-  toISODate,
-} from '../utils/date';
+import { WEEKDAY_SHORT } from '../utils/date';
 
-// sw248: Image-to-Timetable scanner. Pick/camera a timetable
+// sw248/sw250: Image-to-Timetable scanner. Pick/camera a timetable
 // screenshot, normalize it to a max-1600px JPEG, send it to the
 // configured vision API (OpenAI by default) and turn the extracted
-// class blocks into Schedule events - optionally repeated weekly
-// for a whole semester. The API key comes from the
+// class blocks into the saved weekly timetable shown by
+// TimetableViewSheet. Saving writes ONLY to @ischedule/timetable/v1
+// (writeSavedTimetable) - no Schedule calendar events are created.
+// The API key comes from the
 // EXPO_PUBLIC_OPENAI_API_KEY env var (Vercel project settings);
 // without it the sheet still offers full manual entry.
 const PRESET_COLORS = EVENT_COLORS.map((c) => c.key);
@@ -192,9 +186,8 @@ function normalizeExtractedClasses(list, nextId) {
 export default function TimetableScannerSheet({
   visible,
   onClose,
-  addEvent = null,
   showToast = null,
-  onImported = null,
+  onSaved = null,
 }) {
   const palette = useTheme();
   const styles = palette === paletteLight ? stylesLight : stylesDark;
@@ -205,30 +198,21 @@ export default function TimetableScannerSheet({
 
   const [classes, setClasses] = useState([]);
   const [busy, setBusy] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState(null);
-  const [repeatWeekly, setRepeatWeekly] = useState(true);
-  const [weeks, setWeeks] = useState(15);
-  const [startingMondayISO, setStartingMondayISO] = useState(() =>
-    toISODate(startOfWeek(new Date())),
-  );
   const seqRef = useRef(0);
   const nextId = useCallback(() => {
     seqRef.current += 1;
     return `tt-row-${seqRef.current}`;
   }, []);
 
-  // Fresh sheet every open: rows cleared, semester defaults back
-  // on (weekly repeat, 15 weeks, this week's Monday).
+  // Fresh sheet every open: rows cleared.
   useEffect(() => {
     if (!visible) return;
     setClasses([]);
     setBusy(false);
-    setImporting(false);
+    setSaving(false);
     setStatus(null);
-    setRepeatWeekly(true);
-    setWeeks(15);
-    setStartingMondayISO(toISODate(startOfWeek(new Date())));
   }, [visible]);
 
   const updateRow = useCallback((id, patch) => {
@@ -337,7 +321,7 @@ export default function TimetableScannerSheet({
 
   const pickAndScan = useCallback(
     async (fromCamera) => {
-      if (busy || importing) return;
+      if (busy || saving) return;
       try {
         const permission = fromCamera
           ? await ImagePicker.requestCameraPermissionsAsync()
@@ -392,7 +376,7 @@ export default function TimetableScannerSheet({
         setClasses(found);
         setStatus({
           tone: 'done',
-          text: `Found ${found.length} class${found.length === 1 ? '' : 'es'} — check the details below, then import.`,
+          text: `Found ${found.length} class${found.length === 1 ? '' : 'es'} — check the details below, then tap Save Timetable.`,
         });
       } catch (e) {
         console.warn('[timetable] scan failed:', e?.message || e);
@@ -404,7 +388,7 @@ export default function TimetableScannerSheet({
         setBusy(false);
       }
     },
-    [busy, importing, hasApiKey, extractClasses],
+    [busy, saving, hasApiKey, extractClasses],
   );
 
   const grouped = useMemo(() => {
@@ -421,97 +405,55 @@ export default function TimetableScannerSheet({
     })).filter((group) => group.rows.length > 0);
   }, [classes]);
 
-  const startingMonday = fromISODate(startingMondayISO);
-  const startingMondayLabel = `${WEEKDAY_SHORT[0]} ${startingMonday.getDate()} ${MONTHS_SHORT[startingMonday.getMonth()]} ${startingMonday.getFullYear()}`;
-
-  const handleImport = useCallback(async () => {
-    if (busy || importing) return;
-    if (!addEvent) {
-      setStatus({ tone: 'error', text: 'Import is unavailable right now.' });
-      return;
-    }
+  // sw250: saving persists ONLY the weekly class list to
+  // @ischedule/timetable/v1 via writeSavedTimetable. No Schedule
+  // calendar events are created (the old event-creation loop and
+  // semester controls are gone).
+  const handleSave = useCallback(async () => {
+    if (busy || saving) return;
     const valid = classes
-      .map((row) => ({
-        ...row,
-        title: row.title.trim(),
-        startMin: parseHHMM(row.startText) ?? row.startMin,
-        endMin: parseHHMM(row.endText) ?? row.endMin,
-      }))
+      .map((row) => {
+        const startMin = parseHHMM(row.startText) ?? row.startMin;
+        let endMin = parseHHMM(row.endText) ?? row.endMin;
+        if (endMin <= startMin) {
+          endMin = Math.min(24 * 60 - 1, startMin + 30);
+        }
+        return {
+          ...row,
+          title: row.title.trim(),
+          startMin,
+          endMin,
+        };
+      })
       .filter((row) => row.title);
     if (!valid.length) {
       setStatus({ tone: 'error', text: 'Add at least one class first.' });
       return;
     }
-    setImporting(true);
-    setStatus({ tone: 'info', text: 'Importing classes…' });
-    const weekCount = repeatWeekly ? weeks : 1;
-    const monday = fromISODate(startingMondayISO);
-    let created = 0;
-    let failed = 0;
+    setSaving(true);
     try {
-      for (let rowIndex = 0; rowIndex < valid.length; rowIndex += 1) {
-        const row = valid[rowIndex];
-        // One groupId per recurring class, shared by every weekly
-        // occurrence, so deleting any one occurrence later deletes
-        // the whole series (removeEventGroup).
-        const groupId = `tt-${Date.now()}-${rowIndex}`;
-        for (let week = 0; week < weekCount; week += 1) {
-          const date = toISODate(addDays(monday, row.dayOfWeek - 1 + week * 7));
-          try {
-            await addEvent({
-              title: row.title,
-              date,
-              startMin: row.startMin,
-              endMin: row.endMin,
-              notes: row.location.trim(),
-              color: row.color,
-              groupId,
-            });
-            created += 1;
-          } catch (e) {
-            failed += 1;
-            console.warn('[timetable] import failed:', row.title, date, e?.message || e);
-          }
-          if ((created + failed) % 10 === 0) {
-            setStatus({ tone: 'info', text: `Importing… ${created + failed} events` });
-          }
-        }
-      }
-    } finally {
-      setImporting(false);
+      await writeSavedTimetable(
+        valid.map((row) => ({
+          id: row.id,
+          title: row.title,
+          dayOfWeek: row.dayOfWeek,
+          startMin: row.startMin,
+          endMin: row.endMin,
+          location: row.location.trim(),
+          color: row.color,
+        })),
+      );
+    } catch (e) {
+      console.warn('[timetable] save failed:', e?.message || e);
+      setSaving(false);
+      setStatus({ tone: 'error', text: 'Could not save the timetable. Try again.' });
+      return;
     }
-    // sw249: also persist the weekly template itself (the rows as
-    // edited, one entry per recurring class) so TimetableViewSheet
-    // can show the full week without re-deriving it from events.
-    await writeSavedTimetable(
-      valid.map((row) => ({
-        id: row.id,
-        title: row.title,
-        dayOfWeek: row.dayOfWeek,
-        startMin: row.startMin,
-        endMin: row.endMin,
-        location: row.location.trim(),
-        color: row.color,
-      })),
-    );
-    const message = failed
-      ? `Imported ${created} timetable event${created === 1 ? '' : 's'} (${failed} failed)`
-      : `Imported ${created} timetable event${created === 1 ? '' : 's'}`;
-    if (showToast) showToast(message);
-    if (onImported) onImported();
+    setSaving(false);
+    if (showToast) showToast('Timetable saved');
+    if (onSaved) onSaved();
     else onClose();
-  }, [
-    busy,
-    importing,
-    addEvent,
-    classes,
-    repeatWeekly,
-    weeks,
-    startingMondayISO,
-    showToast,
-    onImported,
-    onClose,
-  ]);
+  }, [busy, saving, classes, showToast, onSaved, onClose]);
 
   const renderClassRow = (row) => (
     <View key={row.id} style={styles.classRow}>
@@ -676,8 +618,8 @@ export default function TimetableScannerSheet({
             >
               <Text style={styles.intro}>
                 Snap or pick a screenshot of your weekly timetable (NPal2 /
-                Brightspace) and we’ll turn every class block into Schedule
-                events.
+                Brightspace) and we’ll turn every class block into your
+                weekly timetable.
               </Text>
 
               {!hasApiKey ? (
@@ -713,12 +655,12 @@ export default function TimetableScannerSheet({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Scan photo library timetable"
-                  disabled={busy || importing}
+                  disabled={busy || saving}
                   onPress={() => pickAndScan(false)}
                   style={({ pressed }) => [
                     styles.scanBtn,
                     pressed && styles.pressed,
-                    (busy || importing) && styles.disabled,
+                    (busy || saving) && styles.disabled,
                   ]}
                 >
                   <Ionicons name="image-outline" size={20} color={palette.text} />
@@ -727,12 +669,12 @@ export default function TimetableScannerSheet({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Take a timetable photo"
-                  disabled={busy || importing}
+                  disabled={busy || saving}
                   onPress={() => pickAndScan(true)}
                   style={({ pressed }) => [
                     styles.scanBtn,
                     pressed && styles.pressed,
-                    (busy || importing) && styles.disabled,
+                    (busy || saving) && styles.disabled,
                   ]}
                 >
                   <Ionicons name="camera-outline" size={20} color={palette.text} />
@@ -750,101 +692,22 @@ export default function TimetableScannerSheet({
               </Pressable>
 
               {classes.length ? (
-                <>
-                  <View style={styles.controlsCard}>
-                    <View style={styles.controlRow}>
-                      <Text style={styles.controlLabel}>Repeat weekly</Text>
-                      <IosSwitch
-                        on={repeatWeekly}
-                        onPress={() => setRepeatWeekly((v) => !v)}
-                        accessibilityLabel="Repeat weekly"
-                      />
-                    </View>
-                    {repeatWeekly ? (
-                      <View style={styles.controlRow}>
-                        <Text style={styles.controlLabel}>Weeks</Text>
-                        <View style={styles.stepper}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Fewer weeks"
-                            hitSlop={8}
-                            disabled={weeks <= 1}
-                            onPress={() => setWeeks((w) => Math.max(1, w - 1))}
-                            style={[
-                              styles.stepperBtn,
-                              weeks <= 1 && styles.stepperBtnDisabled,
-                            ]}
-                          >
-                            <Ionicons name="remove" size={16} color={palette.text} />
-                          </Pressable>
-                          <Text style={styles.stepperValue}>{weeks}</Text>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="More weeks"
-                            hitSlop={8}
-                            disabled={weeks >= 18}
-                            onPress={() => setWeeks((w) => Math.min(18, w + 1))}
-                            style={[
-                              styles.stepperBtn,
-                              weeks >= 18 && styles.stepperBtnDisabled,
-                            ]}
-                          >
-                            <Ionicons name="add" size={16} color={palette.text} />
-                          </Pressable>
-                        </View>
-                      </View>
-                    ) : null}
-                    <View style={styles.controlRow}>
-                      <Text style={styles.controlLabel}>Starting Monday</Text>
-                      <View style={styles.stepper}>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Previous week"
-                          hitSlop={8}
-                          onPress={() =>
-                            setStartingMondayISO((iso) =>
-                              toISODate(addDays(fromISODate(iso), -7)),
-                            )
-                          }
-                          style={styles.stepperBtn}
-                        >
-                          <Ionicons name="chevron-back" size={16} color={palette.text} />
-                        </Pressable>
-                        <Text style={[styles.stepperValue, styles.wide]}>{startingMondayLabel}</Text>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Next week"
-                          hitSlop={8}
-                          onPress={() =>
-                            setStartingMondayISO((iso) =>
-                              toISODate(addDays(fromISODate(iso), 7)),
-                            )
-                          }
-                          style={styles.stepperBtn}
-                        >
-                          <Ionicons name="chevron-forward" size={16} color={palette.text} />
-                        </Pressable>
-                      </View>
-                    </View>
-                  </View>
-
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Import Timetable"
-                    disabled={busy || importing || !addEvent}
-                    onPress={handleImport}
-                    style={({ pressed }) => [
-                      styles.importBtn,
-                      pressed && styles.pressed,
-                      (busy || importing || !addEvent) && styles.disabled,
-                    ]}
-                  >
-                    <AccentGlossFill />
-                    <Text style={styles.importBtnText}>
-                      {importing ? 'Importing…' : 'Import Timetable'}
-                    </Text>
-                  </Pressable>
-                </>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Save Timetable"
+                  disabled={busy || saving}
+                  onPress={handleSave}
+                  style={({ pressed }) => [
+                    styles.saveBtn,
+                    pressed && styles.pressed,
+                    (busy || saving) && styles.disabled,
+                  ]}
+                >
+                  <AccentGlossFill />
+                  <Text style={styles.saveBtnText}>
+                    {saving ? 'Saving…' : 'Save Timetable'}
+                  </Text>
+                </Pressable>
               ) : null}
 
               {grouped.map((group) => (
@@ -1005,53 +868,7 @@ function createStyles(palette) {
     disabled: {
       opacity: 0.5,
     },
-    controlsCard: {
-      backgroundColor: palette.surface2,
-      borderWidth: 1,
-      borderColor: palette.border,
-      borderRadius: radius.lg,
-      paddingHorizontal: spacing.md,
-    },
-    controlRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      minHeight: 48,
-      gap: spacing.md,
-    },
-    controlLabel: {
-      fontSize: 15,
-      fontWeight: '500',
-      color: palette.text,
-      flexShrink: 1,
-    },
-    stepper: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    stepperBtn: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      backgroundColor: palette.surface3,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    stepperBtnDisabled: {
-      opacity: 0.4,
-    },
-    stepperValue: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: palette.text,
-      minWidth: 24,
-      textAlign: 'center',
-    },
-    wide: {
-      minWidth: 118,
-    },
-    importBtn: {
+    saveBtn: {
       backgroundColor: palette.accent,
       borderRadius: radius.lg,
       paddingVertical: 14,
@@ -1063,7 +880,7 @@ function createStyles(palette) {
       shadowOffset: { width: 0, height: 2 },
       elevation: 6,
     },
-    importBtnText: {
+    saveBtnText: {
       fontSize: 16,
       fontWeight: '600',
       color: '#FFFFFF',

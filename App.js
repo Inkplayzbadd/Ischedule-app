@@ -4273,11 +4273,11 @@ function AppShell() {
       <TimetableScannerSheet
         visible={timetableScannerOpen}
         onClose={() => setTimetableScannerOpen(false)}
-        addEvent={addEvent}
         showToast={showToast}
-        onImported={() => {
+        onSaved={() => {
           setTimetableScannerOpen(false);
           setSettingsOpen(false);
+          setTimetableOpen(true);
         }}
       />
 
