@@ -77,6 +77,9 @@
          inner scrollers still pan by wheel/touch). */
       ::-webkit-scrollbar { display: none; }
       * { scrollbar-width: none; }
+      /* sw230: never draw the iOS/WKWebView blue focus rectangle
+         on buttons/links when a sheet opens or focus lands. */
+      button:focus, [role="button"]:focus, a:focus, div:focus, :focus-visible { outline: none !important; box-shadow: none !important; }
       /* sw206: modal sheet scrollers ([data-modal-scroll="true"]
          on the ScrollView in EventEditor/TodoEditor/the alarm
          editor/Restore) stay finger-scrollable with the iOS

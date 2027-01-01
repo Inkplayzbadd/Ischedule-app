@@ -9,6 +9,10 @@ import useInstantPress from '../utils/useInstantPress';
  * left, the sheet title centred, and the primary action as a
  * compact blue pill on the right. Read-only sheets (Settings) omit
  * the pill and use a text Done action on the right instead.
+ * sw230: the left button only renders when onCancel is passed
+ * (Settings passes none, so no Close button — the empty leftSlot
+ * keeps the title dead-center), and every header button carries
+ * outlineStyle:'none' so WKWebView never draws a blue focus ring.
  */
 export default function SheetHeader({
   title,
@@ -32,15 +36,17 @@ export default function SheetHeader({
   return (
     <View style={[styles.row, style]}>
       <View style={styles.leftSlot}>
-        <Pressable
-          {...cancelPress}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={cancelAccessibilityLabel || cancelLabel}
-          style={styles.cancelButton}
-        >
-          <Text style={styles.cancelText}>{cancelLabel}</Text>
-        </Pressable>
+        {onCancel ? (
+          <Pressable
+            {...cancelPress}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={cancelAccessibilityLabel || cancelLabel}
+            style={styles.cancelButton}
+          >
+            <Text style={styles.cancelText}>{cancelLabel}</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <Text style={styles.title} numberOfLines={1}>
@@ -108,6 +114,7 @@ function createStyles(palette, isDark) {
       minHeight: 44,
       justifyContent: 'center',
       paddingRight: 8,
+      outlineStyle: 'none',
     },
     cancelText: {
       color: isDark ? '#9CA3AF' : '#6B7280',
@@ -127,6 +134,7 @@ function createStyles(palette, isDark) {
       backgroundColor: '#2563EB',
       alignItems: 'center',
       justifyContent: 'center',
+      outlineStyle: 'none',
     },
     primaryButtonDisabled: {
       opacity: 0.45,
@@ -143,6 +151,7 @@ function createStyles(palette, isDark) {
       minHeight: 44,
       justifyContent: 'center',
       paddingLeft: 8,
+      outlineStyle: 'none',
     },
     doneText: {
       color: '#2563EB',

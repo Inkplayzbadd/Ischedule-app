@@ -883,11 +883,11 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
         ]}
       >
         <View {...dragHandlers}>
+          {/* sw230: no Cancel/Close on the left — only the centered
+              title and Done (SheetHeader renders no left button
+              without onCancel, keeping the title dead-center). */}
           <SheetHeader
             title="Settings"
-            onCancel={handleClose}
-            cancelLabel="Close"
-            cancelAccessibilityLabel="Close settings"
             doneLabel="Done"
             doneAccessibilityLabel="Done"
             onDone={handleClose}
