@@ -352,13 +352,13 @@ const MAP_HTML = `<!DOCTYPE html>
   .leaflet-container { background: #101114; }
   .leaflet-popup-content { font-family: -apple-system, system-ui, sans-serif; }
   .osm-dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%); }
-  .stop-badge-wrap { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+  .stop-badge-wrap { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; position: relative; z-index: 650; }
   .stop-badge {
     width: 28px; height: 28px; border-radius: 50%;
     background: #1E3A8A; border: 2px solid #FFFFFF;
     box-shadow: 0 2px 6px rgba(0,0,0,0.55);
     display: flex; align-items: center; justify-content: center;
-    cursor: pointer; position: relative; flex: none;
+    cursor: pointer; position: relative; flex: none; z-index: 650;
   }
   .stop-badge.fav { background: linear-gradient(135deg, #FFD60A 0%, #D97706 100%); }
   .stop-badge.selected { width: 34px; height: 34px; background: #2563EB; }
@@ -378,7 +378,7 @@ const MAP_HTML = `<!DOCTYPE html>
     padding: 3px 9px; font: 700 11px/1.2 -apple-system, system-ui, sans-serif;
     white-space: nowrap; text-align: center;
     box-shadow: 0 0 12px rgba(37,99,235,0.85), 0 2px 6px rgba(0,0,0,0.5);
-    cursor: pointer;
+    cursor: pointer; position: relative; z-index: 650;
   }
   .user-dot {
     width: 16px; height: 16px; border-radius: 50%;
@@ -434,6 +434,17 @@ const MAP_HTML = `<!DOCTYPE html>
     }
   });
 
+  // sw271: if a bus-map-state arrived before Leaflet finished
+  // executing, replay the last state once on window load.
+  window.addEventListener('load', function () {
+    if (!latestState) return;
+    if (backend === 'dom') {
+      renderDomState(latestState);
+    } else {
+      renderLeafletState(latestState);
+    }
+  });
+
   function initLeafletMap() {
     if (backend !== 'leaflet' || leafletMap) return;
     var container = document.getElementById('map');
@@ -470,7 +481,7 @@ const MAP_HTML = `<!DOCTYPE html>
     (state.stops || []).forEach(function (stop) {
       if (!stop || stop.lat == null || stop.lng == null) return;
       var icon = L.divIcon({ className: '', html: '<div class="stop-badge-wrap"><div class="' + pinClass(stop) + '">' + BUS_ICON_SVG + '</div></div>', iconSize: [36, 36], iconAnchor: [18, 18] });
-      var marker = L.marker([stop.lat, stop.lng], { icon: icon }).addTo(leafletLayers.stops);
+      var marker = L.marker([stop.lat, stop.lng], { icon: icon, zIndexOffset: 500 }).addTo(leafletLayers.stops);
       marker.bindPopup(stopPopupHtml(stop));
       marker.on('click', function () {
         window.parent.postMessage({ type: 'bus-stop-pick', code: String(stop.code) }, '*');
@@ -481,7 +492,7 @@ const MAP_HTML = `<!DOCTYPE html>
     (state.buses || []).forEach(function (bus) {
       if (!bus || bus.lat == null || bus.lng == null) return;
       var bIcon = L.divIcon({ className: '', html: '<div class="bus-pill" style="transform:translate(-50%,-50%)">' + esc(bus.label || '') + '</div>', iconSize: [0, 0], iconAnchor: [0, 0] });
-      var bMarker = L.marker([bus.lat, bus.lng], { icon: bIcon }).addTo(leafletLayers.buses);
+      var bMarker = L.marker([bus.lat, bus.lng], { icon: bIcon, zIndexOffset: 500 }).addTo(leafletLayers.buses);
       if (bus.label) bMarker.bindPopup('<b>' + esc(bus.label) + '</b>');
     });
 
