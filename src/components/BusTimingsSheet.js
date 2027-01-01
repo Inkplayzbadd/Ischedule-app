@@ -18,6 +18,7 @@ import {
   Text,
   TextInput,
   View,
+  Vibration,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,6 +37,9 @@ import useKeyboardHeight, {
 } from '../hooks/useKeyboardHeight';
 import { readSavedBusStops, writeSavedBusStops } from '../data/localStore';
 import { SG_BUS_STOPS_SEED } from '../data/sgBusStopsSeed';
+import { animateExpand } from '../utils/motion';
+import { previewAlarmSound } from '../utils/alarmSounds';
+import * as Notifications from 'expo-notifications';
 
 // sw253/sw255/sw256/sw257: full-screen Singabus-style bus tracker.
 // Top ~44%: full-width dark Leaflet map (web iframe via srcDoc,
@@ -417,6 +421,19 @@ function busGpsCoords(bus) {
   return { lat, lng };
 }
 
+// sw287: "Ring when nearby" predicate - the approaching (next)
+// bus is <=75s out by ETA (Arr) or <=250m GPS from the stop.
+function busIsArriving(bus, stopCoords) {
+  if (!bus) return false;
+  const durationMs = finiteNumber(bus.duration_ms);
+  if (durationMs != null && durationMs <= 75000) return true;
+  const coords = busGpsCoords(bus);
+  if (coords && stopCoords) {
+    return haversineMeters(coords, stopCoords) <= 250;
+  }
+  return false;
+}
+
 // Leaflet map document (web only, rendered via iframe srcDoc).
 // Parent -> iframe: { type: 'bus-map-state', center, stops, buses, routeLines, userLocation }
 // Iframe -> parent: { type: 'bus-map-ready' } / { type: 'bus-stop-pick', code }
@@ -466,6 +483,26 @@ const MAP_HTML = `<!DOCTYPE html>
     background: #30D158; border: 3px solid #FFFFFF;
     box-shadow: 0 1px 6px rgba(0,0,0,0.6);
   }
+  .tracked-bus {
+    width: 40px; height: 40px; border-radius: 50%;
+    background: #111827; border: 2px solid #FFFFFF; color: #FFFFFF;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.6); position: relative; z-index: 900;
+  }
+  .tracked-bus svg { width: 26px; height: 26px; }
+  .tracked-bus.near-stop {
+    border-color: #FF3B30;
+    box-shadow: 0 0 0 3px rgba(255,59,48,0.55), 0 0 18px 6px rgba(255,59,48,0.75);
+  }
+  .tracked-bus.near-stop::after {
+    content: ''; position: absolute; inset: -10px; border-radius: 50%;
+    border: 2px solid rgba(255,59,48,0.9);
+    animation: trackedPulse 1.2s ease-out infinite;
+  }
+  @keyframes trackedPulse {
+    0% { transform: scale(0.6); opacity: 1; }
+    100% { transform: scale(1.25); opacity: 0; }
+  }
   .zoom-controls {
     position: absolute; right: 12px; bottom: 62px; z-index: 800;
     display: flex; flex-direction: column; gap: 4px;
@@ -497,12 +534,17 @@ const MAP_HTML = `<!DOCTYPE html>
   var leafletMap = null;
   var leafletLayers = null;
   var leafletCenterKey = '';
+  var leafletFitKey = '';
+  var trackedMarker = null;
+  var trackedAnimId = null;
+  var trackedPos = null;
   var domListenersRegistered = false;
   var DOM_ZOOM = 16;
   var domZoom = DOM_ZOOM;
   var domCenter = null;
   var domCenterKey = '';
   var domDragMoved = false;
+  var domFitKey = '';
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -513,6 +555,8 @@ const MAP_HTML = `<!DOCTYPE html>
   }
 
   var BUS_ICON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M5 10h14"/><path d="M7.5 17v2.5M16.5 17v2.5"/><path d="M7 14.5h.01M17 14.5h.01"/></svg>';
+
+  var BUS_LIVE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="13" rx="2.5"/><path d="M4 10h16"/><path d="M8 3v7M16 3v7"/><circle cx="7.5" cy="13.5" r="1" fill="currentColor"/><circle cx="16.5" cy="13.5" r="1" fill="currentColor"/><path d="M6 16v2.5M18 16v2.5"/><circle cx="7" cy="19.5" r="1.4"/><circle cx="17" cy="19.5" r="1.4"/><path d="M9.5 19.5h5"/></svg>';
 
   function pinClass(stop) {
     var cls = 'stop-badge';
@@ -586,6 +630,35 @@ const MAP_HTML = `<!DOCTYPE html>
     postMapBounds();
   }
 
+  function trackedRaf(cb) {
+    if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(cb);
+    return setTimeout(function () { cb(Date.now()); }, 16);
+  }
+
+  function trackedCancelRaf() {
+    if (!trackedAnimId) return;
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(trackedAnimId);
+    clearTimeout(trackedAnimId);
+    trackedAnimId = null;
+  }
+
+  // sw287: glide the tracked-bus marker between GPS updates.
+  function animateTrackedTo(lat, lng) {
+    if (!trackedMarker) return;
+    trackedCancelRaf();
+    var from = trackedPos || { lat: lat, lng: lng };
+    var start = null;
+    var step = function (ts) {
+      if (!start) start = ts;
+      var t = Math.min(1, (ts - start) / 900);
+      var cur = { lat: from.lat + (lat - from.lat) * t, lng: from.lng + (lng - from.lng) * t };
+      trackedPos = cur;
+      try { trackedMarker.setLatLng([cur.lat, cur.lng]); } catch (e) {}
+      if (t < 1) trackedAnimId = trackedRaf(step);
+    };
+    trackedAnimId = trackedRaf(step);
+  }
+
   function renderLeafletState(state) {
     if (!state || !leafletMap || !leafletLayers) return;
 
@@ -618,6 +691,24 @@ const MAP_HTML = `<!DOCTYPE html>
       if (bus.label) bMarker.bindPopup('<b>' + esc(bus.label) + '</b>');
     });
 
+    // sw287: tracked live bus - persistent marker that glides
+    // between GPS fixes; red glow/pulse within 60m of a stop.
+    if (state.tracked && state.tracked.lat != null && state.tracked.lng != null) {
+      var trackedIcon = L.divIcon({ className: '', html: '<div class="tracked-bus' + (state.tracked.nearStop ? ' near-stop' : '') + '">' + BUS_LIVE_SVG + '</div>', iconSize: [40, 40], iconAnchor: [20, 20] });
+      if (!trackedMarker) {
+        trackedPos = { lat: state.tracked.lat, lng: state.tracked.lng };
+        trackedMarker = L.marker([state.tracked.lat, state.tracked.lng], { icon: trackedIcon, zIndexOffset: 900 }).addTo(leafletMap);
+      } else {
+        try { trackedMarker.setIcon(trackedIcon); } catch (e) {}
+      }
+      animateTrackedTo(state.tracked.lat, state.tracked.lng);
+    } else if (trackedMarker) {
+      trackedCancelRaf();
+      try { leafletMap.removeLayer(trackedMarker); } catch (e) {}
+      trackedMarker = null;
+      trackedPos = null;
+    }
+
     leafletLayers.user.clearLayers();
     if (state.userLocation) {
       L.circleMarker([state.userLocation.lat, state.userLocation.lng], {
@@ -630,6 +721,14 @@ const MAP_HTML = `<!DOCTYPE html>
       if (key !== leafletCenterKey) {
         leafletCenterKey = key;
         leafletMap.setView([state.center.lat, state.center.lng], 16, { animate: true });
+      }
+    }
+
+    // sw287: "Bus route" fits the whole route into view once.
+    if (state.fitBounds && state.fitKey) {
+      if (state.fitKey !== leafletFitKey) {
+        leafletFitKey = state.fitKey;
+        try { leafletMap.fitBounds(state.fitBounds, { padding: [24, 24] }); } catch (e) {}
       }
     }
   }
@@ -802,6 +901,19 @@ const MAP_HTML = `<!DOCTYPE html>
     var center = domCenter || stateCenter;
     var W = container.clientWidth || 320;
     var H = container.clientHeight || 200;
+    // sw287: DOM-tier route fit (zoom from bounds span).
+    if (state.fitBounds && state.fitKey && state.fitKey !== domFitKey) {
+      domFitKey = state.fitKey;
+      var fb = state.fitBounds;
+      center = { lat: (fb[0][0] + fb[1][0]) / 2, lng: (fb[0][1] + fb[1][1]) / 2 };
+      domCenter = { lat: center.lat, lng: center.lng };
+      var dlng = Math.max(0.001, Math.abs(fb[1][1] - fb[0][1]));
+      var dlat = Math.max(0.001, Math.abs(fb[1][0] - fb[0][0]));
+      var zw = Math.floor(Math.log2((W * 360) / (256 * dlng)));
+      var zh = Math.floor(Math.log2((H * 360) / (256 * dlat)));
+      domZoom = Math.max(11, Math.min(19, Math.min(zw, zh)));
+      zoom = domZoom;
+    }
     var cw = slippyWorld(center.lat, center.lng, zoom);
     var n = Math.pow(2, zoom);
     var x0 = Math.floor((cw.x - W / 2) / 256);
@@ -844,6 +956,12 @@ const MAP_HTML = `<!DOCTYPE html>
       var by = Math.round(w3.y - cw.y + H / 2);
       html += '<div class="bus-pill" style="position:absolute;left:' + bx + 'px;top:' + by + 'px;transform:translate(-50%,-50%);">' + esc(bus.label || '') + '</div>';
     });
+    if (state.tracked && state.tracked.lat != null && state.tracked.lng != null) {
+      var w5 = slippyWorld(state.tracked.lat, state.tracked.lng, zoom);
+      var tx5 = Math.round(w5.x - cw.x + W / 2);
+      var ty5 = Math.round(w5.y - cw.y + H / 2);
+      html += '<div class="tracked-bus' + (state.tracked.nearStop ? ' near-stop' : '') + '" style="position:absolute;left:' + tx5 + 'px;top:' + ty5 + 'px;transform:translate(-50%,-50%);">' + BUS_LIVE_SVG + '</div>';
+    }
     if (state.userLocation) {
       var w4 = slippyWorld(state.userLocation.lat, state.userLocation.lng, zoom);
       var ux = Math.round(w4.x - cw.x + W / 2);
@@ -959,6 +1077,9 @@ export default function BusTimingsSheet({ visible, onClose }) {
     setQuery('');
     setNearMe(false);
     setPlottedKey(null);
+    setTrackingKey(null);
+    setRouteFit(null);
+    setNearbyAlarm(null);
     setRouteLines([]);
     setRouteStatus('idle');
   }, [visible]);
@@ -1153,6 +1274,29 @@ export default function BusTimingsSheet({ visible, onClose }) {
     [selectedStop],
   );
 
+  // sw287: service-row action popup + live tracking + ring watch.
+  const [servicePopup, setServicePopup] = useState(null);
+  const popupAnim = useRef(new Animated.Value(0)).current;
+  const [trackingKey, setTrackingKey] = useState(null);
+  const [routeFit, setRouteFit] = useState(null);
+  const [nearbyAlarm, setNearbyAlarm] = useState(null);
+  const [alarmBanner, setAlarmBanner] = useState(null);
+
+  const trackedService = useMemo(() => {
+    if (!trackingKey) return null;
+    const direct = services[trackingKey.index];
+    if (direct && String(direct?.no) === trackingKey.no) return direct;
+    return services.find((stopService) => String(stopService?.no) === trackingKey.no) || null;
+  }, [trackingKey, services]);
+
+  const trackedBus = useMemo(() => {
+    if (!trackedService) return null;
+    const coords = busGpsCoords(trackedService.next);
+    if (!coords) return null;
+    return { ...coords, no: String(trackedService.no || '') };
+  }, [trackedService]);
+
+
   // sw276: forget the panned center whenever the anchor stop /
   // Near Me changes so the map recenters on the new anchor.
   useEffect(() => {
@@ -1161,9 +1305,10 @@ export default function BusTimingsSheet({ visible, onClose }) {
   }, [selectedCode, nearMe]);
 
   const center = useMemo(() => {
+    if (trackedBus) return trackedBus;
     if (nearMe && userLocation) return userLocation;
     return selectedCoords;
-  }, [nearMe, selectedCoords, userLocation]);
+  }, [nearMe, selectedCoords, trackedBus, userLocation]);
 
   const nearbyCenter = mapCenterCoords || center;
 
@@ -1186,6 +1331,24 @@ export default function BusTimingsSheet({ visible, onClose }) {
     [directory, query],
   );
 
+  // Red <=60m pulse: nearest directory stop to the tracked bus.
+  const trackedNearStop = useMemo(() => {
+    if (!trackedBus || !directory) return false;
+    let min = Infinity;
+    for (const entry of directory) {
+      const coords = stopCoords(entry);
+      if (!coords) continue;
+      const d = haversineMeters(trackedBus, coords);
+      if (d < min) min = d;
+      if (min <= 60) break;
+    }
+    return min <= 60;
+  }, [directory, trackedBus]);
+
+  const trackedState = trackedBus
+    ? { lat: trackedBus.lat, lng: trackedBus.lng, label: trackedBus.no, nearStop: trackedNearStop }
+    : null;
+
   const plottedService = useMemo(() => {
     if (!plottedKey) return null;
     const direct = services[plottedKey.index];
@@ -1195,6 +1358,12 @@ export default function BusTimingsSheet({ visible, onClose }) {
 
   const plottedBuses = useMemo(() => {
     if (!plottedService) return [];
+    const trackedSlotHidden = Boolean(
+      trackingKey &&
+        plottedKey &&
+        trackingKey.no === plottedKey.no &&
+        trackingKey.index === plottedKey.index,
+    );
     return [plottedService.next, plottedService.next2, plottedService.next3]
       .map((bus, slot) => {
         const coords = busGpsCoords(bus);
@@ -1205,8 +1374,9 @@ export default function BusTimingsSheet({ visible, onClose }) {
           slot,
         };
       })
-      .filter(Boolean);
-  }, [nowTick, plottedService]);
+      .filter(Boolean)
+      .filter((bus) => !(trackedSlotHidden && bus.slot === 0));
+  }, [nowTick, plottedKey, plottedService, trackingKey]);
 
   const gpsMissing = Boolean(
     plottedKey && plottedService && plottedBuses.length === 0,
@@ -1217,6 +1387,8 @@ export default function BusTimingsSheet({ visible, onClose }) {
     setSelectedCode(code);
     setNearMe(false);
     setPlottedKey(null);
+    setTrackingKey(null);
+    setRouteFit(null);
     setRouteLines([]);
     setRouteStatus('idle');
   }, []);
@@ -1325,20 +1497,161 @@ export default function BusTimingsSheet({ visible, onClose }) {
     );
   }, []);
 
-  const handleTapService = useCallback(async (service, index) => {
+  const handleTapService = useCallback(async (service, index, options = {}) => {
     const no = String(service?.no || '');
     setPlottedKey({ no, index });
+    setRouteFit(null);
     setRouteLines([]);
     setRouteStatus('loading');
     try {
       const lines = await loadRouteLines(no);
       setRouteLines(lines);
       setRouteStatus(lines.length ? 'ready' : 'none');
+      if (options.fit && lines.length) {
+        let south = Infinity;
+        let west = Infinity;
+        let north = -Infinity;
+        let east = -Infinity;
+        for (const line of lines) {
+          for (const pt of line || []) {
+            if (!pt) continue;
+            const lat = Number(pt[0]);
+            const lng = Number(pt[1]);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+            if (lat < south) south = lat;
+            if (lat > north) north = lat;
+            if (lng < west) west = lng;
+            if (lng > east) east = lng;
+          }
+        }
+        if (Number.isFinite(south)) {
+          setRouteFit({
+            key: `${no}-${lines.length}-${south.toFixed(4)}-${west.toFixed(4)}`,
+            bounds: [
+              [south, west],
+              [north, east],
+            ],
+          });
+        }
+      }
     } catch (e) {
       setRouteLines([]);
       setRouteStatus('none');
     }
   }, []);
+
+  // sw287: animated 3-button service popup - same mounted +
+  // animateExpand (EXPAND_SPRING) pattern as TodoCard gearPill.
+  const openServicePopup = useCallback(
+    (service, index) => {
+      setServicePopup({ service, index });
+      popupAnim.setValue(0);
+      animateExpand(popupAnim, 1).start();
+    },
+    [popupAnim],
+  );
+
+  const closeServicePopup = useCallback(() => {
+    animateExpand(popupAnim, 0).start(({ finished }) => {
+      if (finished) setServicePopup(null);
+    });
+  }, [popupAnim]);
+
+  const handleTrackBus = useCallback(() => {
+    if (!servicePopup) return;
+    const { service, index } = servicePopup;
+    setTrackingKey({ no: String(service?.no || ''), index });
+    handleTapService(service, index);
+    closeServicePopup();
+  }, [closeServicePopup, handleTapService, servicePopup]);
+
+  const handleShowRoute = useCallback(() => {
+    if (!servicePopup) return;
+    const { service, index } = servicePopup;
+    setTrackingKey(null);
+    handleTapService(service, index, { fit: true });
+    closeServicePopup();
+  }, [closeServicePopup, handleTapService, servicePopup]);
+
+  const handleToggleRing = useCallback(() => {
+    if (!servicePopup) return;
+    const no = String(servicePopup.service?.no || '');
+    if (nearbyAlarm?.no === no) {
+      setNearbyAlarm(null);
+    } else {
+      setNearbyAlarm({ no });
+      if (
+        isWeb &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'default'
+      ) {
+        Notification.requestPermission().catch(() => {});
+      }
+    }
+    closeServicePopup();
+  }, [closeServicePopup, isWeb, nearbyAlarm, servicePopup]);
+
+  const fireNearbyRing = useCallback(
+    async (no, stopLabel) => {
+      const title = 'Reaching bus stop!';
+      const body = `Bus ${no} is reaching ${stopLabel}.`;
+      if (!isWeb) {
+        try {
+          await Notifications.scheduleNotificationAsync({
+            content: { title, body, sound: true },
+            trigger: null,
+          });
+        } catch (e) {}
+        return;
+      }
+      try {
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          if (Notification.permission === 'default') {
+            await Notification.requestPermission();
+          }
+          if (Notification.permission === 'granted') {
+            new Notification(title, { body });
+          }
+        }
+      } catch (e) {}
+      try {
+        previewAlarmSound('Alerts', { durationMs: 3000 });
+      } catch (e) {}
+      try {
+        Vibration.vibrate([200, 100, 200, 100, 400]);
+      } catch (e) {}
+    },
+    [isWeb],
+  );
+
+  // Ring watch: fire once at <=75s ETA or <=250m, then clear.
+  useEffect(() => {
+    if (!nearbyAlarm || !visible) return;
+    const svc = services.find((s) => String(s?.no || '') === nearbyAlarm.no);
+    if (!svc) return;
+    if (busIsArriving(svc.next, selectedCoords)) {
+      const no = nearbyAlarm.no;
+      const stopLabel = selectedStop?.label || selectedCode || 'your stop';
+      setNearbyAlarm(null);
+      setAlarmBanner(`Bus ${no} is reaching ${stopLabel}!`);
+      fireNearbyRing(no, stopLabel);
+    }
+  }, [
+    fireNearbyRing,
+    nearbyAlarm,
+    selectedCode,
+    selectedCoords,
+    selectedStop,
+    services,
+    visible,
+  ]);
+
+  useEffect(() => {
+    if (!alarmBanner) return undefined;
+    const t = setTimeout(() => setAlarmBanner(null), 6000);
+    return () => clearTimeout(t);
+  }, [alarmBanner]);
 
   // ---- Leaflet iframe bridge (web only) ----
   useEffect(() => {
@@ -1502,9 +1815,12 @@ export default function BusTimingsSheet({ visible, onClose }) {
         pins: mapStops,
         buses: plottedBuses,
         routeLines,
+        tracked: trackedState,
+        fitBounds: routeFit?.bounds || null,
+        fitKey: routeFit?.key || null,
         userLocation: nearMe ? userLocation : null,
       }),
-    [center, mapStops, nearMe, plottedBuses, routeLines, userLocation],
+    [center, mapStops, nearMe, plottedBuses, routeFit, routeLines, trackedState, userLocation],
   );
 
   // sw274: single posting path - also invoked from the iframe's
@@ -1520,11 +1836,25 @@ export default function BusTimingsSheet({ visible, onClose }) {
         stops: mapStops,
         buses: plottedBuses,
         routeLines,
+        tracked: trackedState,
+        fitBounds: routeFit?.bounds || null,
+        fitKey: routeFit?.key || null,
         userLocation: nearMe ? userLocation : null,
       },
       '*',
     );
-  }, [center, isWeb, mapStops, nearMe, plottedBuses, routeLines, userLocation, visible]);
+  }, [
+    center,
+    isWeb,
+    mapStops,
+    nearMe,
+    plottedBuses,
+    routeFit,
+    routeLines,
+    trackedState,
+    userLocation,
+    visible,
+  ]);
 
   useEffect(() => {
     if (!visible || !isWeb || !mapReadyRef.current) return;
@@ -1603,9 +1933,9 @@ export default function BusTimingsSheet({ visible, onClose }) {
       <Pressable
         key={`${service?.no || 'svc'}-${serviceIndex}`}
         accessibilityRole="button"
-        accessibilityLabel={`Service ${service?.no || ''}. Tap to show live buses and route on the map`}
+        accessibilityLabel={`Service ${service?.no || ''}. Tap for bus actions`}
         accessibilityState={{ selected: Boolean(isPlotted) }}
-        onPress={() => handleTapService(service, serviceIndex)}
+        onPress={() => openServicePopup(service, serviceIndex)}
         style={({ pressed }) => [
           styles.serviceRow,
           isPlotted && styles.serviceRowPlotted,
@@ -1650,6 +1980,19 @@ export default function BusTimingsSheet({ visible, onClose }) {
 
   const renderArrivalsContent = () => (
     <>
+      {alarmBanner ? (
+        <View style={[styles.errorBanner, styles.alarmBanner]}>
+          <Ionicons
+            name="notifications"
+            size={16}
+            color="#FFFFFF"
+            style={styles.errorIcon}
+          />
+          <Text style={[styles.errorText, styles.alarmBannerText]}>
+            {alarmBanner}
+          </Text>
+        </View>
+      ) : null}
       {error ? (
         <View style={styles.errorBanner}>
           <Ionicons
@@ -1925,6 +2268,134 @@ export default function BusTimingsSheet({ visible, onClose }) {
                       )}
                     </Pressable>
                   </View>
+
+                  {servicePopup ? (
+                    <View style={styles.popupBackdrop} pointerEvents="box-none">
+                      <Pressable
+                        style={styles.popupScrim}
+                        accessibilityRole="button"
+                        accessibilityLabel="Close bus actions"
+                        onPress={closeServicePopup}
+                      />
+                      <Animated.View
+                        style={[
+                          styles.servicePopup,
+                          {
+                            opacity: popupAnim,
+                            transform: [
+                              {
+                                scale: popupAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [0.82, 1],
+                                }),
+                              },
+                              {
+                                translateY: popupAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [14, 0],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                      >
+                        <View style={styles.popupHeader}>
+                          <Text style={styles.popupTitle} numberOfLines={1}>
+                            Bus {servicePopup.service?.no || ''}
+                            {selectedStop?.label || selectedCode
+                              ? ` · ${selectedStop?.label || selectedCode}`
+                              : ''}
+                          </Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Close bus actions"
+                            hitSlop={8}
+                            onPress={closeServicePopup}
+                            style={styles.popupClose}
+                          >
+                            <Ionicons name="close" size={18} color={palette.text} />
+                          </Pressable>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Track bus"
+                          onPress={handleTrackBus}
+                          style={({ pressed }) => [
+                            styles.popupBtn,
+                            styles.popupBtnPrimary,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Ionicons name="bus-outline" size={19} color="#FFFFFF" />
+                          <Text style={[styles.popupBtnText, styles.popupBtnTextPrimary]}>
+                            Track bus
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Bus route"
+                          onPress={handleShowRoute}
+                          style={({ pressed }) => [
+                            styles.popupBtn,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Ionicons
+                            name="map-outline"
+                            size={19}
+                            color={palette.accentText}
+                          />
+                          <Text style={styles.popupBtnText}>Bus route</Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            nearbyAlarm?.no ===
+                            String(servicePopup.service?.no || '')
+                              ? 'Cancel alarm'
+                              : 'Ring when nearby'
+                          }
+                          onPress={handleToggleRing}
+                          style={({ pressed }) => [
+                            styles.popupBtn,
+                            nearbyAlarm?.no ===
+                              String(servicePopup.service?.no || '') &&
+                              styles.popupBtnActive,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Ionicons
+                            name={
+                              nearbyAlarm?.no ===
+                              String(servicePopup.service?.no || '')
+                                ? 'notifications'
+                                : 'notifications-outline'
+                            }
+                            size={19}
+                            color={
+                              nearbyAlarm?.no ===
+                              String(servicePopup.service?.no || '')
+                                ? palette.danger
+                                : palette.accentText
+                            }
+                          />
+                          <Text
+                            style={[
+                              styles.popupBtnText,
+                              nearbyAlarm?.no ===
+                                String(servicePopup.service?.no || '') &&
+                                styles.popupBtnTextActive,
+                            ]}
+                          >
+                            {nearbyAlarm?.no ===
+                            String(servicePopup.service?.no || '')
+                              ? 'Cancel alarm'
+                              : 'Ring when nearby'}
+                          </Text>
+                        </Pressable>
+                      </Animated.View>
+                    </View>
+                  ) : null}
 
                   <View style={styles.panel}>
                     <View style={styles.tabBar}>
@@ -2493,6 +2964,85 @@ function createStyles(palette) {
       color: TX_FAINT,
       textAlign: 'center',
       paddingVertical: spacing.lg,
+    },
+    popupBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 60,
+      justifyContent: 'flex-end',
+      paddingHorizontal: spacing.lg,
+      paddingBottom: 88,
+    },
+    popupScrim: {
+      ...StyleSheet.absoluteFillObject,
+    },
+    servicePopup: {
+      backgroundColor: palette.surface3,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: radius.xl,
+      padding: spacing.md,
+      gap: spacing.sm,
+      shadowColor: '#000000',
+      shadowOpacity: 0.5,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 12,
+    },
+    popupHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      paddingBottom: spacing.xs,
+    },
+    popupTitle: {
+      flex: 1,
+      fontSize: 15,
+      fontWeight: '700',
+      color: palette.text,
+    },
+    popupClose: {
+      width: 28,
+      height: 28,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    popupBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      backgroundColor: palette.surface2,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: radius.lg,
+      paddingVertical: 12,
+      paddingHorizontal: spacing.md,
+    },
+    popupBtnPrimary: {
+      backgroundColor: ACCENT,
+      borderColor: 'transparent',
+    },
+    popupBtnActive: {
+      borderColor: palette.danger,
+    },
+    popupBtnText: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: palette.text,
+    },
+    popupBtnTextPrimary: {
+      color: '#FFFFFF',
+    },
+    popupBtnTextActive: {
+      color: palette.danger,
+    },
+    alarmBanner: {
+      backgroundColor: '#FF3B30',
+      borderColor: 'transparent',
+    },
+    alarmBannerText: {
+      color: '#FFFFFF',
+      fontWeight: '600',
     },
     serviceRow: {
       flexDirection: 'row',
