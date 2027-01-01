@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
+  Image,
   Modal,
   PanResponder,
   Pressable,
@@ -11,7 +12,10 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import SheetHeader from './SheetHeader';
+
+const COIN_ICON = require('../../assets/coin.png');
 import { palette, radius, spacing, paletteLight, useTheme } from '../theme';
 import { EXPAND_LAYOUT_SPRING, SHEET_SLIDE_SPRING, animateExpand } from '../utils/motion';
 import useInstantPress from '../utils/useInstantPress';
@@ -89,7 +93,6 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
     // Cleared on the next open.
     closeSafetyRef.current = setTimeout(finishClose, 1100);
   }, [progress]);
-  const closePress = useInstantPress(handleClose);
 
   const handleOpenStorageWars = useCallback(() => {
     // Kick off the game (App presents it just after this sheet has
@@ -194,44 +197,34 @@ export default function MinigamesSheet({ visible, origin, onClose, onOpenStorage
           },
         ]}
       >
-        <View {...dragHandlers} style={styles.header}>
-          <Text style={styles.heading}>Minigames</Text>
-          <Pressable
-            {...closePress}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Close minigames"
-            style={({ pressed }) => [
-              styles.closeButton,
-              pressed && styles.closeButtonPressed,
-            ]}
-          >
-            <Ionicons name="close" size={25} color={palette.textDim} />
-          </Pressable>
+        {/* sw231: same header as Settings — centered title, blue
+            Done on the right, no left button / X. */}
+        <View {...dragHandlers}>
+          <SheetHeader title="Minigames" doneLabel="Done" onDone={handleClose} />
         </View>
 
         <Text style={styles.label}>Games</Text>
-        <View style={styles.optionsCard}>
+        <View style={styles.gamesGrid}>
           <Pressable
             {...storageWarsPress}
             accessibilityRole="button"
             accessibilityLabel="Storage Wars"
             style={({ pressed }) => [
-              styles.optionRow,
-              pressed && styles.optionRowPressed,
+              styles.gameTile,
+              pressed && styles.gameTilePressed,
             ]}
           >
-            <Ionicons
-              name="lock-closed-outline"
-              size={26}
-              color={palette.text}
-            />
-            <Text style={styles.optionText}>Storage Wars</Text>
-            <Ionicons
-              name="chevron-forward"
-              size={20}
-              color={palette.textFaint}
-            />
+            <LinearGradient
+              colors={['#2B2416', '#16181D']}
+              style={styles.gameTileGradient}
+            >
+              <Image
+                source={COIN_ICON}
+                style={styles.gameTileIcon}
+                resizeMode="contain"
+              />
+              <Text style={styles.gameTileTitle}>Storage Wars</Text>
+            </LinearGradient>
           </Pressable>
         </View>
 
@@ -263,30 +256,6 @@ function createStyles(palette) {
     flex: 1,
     paddingHorizontal: spacing.xl,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-  },
-  heading: {
-    fontSize: 28,
-    fontWeight: '600',
-    letterSpacing: -0.5,
-    color: palette.text,
-  },
-  closeButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.glass,
-    overflow: 'hidden',
-  },
-  closeButtonPressed: {
-    backgroundColor: palette.glassStrong,
-  },
   label: {
     fontSize: 12,
     fontWeight: '500',
@@ -294,27 +263,40 @@ function createStyles(palette) {
     marginTop: spacing.md,
     marginBottom: spacing.xs,
   },
-  optionsCard: {
-    alignSelf: 'flex-start',
-    borderRadius: radius.lg,
-    backgroundColor: palette.surface2,
-    overflow: 'hidden',
-  },
-  optionRow: {
+  // sw231: 2-column square app-icon grid.
+  gamesGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
+    flexWrap: 'wrap',
+    gap: 12,
   },
-  optionRowPressed: {
-    opacity: 0.75,
+  gameTile: {
+    width: '47%',
+    maxWidth: 168,
+    aspectRatio: 1,
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 201, 60, 0.28)',
   },
-  optionText: {
+  gameTilePressed: {
+    transform: [{ scale: 0.95 }],
+  },
+  gameTileGradient: {
     flex: 1,
-    fontSize: 18,
-    fontWeight: '600',
-    color: palette.text,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    padding: 16,
+  },
+  gameTileIcon: {
+    width: 56,
+    height: 56,
+  },
+  gameTileTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    textAlign: 'center',
   },
   });
 }

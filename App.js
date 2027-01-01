@@ -3464,13 +3464,13 @@ function AppShell() {
                 pressed && styles.hamburgerButtonPressed,
               ]}
             >
-              {/* sw222: three bars morph between hamburger (closed)
-                  and a left-pointing arrow (open). The outer views
-                  rotate/translate each bar; the inner views shrink
-                  horizontally (native driver). Top/bottom bars
-                  become the arrowhead arms at -42/+42deg whose left
-                  ends meet the tip, the middle bar becomes the
-                  shaft. */}
+              {/* sw222/sw231: three bars morph between hamburger
+                  (closed) and a right-pointing arrow (open). The
+                  outer views rotate/translate each bar; the inner
+                  views shrink horizontally (native driver).
+                  Top/bottom bars become the arrowhead arms at
+                  +42/-42deg whose right ends meet the tip, the
+                  middle bar shifts left into the shaft. */}
               <View style={styles.hamburgerGlyph} pointerEvents="none">
                 <Animated.View
                   style={[
@@ -3480,7 +3480,7 @@ function AppShell() {
                         {
                           translateX: menuMorphAnim.interpolate({
                             inputRange: [0, 1],
-                            outputRange: [0, -3.5],
+                            outputRange: [0, 3.5],
                           }),
                         },
                         {
@@ -3492,7 +3492,7 @@ function AppShell() {
                         {
                           rotate: menuMorphAnim.interpolate({
                             inputRange: [0, 1],
-                            outputRange: ['0deg', '-42deg'],
+                            outputRange: ['0deg', '42deg'],
                           }),
                         },
                       ],
@@ -3526,7 +3526,7 @@ function AppShell() {
                         {
                           translateX: menuMorphAnim.interpolate({
                             inputRange: [0, 1],
-                            outputRange: [0, 1.5],
+                            outputRange: [0, -1.5],
                           }),
                         },
                       ],
@@ -3560,7 +3560,7 @@ function AppShell() {
                         {
                           translateX: menuMorphAnim.interpolate({
                             inputRange: [0, 1],
-                            outputRange: [0, -3.5],
+                            outputRange: [0, 3.5],
                           }),
                         },
                         {
@@ -3572,7 +3572,7 @@ function AppShell() {
                         {
                           rotate: menuMorphAnim.interpolate({
                             inputRange: [0, 1],
-                            outputRange: ['0deg', '42deg'],
+                            outputRange: ['0deg', '-42deg'],
                           }),
                         },
                       ],

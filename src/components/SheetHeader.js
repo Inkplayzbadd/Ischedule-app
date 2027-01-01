@@ -121,7 +121,10 @@ function createStyles(palette, isDark) {
       fontSize: 16,
     },
     title: {
-      flex: 1,
+      // sw231: 2fr (vs 1fr slots) so longer titles like
+      // "Minigames" fit without ellipsizing; symmetric slots
+      // keep the box dead-center in the row.
+      flex: 2,
       textAlign: 'center',
       color: isDark ? '#FFFFFF' : palette.text,
       fontSize: 17,

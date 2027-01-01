@@ -972,8 +972,8 @@ export default function TodoCard({
                 left: Math.max(
                   8,
                   Math.min(
-                    gearAnchor.x + gearAnchor.width / 2 - 34,
-                    screenWidth - 68 - 8,
+                    gearAnchor.x + gearAnchor.width / 2 - 44,
+                    screenWidth - 88 - 8,
                   ),
                 ),
                 top: gearAnchor.y + gearAnchor.height + 6,
@@ -1014,7 +1014,7 @@ export default function TodoCard({
                 pressed && styles.gearPillButtonPressed,
               ]}
             >
-              <Ionicons name="trash-outline" size={16} color="#FF453A" />
+              <Ionicons name="trash-outline" size={20} color="#FF453A" />
             </Pressable>
             <Pressable
               {...guardInstantPress(popEditPress)}
@@ -1025,7 +1025,7 @@ export default function TodoCard({
                 pressed && styles.gearPillButtonPressed,
               ]}
             >
-              <Ionicons name="pencil-outline" size={16} color="#FFFFFF" />
+              <Ionicons name="pencil-outline" size={20} color="#FFFFFF" />
             </Pressable>
           </Animated.View>
         </Modal>
@@ -1818,14 +1818,14 @@ function createStyles(palette) {
     position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
-    width: 68,
-    height: 36,
-    borderRadius: 18,
+    width: 88,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(34, 34, 38, 0.92)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: 4,
-    gap: 4,
+    paddingHorizontal: 6,
+    gap: 6,
     overflow: 'hidden',
     shadowColor: '#000000',
     shadowOpacity: 0.45,
@@ -1839,13 +1839,13 @@ function createStyles(palette) {
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 18,
+    borderRadius: 22,
     overflow: 'hidden',
   },
   gearPillButton: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
