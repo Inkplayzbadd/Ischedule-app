@@ -333,7 +333,6 @@ export default function TimetableViewSheet({ visible, onClose, onScanNew = null 
             height,
             backgroundColor: softHex(hex, 0.22),
             borderLeftColor: hex,
-            borderTopColor: hex,
           },
           isSelected && styles.classBlockSelected,
         ]}
@@ -1203,7 +1202,6 @@ function createStyles(palette) {
       position: 'absolute',
       borderRadius: 8,
       borderLeftWidth: 3,
-      borderTopWidth: 3,
       paddingHorizontal: 7,
       paddingVertical: 5,
       gap: 1,

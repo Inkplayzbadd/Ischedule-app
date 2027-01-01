@@ -937,6 +937,17 @@ function AppShell() {
     setTimeout(() => setStorageWarsOpen(true), 400);
   }, []);
 
+  // sw251: same 400ms modal-handoff pattern between the timetable
+  // sheets, so on iOS a sheet never presents over a still-
+  // dismissing one (scanner trapped behind Settings, or the
+  // viewer behind the just-closed scanner).
+  const handleOpenTimetableScanner = useCallback(() => {
+    setTimeout(() => setTimetableScannerOpen(true), 400);
+  }, []);
+  const handleOpenTimetableViewer = useCallback(() => {
+    setTimeout(() => setTimetableOpen(true), 400);
+  }, []);
+
   const handlePressSettingsMenuRow = useCallback(() => {
     // Open from the layout-cached icon rect (refreshed by the
     // icon's onLayout while the rail is up). Measuring again here
@@ -4258,7 +4269,7 @@ function AppShell() {
         onToggleSetting={handleToggleSetting}
         onSelect={handleSelectStartView}
         onClose={() => setSettingsOpen(false)}
-        onScanTimetable={() => setTimetableScannerOpen(true)}
+        onScanTimetable={handleOpenTimetableScanner}
       />
 
       <TimetableViewSheet
@@ -4266,7 +4277,7 @@ function AppShell() {
         onClose={() => setTimetableOpen(false)}
         onScanNew={() => {
           setTimetableOpen(false);
-          setTimetableScannerOpen(true);
+          handleOpenTimetableScanner();
         }}
       />
 
@@ -4277,7 +4288,7 @@ function AppShell() {
         onSaved={() => {
           setTimetableScannerOpen(false);
           setSettingsOpen(false);
-          setTimetableOpen(true);
+          handleOpenTimetableViewer();
         }}
       />
 

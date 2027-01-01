@@ -573,6 +573,7 @@ export default function TimetableScannerSheet({
       visible={visible}
       transparent
       animationType="none"
+      presentationStyle="overFullScreen"
       statusBarTranslucent
       onRequestClose={onClose}
     >
@@ -741,6 +742,9 @@ function createStyles(palette) {
   return StyleSheet.create({
     backdropWrap: {
       flex: 1,
+      // sw251: above every root header/sheet layer.
+      zIndex: 999,
+      elevation: 999,
     },
     backdrop: {
       ...StyleSheet.absoluteFillObject,

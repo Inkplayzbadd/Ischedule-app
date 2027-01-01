@@ -1316,13 +1316,20 @@ export default function SettingsSheet({ visible, origin, startView, settings = {
             </Text>
           </View>
           <Text style={styles.timetableSubtitle}>
-            Scan a timetable photo into Schedule
+            Scan a timetable photo into Weekly Timetable
           </Text>
           <View style={styles.pdfConvertRow}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Scan Timetable"
-              onPress={onScanTimetable}
+              onPress={() => {
+                // sw251: close Settings first; App delays opening
+                // the scanner 400ms (handleOpenTimetableScanner,
+                // the Storage Wars handoff pattern) so iOS never
+                // traps the scanner behind Settings.
+                onClose();
+                onScanTimetable();
+              }}
               style={({ pressed }) => [
                 styles.pdfConvertBtn,
                 pressed && styles.settingRowPressed,
