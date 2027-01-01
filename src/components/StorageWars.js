@@ -62,6 +62,7 @@ import {
   normalizeEquippedArtifacts,
 } from '../game/lockerGame';
 
+// sw226 FROZEN KEY: never rename/bump/clear (see localStore.js).
 const STORAGE_KEY = '@ischedule/storagewars/v1';
 const COIN_ICON = require('../../assets/coin.png');
 const ARTIFACT_ARTWORK = {
@@ -921,7 +922,7 @@ export default function StorageWars({ visible, onClose }) {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
         if (raw) {
           const saved = JSON.parse(raw);
-          if (saved && Array.isArray(saved.lockers) && saved.lockers.length > 0) {
+          if (saved && typeof saved === 'object') {
             setMoney(Number(saved.money) || 0);
             setWave(Number(saved.wave) || 1);
             const mergedUpgrades = {
@@ -941,7 +942,11 @@ export default function StorageWars({ visible, onClose }) {
               mergedUpgrades.shield = saved.upgrades.multi;
             }
             setUpgrades(mergedUpgrades);
-            setLockers(saved.lockers);
+            // sw226: a save with zero lockers is still the user's
+            // progress (money/wave/upgrades) — restore it as-is
+            // instead of resetting to a fresh game and persisting
+            // that over the top of the save.
+            setLockers(Array.isArray(saved.lockers) ? saved.lockers : freshGame().lockers);
             setOpensSinceRare(Number(saved.opensSinceRare) || 0);
             setRisk(
               Number(saved.risk) > 0
@@ -951,14 +956,14 @@ export default function StorageWars({ visible, onClose }) {
             const normalizedSavedInventory = normalizeArtifactInventory(
               saved.artifactInventory,
             );
-            // Saves written before artifacts existed (or by builds
-            // that persisted an empty inventory) start with the
-            // three artifacts in the first slots.
-            const savedInventory = normalizedSavedInventory.every(
-              (entry) => !entry,
-            )
-              ? createStartingArtifactInventory()
-              : normalizedSavedInventory;
+            // Saves written before artifacts existed (field absent)
+            // start with the three artifacts in the first slots.
+            // A stored inventory — even an empty one — is the
+            // user's progress and is kept exactly as saved.
+            const savedInventory =
+              saved.artifactInventory === undefined
+                ? createStartingArtifactInventory()
+                : normalizedSavedInventory;
             setArtifactInventory(savedInventory);
             setEquippedArtifacts(
               normalizeEquippedArtifacts(

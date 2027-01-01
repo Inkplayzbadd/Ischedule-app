@@ -65,6 +65,7 @@ const SUBTABS = [
 ];
 const DEFAULT_TAB_INDEX = SUBTABS.findIndex((t) => t.id === 'alarms');
 
+// sw226 FROZEN KEY: never rename/bump/clear (see localStore.js).
 export const ALARMS_STORAGE_KEY = '@ischedule/timerAlarms/v1';
 // sw181: App emits this (with the new alarm) after a
 // Schedule-alarm event save writes it to storage, so TimerPage
@@ -93,36 +94,11 @@ const INITIAL_ALARMS = [
   { id: 1, hour: 6, minute: 0, period: 'AM', label: 'Alarm', on: false, notifId: null },
 ];
 
-// The original seven seeded defaults, kept only so the loader can
-// recognise (and replace) installs that still carry them
-// untouched. Anything the user has renamed, retimed, switched
-// on, added or deleted won't match exactly and is left alone.
-const LEGACY_DEFAULT_ALARMS = [
-  { id: 1, hour: 5, minute: 35, period: 'AM', label: 'Alarm', on: false, notifId: null },
-  { id: 2, hour: 5, minute: 45, period: 'AM', label: 'WAKE X2', on: false, notifId: null },
-  { id: 3, hour: 6, minute: 20, period: 'AM', label: 'get rdy go out • Every Monday', on: false, notifId: null },
-  { id: 4, hour: 6, minute: 30, period: 'AM', label: 'Every Thursday', on: false, notifId: null },
-  { id: 5, hour: 6, minute: 45, period: 'AM', label: 'wake • Every Thursday', on: false, notifId: null },
-  { id: 6, hour: 7, minute: 0, period: 'AM', label: 'bathe get rdy go out', on: false, notifId: null },
-  { id: 7, hour: 7, minute: 25, period: 'AM', label: 'out', on: false, notifId: null },
-];
-
-function isUntouchedLegacySeed(list) {
-  return (
-    Array.isArray(list) &&
-    list.length === LEGACY_DEFAULT_ALARMS.length &&
-    list.every((a, i) => {
-      const d = LEGACY_DEFAULT_ALARMS[i];
-      return (
-        a.hour === d.hour &&
-        a.minute === d.minute &&
-        a.period === d.period &&
-        a.label === d.label &&
-        !a.on
-      );
-    })
-  );
-}
+// sw226: stored alarms are ALWAYS kept exactly as saved — even
+// the untouched legacy seed set, and even an empty list the user
+// created by deleting every alarm. No seed replacement ever
+// overwrites existing stored data; INITIAL_ALARMS above only
+// seeds a truly fresh install (nothing stored yet).
 
 const RED = '#FF453A';
 const GREEN = '#30D158';
@@ -684,6 +660,7 @@ function SwitchToggle({ on, onPress, accessibilityLabel, styles, onStyle }) {
 }
 
 
+// sw226 FROZEN KEY: never rename/bump/clear (see localStore.js).
 const TIMERS_STORAGE_KEY = '@ischedule/timers/v1';
 const SOUND_NAMES = ['iPhone Round N Round', 'Radar', 'Alerts', 'Timeless'];
 // sw185: WheelColumn extracted to ./WheelColumn (shared with TimeWheel).
@@ -757,7 +734,7 @@ export default function TimerPage({ events = [] } = {}) {
         const raw = await AsyncStorage.getItem(ALARMS_STORAGE_KEY);
         if (!cancelled && raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             const restored = parsed.map((a) => ({
               ...a,
               notifId: a.notifId ?? null,
@@ -771,9 +748,7 @@ export default function TimerPage({ events = [] } = {}) {
               snoozeOn: a.snoozeOn !== false,
               snoozeMinutes: snapSnoozeMinutes(a.snoozeMinutes),
             }));
-            const effectiveAlarms = isUntouchedLegacySeed(restored)
-              ? INITIAL_ALARMS
-              : restored;
+            const effectiveAlarms = restored;
             setAlarms((prev) => {
               const loadedIds = new Set(
                 effectiveAlarms.map((a) => String(a.id)),

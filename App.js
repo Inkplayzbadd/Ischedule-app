@@ -1505,6 +1505,13 @@ function AppShell() {
         // it only appears after the change is actually applied, and it
         // stays up for its full 5 seconds there. Reloading is deferred
         // while an editor is open so unsaved typing is not lost.
+        // sw226: this reload is storage-neutral — it never
+        // renames, bumps, clears, or rewrites any AsyncStorage
+        // key, so events/tasks/categories/settings/alarms/
+        // timers/Storage Wars progress survive every live
+        // update on the installed app. (The build-tag marker
+        // under @ischedule/buildTag/v1 only drives the
+        // "Changes applied" pill; it holds no user data.)
         const tryReload = () => {
           if (cancelled) return;
           if (eventEditorOpenRef.current || todoEditorOpenRef.current || quickAddOpenRef.current || newCategoryOpenRef.current) {
